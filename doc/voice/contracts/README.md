@@ -1,8 +1,16 @@
 # Voice contract artifacts
 
-T01 publishes the shared **C-0** foundations and **C-H** bounded history contract. The source of truth is the Zod schema in `libs/shared/protocol/src`; the files in `v1/` are generated and must not be edited by hand. This package adds no HTTP route, reader, permission, provider session or audio transport.
+The published contracts cover **C-0** shared foundations, **C-H** bounded history, and **C-P** voice plugin configuration. The source of truth is the Zod schema in `libs/shared/protocol/src`; the files in `v1/` are generated and must not be edited by hand. This package adds no HTTP route, reader, permission, provider session or audio transport.
 
 `voice-contracts.ts` registers the owned boundaries. Each schema has an input and output JSON Schema (2020-12). The distinction matters for query defaults and normalization. Existing project and thread reference schemas are reused; history uses a byte-bounded extension of the existing thread reference. Labels, local filesystem paths and URLs are not history routing arguments.
+
+## Plugin configuration
+
+C-P defines the generic registration manifest, candidate and canonical configuration, isolated settings messages, store identity, and host inactivity policy. Draft values in an editor may omit a profile until the user chooses one. A submitted candidate identifies the profile. The plugin owns its provider fields, defaulting, and mutable options. A saved chat carries a canonical snapshot that the host can read without reapplying current defaults.
+
+Provider packages contribute their owned Zod schemas and semantic fixtures together via `createVoiceContractArtifacts(profileRegistrations)`. Each registration supplies the installed plugin `manifest`, `schemas` keyed by component ID, and its own `fixtures`. Every profile/version in the manifest resolves both component IDs within the same registration. Wire those registrations into the CLI assembly when publishing a provider profile so generation and check mode consume the same catalog. Publish separate candidate and canonical IDs, including a valid vector for default resolution and a negative vector for a missing canonical field. The exporter test uses a sample registration to verify this path. Production Pipecat profile registration belongs to the profile package.
+
+The editor channel accepts replacement credentials only in the candidate secret-change field, marked with the shared secret metadata. Responses carry status only. Generic configuration records describe the JSON shape. At the trust boundary the host also applies the registered strict profile schema to allowlist provider data and binds slots, revisions, resources, and options to the active dialog. The configuration, secret maps, and settings schemas check for acyclic JSON before recursive parsing. They cap compact JSON at 128 KiB and container nesting at 64 levels including the root, and reject own `__proto__` properties. Transport still checks the active port and raw frame budget.
 
 ## Generate and verify
 

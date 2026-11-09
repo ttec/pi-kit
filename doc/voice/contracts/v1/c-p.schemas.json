@@ -1,0 +1,1883 @@
+{
+  "contract": "C-P",
+  "limits": { "controlBytes": 131072, "jsonMaxDepth": 64 },
+  "pluginManifests": [],
+  "schemas": {
+    "VoicePluginConfigCandidate": {
+      "input": {
+        "$defs": {
+          "VoiceId": { "maxLength": 256, "minLength": 1, "type": "string" },
+          "VoicePluginConfigCandidate": {
+            "additionalProperties": false,
+            "properties": {
+              "fixedConfig": {
+                "additionalProperties": { "$ref": "#/$defs/__schema0" },
+                "propertyNames": { "$ref": "#/$defs/VoiceId", "pattern": "^(?!__proto__(?![\\s\\S]))" },
+                "type": "object"
+              },
+              "mutableConfig": {
+                "additionalProperties": { "$ref": "#/$defs/__schema0" },
+                "propertyNames": { "$ref": "#/$defs/VoiceId", "pattern": "^(?!__proto__(?![\\s\\S]))" },
+                "type": "object"
+              },
+              "profileId": { "$ref": "#/$defs/VoiceId", "pattern": "^[A-Za-z][A-Za-z0-9._-]*$" }
+            },
+            "required": ["profileId"],
+            "type": "object"
+          },
+          "__schema0": {
+            "anyOf": [
+              { "type": "string" },
+              { "type": "number" },
+              { "type": "boolean" },
+              { "type": "null" },
+              { "items": { "$ref": "#/$defs/__schema0" }, "type": "array" },
+              {
+                "additionalProperties": { "$ref": "#/$defs/__schema0" },
+                "propertyNames": { "pattern": "^(?!__proto__(?![\\s\\S]))", "type": "string" },
+                "type": "object"
+              }
+            ]
+          }
+        },
+        "$ref": "#/$defs/VoicePluginConfigCandidate",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "output": {
+        "$defs": {
+          "VoiceId": { "maxLength": 256, "minLength": 1, "type": "string" },
+          "VoicePluginConfigCandidate": {
+            "additionalProperties": false,
+            "properties": {
+              "fixedConfig": {
+                "additionalProperties": { "$ref": "#/$defs/__schema0" },
+                "propertyNames": { "$ref": "#/$defs/VoiceId", "pattern": "^(?!__proto__(?![\\s\\S]))" },
+                "type": "object"
+              },
+              "mutableConfig": {
+                "additionalProperties": { "$ref": "#/$defs/__schema0" },
+                "propertyNames": { "$ref": "#/$defs/VoiceId", "pattern": "^(?!__proto__(?![\\s\\S]))" },
+                "type": "object"
+              },
+              "profileId": { "$ref": "#/$defs/VoiceId", "pattern": "^[A-Za-z][A-Za-z0-9._-]*$" }
+            },
+            "required": ["profileId"],
+            "type": "object"
+          },
+          "__schema0": {
+            "anyOf": [
+              { "type": "string" },
+              { "type": "number" },
+              { "type": "boolean" },
+              { "type": "null" },
+              { "items": { "$ref": "#/$defs/__schema0" }, "type": "array" },
+              {
+                "additionalProperties": { "$ref": "#/$defs/__schema0" },
+                "propertyNames": { "pattern": "^(?!__proto__(?![\\s\\S]))", "type": "string" },
+                "type": "object"
+              }
+            ]
+          }
+        },
+        "$ref": "#/$defs/VoicePluginConfigCandidate",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "VoicePluginConfigSnapshot": {
+      "input": {
+        "$defs": {
+          "VoiceId": { "maxLength": 256, "minLength": 1, "type": "string" },
+          "VoicePluginConfigSnapshot": {
+            "additionalProperties": false,
+            "properties": {
+              "configRevision": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
+              "configSchemaVersion": { "maximum": 9007199254740991, "minimum": 1, "type": "integer" },
+              "fixedConfig": {
+                "additionalProperties": { "$ref": "#/$defs/__schema0" },
+                "propertyNames": { "$ref": "#/$defs/VoiceId", "pattern": "^(?!__proto__(?![\\s\\S]))" },
+                "type": "object"
+              },
+              "mutableConfig": {
+                "additionalProperties": { "$ref": "#/$defs/__schema0" },
+                "propertyNames": { "$ref": "#/$defs/VoiceId", "pattern": "^(?!__proto__(?![\\s\\S]))" },
+                "type": "object"
+              },
+              "pluginId": { "$ref": "#/$defs/VoiceId", "pattern": "^[A-Za-z][A-Za-z0-9._-]*$" },
+              "profileId": { "$ref": "#/$defs/VoiceId", "pattern": "^[A-Za-z][A-Za-z0-9._-]*$" },
+              "provenance": {
+                "additionalProperties": false,
+                "properties": {
+                  "pluginVersion": { "$ref": "#/$defs/VoiceId" },
+                  "templateId": { "$ref": "#/$defs/VoiceId" }
+                },
+                "required": ["pluginVersion"],
+                "type": "object"
+              }
+            },
+            "required": [
+              "profileId",
+              "fixedConfig",
+              "mutableConfig",
+              "pluginId",
+              "configSchemaVersion",
+              "configRevision",
+              "provenance"
+            ],
+            "type": "object"
+          },
+          "__schema0": {
+            "anyOf": [
+              { "type": "string" },
+              { "type": "number" },
+              { "type": "boolean" },
+              { "type": "null" },
+              { "items": { "$ref": "#/$defs/__schema0" }, "type": "array" },
+              {
+                "additionalProperties": { "$ref": "#/$defs/__schema0" },
+                "propertyNames": { "pattern": "^(?!__proto__(?![\\s\\S]))", "type": "string" },
+                "type": "object"
+              }
+            ]
+          }
+        },
+        "$ref": "#/$defs/VoicePluginConfigSnapshot",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "output": {
+        "$defs": {
+          "VoiceId": { "maxLength": 256, "minLength": 1, "type": "string" },
+          "VoicePluginConfigSnapshot": {
+            "additionalProperties": false,
+            "properties": {
+              "configRevision": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
+              "configSchemaVersion": { "maximum": 9007199254740991, "minimum": 1, "type": "integer" },
+              "fixedConfig": {
+                "additionalProperties": { "$ref": "#/$defs/__schema0" },
+                "propertyNames": { "$ref": "#/$defs/VoiceId", "pattern": "^(?!__proto__(?![\\s\\S]))" },
+                "type": "object"
+              },
+              "mutableConfig": {
+                "additionalProperties": { "$ref": "#/$defs/__schema0" },
+                "propertyNames": { "$ref": "#/$defs/VoiceId", "pattern": "^(?!__proto__(?![\\s\\S]))" },
+                "type": "object"
+              },
+              "pluginId": { "$ref": "#/$defs/VoiceId", "pattern": "^[A-Za-z][A-Za-z0-9._-]*$" },
+              "profileId": { "$ref": "#/$defs/VoiceId", "pattern": "^[A-Za-z][A-Za-z0-9._-]*$" },
+              "provenance": {
+                "additionalProperties": false,
+                "properties": {
+                  "pluginVersion": { "$ref": "#/$defs/VoiceId" },
+                  "templateId": { "$ref": "#/$defs/VoiceId" }
+                },
+                "required": ["pluginVersion"],
+                "type": "object"
+              }
+            },
+            "required": [
+              "profileId",
+              "fixedConfig",
+              "mutableConfig",
+              "pluginId",
+              "configSchemaVersion",
+              "configRevision",
+              "provenance"
+            ],
+            "type": "object"
+          },
+          "__schema0": {
+            "anyOf": [
+              { "type": "string" },
+              { "type": "number" },
+              { "type": "boolean" },
+              { "type": "null" },
+              { "items": { "$ref": "#/$defs/__schema0" }, "type": "array" },
+              {
+                "additionalProperties": { "$ref": "#/$defs/__schema0" },
+                "propertyNames": { "pattern": "^(?!__proto__(?![\\s\\S]))", "type": "string" },
+                "type": "object"
+              }
+            ]
+          }
+        },
+        "$ref": "#/$defs/VoicePluginConfigSnapshot",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "VoicePluginConfigValues": {
+      "input": {
+        "$defs": {
+          "VoiceId": { "maxLength": 256, "minLength": 1, "type": "string" },
+          "VoicePluginConfigValues": {
+            "additionalProperties": false,
+            "properties": {
+              "fixedConfig": {
+                "additionalProperties": { "$ref": "#/$defs/__schema0" },
+                "propertyNames": { "$ref": "#/$defs/VoiceId", "pattern": "^(?!__proto__(?![\\s\\S]))" },
+                "type": "object"
+              },
+              "mutableConfig": {
+                "additionalProperties": { "$ref": "#/$defs/__schema0" },
+                "propertyNames": { "$ref": "#/$defs/VoiceId", "pattern": "^(?!__proto__(?![\\s\\S]))" },
+                "type": "object"
+              },
+              "profileId": { "$ref": "#/$defs/VoiceId", "pattern": "^[A-Za-z][A-Za-z0-9._-]*$" }
+            },
+            "required": ["profileId", "fixedConfig", "mutableConfig"],
+            "type": "object"
+          },
+          "__schema0": {
+            "anyOf": [
+              { "type": "string" },
+              { "type": "number" },
+              { "type": "boolean" },
+              { "type": "null" },
+              { "items": { "$ref": "#/$defs/__schema0" }, "type": "array" },
+              {
+                "additionalProperties": { "$ref": "#/$defs/__schema0" },
+                "propertyNames": { "pattern": "^(?!__proto__(?![\\s\\S]))", "type": "string" },
+                "type": "object"
+              }
+            ]
+          }
+        },
+        "$ref": "#/$defs/VoicePluginConfigValues",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "output": {
+        "$defs": {
+          "VoiceId": { "maxLength": 256, "minLength": 1, "type": "string" },
+          "VoicePluginConfigValues": {
+            "additionalProperties": false,
+            "properties": {
+              "fixedConfig": {
+                "additionalProperties": { "$ref": "#/$defs/__schema0" },
+                "propertyNames": { "$ref": "#/$defs/VoiceId", "pattern": "^(?!__proto__(?![\\s\\S]))" },
+                "type": "object"
+              },
+              "mutableConfig": {
+                "additionalProperties": { "$ref": "#/$defs/__schema0" },
+                "propertyNames": { "$ref": "#/$defs/VoiceId", "pattern": "^(?!__proto__(?![\\s\\S]))" },
+                "type": "object"
+              },
+              "profileId": { "$ref": "#/$defs/VoiceId", "pattern": "^[A-Za-z][A-Za-z0-9._-]*$" }
+            },
+            "required": ["profileId", "fixedConfig", "mutableConfig"],
+            "type": "object"
+          },
+          "__schema0": {
+            "anyOf": [
+              { "type": "string" },
+              { "type": "number" },
+              { "type": "boolean" },
+              { "type": "null" },
+              { "items": { "$ref": "#/$defs/__schema0" }, "type": "array" },
+              {
+                "additionalProperties": { "$ref": "#/$defs/__schema0" },
+                "propertyNames": { "pattern": "^(?!__proto__(?![\\s\\S]))", "type": "string" },
+                "type": "object"
+              }
+            ]
+          }
+        },
+        "$ref": "#/$defs/VoicePluginConfigValues",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "VoicePluginManifest": {
+      "input": {
+        "$defs": {
+          "VoiceId": { "maxLength": 256, "minLength": 1, "type": "string" },
+          "VoicePluginManifest": {
+            "additionalProperties": false,
+            "properties": {
+              "pluginId": { "$ref": "#/$defs/VoiceId", "pattern": "^[A-Za-z][A-Za-z0-9._-]*$" },
+              "pluginVersion": { "$ref": "#/$defs/VoiceId" },
+              "profiles": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "candidateSchemaId": { "$ref": "#/$defs/VoiceId", "pattern": "^[A-Za-z][A-Za-z0-9._-]*$" },
+                    "canonicalSchemaId": { "$ref": "#/$defs/VoiceId", "pattern": "^[A-Za-z][A-Za-z0-9._-]*$" },
+                    "configSchemaVersion": { "maximum": 9007199254740991, "minimum": 1, "type": "integer" },
+                    "profileId": { "$ref": "#/$defs/VoiceId", "pattern": "^[A-Za-z][A-Za-z0-9._-]*$" }
+                  },
+                  "required": ["profileId", "configSchemaVersion", "candidateSchemaId", "canonicalSchemaId"],
+                  "type": "object"
+                },
+                "maxItems": 32,
+                "minItems": 1,
+                "type": "array"
+              },
+              "settingsResourceId": { "$ref": "#/$defs/VoiceId", "pattern": "^[A-Za-z][A-Za-z0-9._-]*$" }
+            },
+            "required": ["pluginId", "pluginVersion", "settingsResourceId", "profiles"],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/VoicePluginManifest",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "output": {
+        "$defs": {
+          "VoiceId": { "maxLength": 256, "minLength": 1, "type": "string" },
+          "VoicePluginManifest": {
+            "additionalProperties": false,
+            "properties": {
+              "pluginId": { "$ref": "#/$defs/VoiceId", "pattern": "^[A-Za-z][A-Za-z0-9._-]*$" },
+              "pluginVersion": { "$ref": "#/$defs/VoiceId" },
+              "profiles": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "candidateSchemaId": { "$ref": "#/$defs/VoiceId", "pattern": "^[A-Za-z][A-Za-z0-9._-]*$" },
+                    "canonicalSchemaId": { "$ref": "#/$defs/VoiceId", "pattern": "^[A-Za-z][A-Za-z0-9._-]*$" },
+                    "configSchemaVersion": { "maximum": 9007199254740991, "minimum": 1, "type": "integer" },
+                    "profileId": { "$ref": "#/$defs/VoiceId", "pattern": "^[A-Za-z][A-Za-z0-9._-]*$" }
+                  },
+                  "required": ["profileId", "configSchemaVersion", "candidateSchemaId", "canonicalSchemaId"],
+                  "type": "object"
+                },
+                "maxItems": 32,
+                "minItems": 1,
+                "type": "array"
+              },
+              "settingsResourceId": { "$ref": "#/$defs/VoiceId", "pattern": "^[A-Za-z][A-Za-z0-9._-]*$" }
+            },
+            "required": ["pluginId", "pluginVersion", "settingsResourceId", "profiles"],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/VoicePluginManifest",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "VoicePluginPolicy": {
+      "input": {
+        "$defs": {
+          "VoicePluginPolicy": {
+            "additionalProperties": false,
+            "properties": {
+              "countdownSeconds": { "maximum": 120, "minimum": 5, "type": "integer" },
+              "inactivitySeconds": { "maximum": 3600, "minimum": 30, "type": "integer" }
+            },
+            "required": ["inactivitySeconds", "countdownSeconds"],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/VoicePluginPolicy",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "output": {
+        "$defs": {
+          "VoicePluginPolicy": {
+            "additionalProperties": false,
+            "properties": {
+              "countdownSeconds": { "maximum": 120, "minimum": 5, "type": "integer" },
+              "inactivitySeconds": { "maximum": 3600, "minimum": 30, "type": "integer" }
+            },
+            "required": ["inactivitySeconds", "countdownSeconds"],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/VoicePluginPolicy",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "VoicePluginPolicyInput": {
+      "input": {
+        "$defs": {
+          "VoicePluginPolicyInput": {
+            "additionalProperties": false,
+            "properties": {
+              "countdownSeconds": { "default": 30, "maximum": 120, "minimum": 5, "type": "integer" },
+              "inactivitySeconds": { "default": 120, "maximum": 3600, "minimum": 30, "type": "integer" }
+            },
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/VoicePluginPolicyInput",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "output": {
+        "$defs": {
+          "VoicePluginPolicyInput": {
+            "additionalProperties": false,
+            "properties": {
+              "countdownSeconds": { "default": 30, "maximum": 120, "minimum": 5, "type": "integer" },
+              "inactivitySeconds": { "default": 120, "maximum": 3600, "minimum": 30, "type": "integer" }
+            },
+            "required": ["inactivitySeconds", "countdownSeconds"],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/VoicePluginPolicyInput",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "VoicePluginSecretChanges": {
+      "input": {
+        "$defs": {
+          "VoiceId": { "maxLength": 256, "minLength": 1, "type": "string" },
+          "VoicePluginSecretChanges": {
+            "additionalProperties": {
+              "oneOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": { "action": { "const": "keep", "type": "string" } },
+                  "required": ["action"],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "action": { "const": "replace", "type": "string" },
+                    "value": {
+                      "maxLength": 131072,
+                      "minLength": 1,
+                      "secret": true,
+                      "type": "string",
+                      "writeOnly": true
+                    }
+                  },
+                  "required": ["action", "value"],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": { "action": { "const": "clear", "type": "string" } },
+                  "required": ["action"],
+                  "type": "object"
+                }
+              ]
+            },
+            "propertyNames": { "$ref": "#/$defs/VoiceId", "pattern": "^[A-Za-z][A-Za-z0-9._-]*$" },
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/VoicePluginSecretChanges",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "output": {
+        "$defs": {
+          "VoiceId": { "maxLength": 256, "minLength": 1, "type": "string" },
+          "VoicePluginSecretChanges": {
+            "additionalProperties": {
+              "oneOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": { "action": { "const": "keep", "type": "string" } },
+                  "required": ["action"],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "action": { "const": "replace", "type": "string" },
+                    "value": {
+                      "maxLength": 131072,
+                      "minLength": 1,
+                      "secret": true,
+                      "type": "string",
+                      "writeOnly": true
+                    }
+                  },
+                  "required": ["action", "value"],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": { "action": { "const": "clear", "type": "string" } },
+                  "required": ["action"],
+                  "type": "object"
+                }
+              ]
+            },
+            "propertyNames": { "$ref": "#/$defs/VoiceId", "pattern": "^[A-Za-z][A-Za-z0-9._-]*$" },
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/VoicePluginSecretChanges",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "VoicePluginSecretStatus": {
+      "input": {
+        "$defs": {
+          "VoiceId": { "maxLength": 256, "minLength": 1, "type": "string" },
+          "VoicePluginSecretStatus": {
+            "additionalProperties": { "enum": ["present", "missing"], "type": "string" },
+            "propertyNames": { "$ref": "#/$defs/VoiceId", "pattern": "^[A-Za-z][A-Za-z0-9._-]*$" },
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/VoicePluginSecretStatus",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "output": {
+        "$defs": {
+          "VoiceId": { "maxLength": 256, "minLength": 1, "type": "string" },
+          "VoicePluginSecretStatus": {
+            "additionalProperties": { "enum": ["present", "missing"], "type": "string" },
+            "propertyNames": { "$ref": "#/$defs/VoiceId", "pattern": "^[A-Za-z][A-Za-z0-9._-]*$" },
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/VoicePluginSecretStatus",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "VoicePluginStoreIdentity": {
+      "input": {
+        "$defs": {
+          "VoiceChatRef": {
+            "additionalProperties": false,
+            "properties": {
+              "instanceId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              },
+              "voiceChatId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              }
+            },
+            "required": ["instanceId", "voiceChatId"],
+            "type": "object"
+          },
+          "VoiceId": { "maxLength": 256, "minLength": 1, "type": "string" },
+          "VoicePluginStoreIdentity": {
+            "additionalProperties": false,
+            "properties": {
+              "pluginId": { "$ref": "#/$defs/VoiceId", "pattern": "^[A-Za-z][A-Za-z0-9._-]*$" },
+              "profileId": { "$ref": "#/$defs/VoiceId", "pattern": "^[A-Za-z][A-Za-z0-9._-]*$" },
+              "voiceChatRef": { "$ref": "#/$defs/VoiceChatRef" }
+            },
+            "required": ["voiceChatRef", "pluginId", "profileId"],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/VoicePluginStoreIdentity",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "output": {
+        "$defs": {
+          "VoiceChatRef": {
+            "additionalProperties": false,
+            "properties": {
+              "instanceId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              },
+              "voiceChatId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              }
+            },
+            "required": ["instanceId", "voiceChatId"],
+            "type": "object"
+          },
+          "VoiceId": { "maxLength": 256, "minLength": 1, "type": "string" },
+          "VoicePluginStoreIdentity": {
+            "additionalProperties": false,
+            "properties": {
+              "pluginId": { "$ref": "#/$defs/VoiceId", "pattern": "^[A-Za-z][A-Za-z0-9._-]*$" },
+              "profileId": { "$ref": "#/$defs/VoiceId", "pattern": "^[A-Za-z][A-Za-z0-9._-]*$" },
+              "voiceChatRef": { "$ref": "#/$defs/VoiceChatRef" }
+            },
+            "required": ["voiceChatRef", "pluginId", "profileId"],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/VoicePluginStoreIdentity",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "VoiceSettingsFrameMessage": {
+      "input": {
+        "$defs": {
+          "VoiceId": { "maxLength": 256, "minLength": 1, "type": "string" },
+          "VoicePluginConfigCandidate": {
+            "additionalProperties": false,
+            "properties": {
+              "fixedConfig": {
+                "additionalProperties": { "$ref": "#/$defs/__schema0" },
+                "propertyNames": { "$ref": "#/$defs/VoiceId", "pattern": "^(?!__proto__(?![\\s\\S]))" },
+                "type": "object"
+              },
+              "mutableConfig": {
+                "additionalProperties": { "$ref": "#/$defs/__schema0" },
+                "propertyNames": { "$ref": "#/$defs/VoiceId", "pattern": "^(?!__proto__(?![\\s\\S]))" },
+                "type": "object"
+              },
+              "profileId": { "$ref": "#/$defs/VoiceId", "pattern": "^[A-Za-z][A-Za-z0-9._-]*$" }
+            },
+            "required": ["profileId"],
+            "type": "object"
+          },
+          "VoicePluginSecretChanges": {
+            "additionalProperties": {
+              "oneOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": { "action": { "const": "keep", "type": "string" } },
+                  "required": ["action"],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "action": { "const": "replace", "type": "string" },
+                    "value": {
+                      "maxLength": 131072,
+                      "minLength": 1,
+                      "secret": true,
+                      "type": "string",
+                      "writeOnly": true
+                    }
+                  },
+                  "required": ["action", "value"],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": { "action": { "const": "clear", "type": "string" } },
+                  "required": ["action"],
+                  "type": "object"
+                }
+              ]
+            },
+            "propertyNames": { "$ref": "#/$defs/VoiceId", "pattern": "^[A-Za-z][A-Za-z0-9._-]*$" },
+            "type": "object"
+          },
+          "VoiceSettingsFrameMessage": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "dialogId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "messageId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "payload": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "supportedVersions": {
+                        "items": { "maximum": 9007199254740991, "minimum": 1, "type": "integer" },
+                        "maxItems": 16,
+                        "minItems": 1,
+                        "type": "array"
+                      }
+                    },
+                    "required": ["supportedVersions"],
+                    "type": "object"
+                  },
+                  "type": { "const": "ready", "type": "string" },
+                  "v": { "const": 1, "type": "number" }
+                },
+                "required": ["v", "dialogId", "messageId", "type", "payload"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "dialogId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "messageId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "payload": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "dependencies": {
+                        "additionalProperties": { "$ref": "#/$defs/__schema0" },
+                        "propertyNames": { "$ref": "#/$defs/VoiceId", "pattern": "^(?!__proto__(?![\\s\\S]))" },
+                        "type": "object"
+                      },
+                      "field": { "$ref": "#/$defs/VoiceId" }
+                    },
+                    "required": ["field", "dependencies"],
+                    "type": "object"
+                  },
+                  "type": { "const": "options", "type": "string" },
+                  "v": { "const": 1, "type": "number" }
+                },
+                "required": ["v", "dialogId", "messageId", "type", "payload"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "dialogId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "messageId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "payload": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "config": { "$ref": "#/$defs/VoicePluginConfigCandidate" },
+                      "secretChanges": { "$ref": "#/$defs/VoicePluginSecretChanges" }
+                    },
+                    "required": ["config", "secretChanges"],
+                    "type": "object"
+                  },
+                  "type": { "const": "candidate", "type": "string" },
+                  "v": { "const": 1, "type": "number" }
+                },
+                "required": ["v", "dialogId", "messageId", "type", "payload"],
+                "type": "object"
+              }
+            ]
+          },
+          "__schema0": {
+            "anyOf": [
+              { "type": "string" },
+              { "type": "number" },
+              { "type": "boolean" },
+              { "type": "null" },
+              { "items": { "$ref": "#/$defs/__schema0" }, "type": "array" },
+              {
+                "additionalProperties": { "$ref": "#/$defs/__schema0" },
+                "propertyNames": { "pattern": "^(?!__proto__(?![\\s\\S]))", "type": "string" },
+                "type": "object"
+              }
+            ]
+          }
+        },
+        "$ref": "#/$defs/VoiceSettingsFrameMessage",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "output": {
+        "$defs": {
+          "VoiceId": { "maxLength": 256, "minLength": 1, "type": "string" },
+          "VoicePluginConfigCandidate": {
+            "additionalProperties": false,
+            "properties": {
+              "fixedConfig": {
+                "additionalProperties": { "$ref": "#/$defs/__schema0" },
+                "propertyNames": { "$ref": "#/$defs/VoiceId", "pattern": "^(?!__proto__(?![\\s\\S]))" },
+                "type": "object"
+              },
+              "mutableConfig": {
+                "additionalProperties": { "$ref": "#/$defs/__schema0" },
+                "propertyNames": { "$ref": "#/$defs/VoiceId", "pattern": "^(?!__proto__(?![\\s\\S]))" },
+                "type": "object"
+              },
+              "profileId": { "$ref": "#/$defs/VoiceId", "pattern": "^[A-Za-z][A-Za-z0-9._-]*$" }
+            },
+            "required": ["profileId"],
+            "type": "object"
+          },
+          "VoicePluginSecretChanges": {
+            "additionalProperties": {
+              "oneOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": { "action": { "const": "keep", "type": "string" } },
+                  "required": ["action"],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "action": { "const": "replace", "type": "string" },
+                    "value": {
+                      "maxLength": 131072,
+                      "minLength": 1,
+                      "secret": true,
+                      "type": "string",
+                      "writeOnly": true
+                    }
+                  },
+                  "required": ["action", "value"],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": { "action": { "const": "clear", "type": "string" } },
+                  "required": ["action"],
+                  "type": "object"
+                }
+              ]
+            },
+            "propertyNames": { "$ref": "#/$defs/VoiceId", "pattern": "^[A-Za-z][A-Za-z0-9._-]*$" },
+            "type": "object"
+          },
+          "VoiceSettingsFrameMessage": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "dialogId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "messageId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "payload": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "supportedVersions": {
+                        "items": { "maximum": 9007199254740991, "minimum": 1, "type": "integer" },
+                        "maxItems": 16,
+                        "minItems": 1,
+                        "type": "array"
+                      }
+                    },
+                    "required": ["supportedVersions"],
+                    "type": "object"
+                  },
+                  "type": { "const": "ready", "type": "string" },
+                  "v": { "const": 1, "type": "number" }
+                },
+                "required": ["v", "dialogId", "messageId", "type", "payload"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "dialogId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "messageId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "payload": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "dependencies": {
+                        "additionalProperties": { "$ref": "#/$defs/__schema0" },
+                        "propertyNames": { "$ref": "#/$defs/VoiceId", "pattern": "^(?!__proto__(?![\\s\\S]))" },
+                        "type": "object"
+                      },
+                      "field": { "$ref": "#/$defs/VoiceId" }
+                    },
+                    "required": ["field", "dependencies"],
+                    "type": "object"
+                  },
+                  "type": { "const": "options", "type": "string" },
+                  "v": { "const": 1, "type": "number" }
+                },
+                "required": ["v", "dialogId", "messageId", "type", "payload"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "dialogId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "messageId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "payload": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "config": { "$ref": "#/$defs/VoicePluginConfigCandidate" },
+                      "secretChanges": { "$ref": "#/$defs/VoicePluginSecretChanges" }
+                    },
+                    "required": ["config", "secretChanges"],
+                    "type": "object"
+                  },
+                  "type": { "const": "candidate", "type": "string" },
+                  "v": { "const": 1, "type": "number" }
+                },
+                "required": ["v", "dialogId", "messageId", "type", "payload"],
+                "type": "object"
+              }
+            ]
+          },
+          "__schema0": {
+            "anyOf": [
+              { "type": "string" },
+              { "type": "number" },
+              { "type": "boolean" },
+              { "type": "null" },
+              { "items": { "$ref": "#/$defs/__schema0" }, "type": "array" },
+              {
+                "additionalProperties": { "$ref": "#/$defs/__schema0" },
+                "propertyNames": { "pattern": "^(?!__proto__(?![\\s\\S]))", "type": "string" },
+                "type": "object"
+              }
+            ]
+          }
+        },
+        "$ref": "#/$defs/VoiceSettingsFrameMessage",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "VoiceSettingsHostMessage": {
+      "input": {
+        "$defs": {
+          "VoiceId": { "maxLength": 256, "minLength": 1, "type": "string" },
+          "VoicePluginConfigValues": {
+            "additionalProperties": false,
+            "properties": {
+              "fixedConfig": {
+                "additionalProperties": { "$ref": "#/$defs/__schema0" },
+                "propertyNames": { "$ref": "#/$defs/VoiceId", "pattern": "^(?!__proto__(?![\\s\\S]))" },
+                "type": "object"
+              },
+              "mutableConfig": {
+                "additionalProperties": { "$ref": "#/$defs/__schema0" },
+                "propertyNames": { "$ref": "#/$defs/VoiceId", "pattern": "^(?!__proto__(?![\\s\\S]))" },
+                "type": "object"
+              },
+              "profileId": { "$ref": "#/$defs/VoiceId", "pattern": "^[A-Za-z][A-Za-z0-9._-]*$" }
+            },
+            "required": ["profileId", "fixedConfig", "mutableConfig"],
+            "type": "object"
+          },
+          "VoicePluginSecretStatus": {
+            "additionalProperties": { "enum": ["present", "missing"], "type": "string" },
+            "propertyNames": { "$ref": "#/$defs/VoiceId", "pattern": "^[A-Za-z][A-Za-z0-9._-]*$" },
+            "type": "object"
+          },
+          "VoiceSettingsHostMessage": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "dialogId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "messageId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "payload": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "capabilities": {
+                            "items": { "enum": ["options", "secretChanges"], "type": "string" },
+                            "type": "array"
+                          },
+                          "configSchemaVersion": { "maximum": 9007199254740991, "minimum": 1, "type": "integer" },
+                          "immutablePaths": {
+                            "items": {
+                              "maxLength": 4096,
+                              "minLength": 1,
+                              "pattern": "^\\/(?:[^~]|~[01])*$",
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "mode": { "const": "create", "type": "string" },
+                          "pluginId": { "$ref": "#/$defs/VoiceId", "pattern": "^[A-Za-z][A-Za-z0-9._-]*$" },
+                          "scope": { "const": "voiceChat", "type": "string" },
+                          "secretStatus": { "$ref": "#/$defs/VoicePluginSecretStatus" },
+                          "uiLanguage": { "enum": ["en", "de"], "type": "string" },
+                          "values": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "fixedConfig": {
+                                "additionalProperties": { "$ref": "#/$defs/__schema0" },
+                                "propertyNames": { "$ref": "#/$defs/VoiceId", "pattern": "^(?!__proto__(?![\\s\\S]))" },
+                                "type": "object"
+                              },
+                              "mutableConfig": {
+                                "additionalProperties": { "$ref": "#/$defs/__schema0" },
+                                "propertyNames": { "$ref": "#/$defs/VoiceId", "pattern": "^(?!__proto__(?![\\s\\S]))" },
+                                "type": "object"
+                              },
+                              "profileId": { "$ref": "#/$defs/VoiceId", "pattern": "^[A-Za-z][A-Za-z0-9._-]*$" }
+                            },
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "pluginId",
+                          "uiLanguage",
+                          "configSchemaVersion",
+                          "immutablePaths",
+                          "secretStatus",
+                          "capabilities",
+                          "scope",
+                          "mode",
+                          "values"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "capabilities": {
+                            "items": { "enum": ["options", "secretChanges"], "type": "string" },
+                            "type": "array"
+                          },
+                          "configSchemaVersion": { "maximum": 9007199254740991, "minimum": 1, "type": "integer" },
+                          "expectedRevision": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
+                          "immutablePaths": {
+                            "items": {
+                              "maxLength": 4096,
+                              "minLength": 1,
+                              "pattern": "^\\/(?:[^~]|~[01])*$",
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "mode": { "const": "edit", "type": "string" },
+                          "pluginId": { "$ref": "#/$defs/VoiceId", "pattern": "^[A-Za-z][A-Za-z0-9._-]*$" },
+                          "scope": { "const": "voiceChat", "type": "string" },
+                          "secretStatus": { "$ref": "#/$defs/VoicePluginSecretStatus" },
+                          "uiLanguage": { "enum": ["en", "de"], "type": "string" },
+                          "values": { "$ref": "#/$defs/VoicePluginConfigValues" }
+                        },
+                        "required": [
+                          "pluginId",
+                          "uiLanguage",
+                          "configSchemaVersion",
+                          "immutablePaths",
+                          "secretStatus",
+                          "capabilities",
+                          "scope",
+                          "mode",
+                          "expectedRevision",
+                          "values"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "capabilities": {
+                            "items": { "enum": ["options", "secretChanges"], "type": "string" },
+                            "type": "array"
+                          },
+                          "configSchemaVersion": { "maximum": 9007199254740991, "minimum": 1, "type": "integer" },
+                          "expectedRevision": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
+                          "immutablePaths": {
+                            "items": {
+                              "maxLength": 4096,
+                              "minLength": 1,
+                              "pattern": "^\\/(?:[^~]|~[01])*$",
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "mode": { "const": "edit", "type": "string" },
+                          "pluginId": { "$ref": "#/$defs/VoiceId", "pattern": "^[A-Za-z][A-Za-z0-9._-]*$" },
+                          "scope": { "const": "pluginDefaults", "type": "string" },
+                          "secretStatus": { "$ref": "#/$defs/VoicePluginSecretStatus" },
+                          "uiLanguage": { "enum": ["en", "de"], "type": "string" },
+                          "values": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "fixedConfig": {
+                                "additionalProperties": { "$ref": "#/$defs/__schema0" },
+                                "propertyNames": { "$ref": "#/$defs/VoiceId", "pattern": "^(?!__proto__(?![\\s\\S]))" },
+                                "type": "object"
+                              },
+                              "mutableConfig": {
+                                "additionalProperties": { "$ref": "#/$defs/__schema0" },
+                                "propertyNames": { "$ref": "#/$defs/VoiceId", "pattern": "^(?!__proto__(?![\\s\\S]))" },
+                                "type": "object"
+                              },
+                              "profileId": { "$ref": "#/$defs/VoiceId", "pattern": "^[A-Za-z][A-Za-z0-9._-]*$" }
+                            },
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "pluginId",
+                          "uiLanguage",
+                          "configSchemaVersion",
+                          "immutablePaths",
+                          "secretStatus",
+                          "capabilities",
+                          "scope",
+                          "mode",
+                          "expectedRevision",
+                          "values"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "type": { "const": "init", "type": "string" },
+                  "v": { "const": 1, "type": "number" }
+                },
+                "required": ["v", "dialogId", "messageId", "type", "payload"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "dialogId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "messageId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "payload": { "additionalProperties": false, "properties": {}, "type": "object" },
+                  "type": { "const": "collect", "type": "string" },
+                  "v": { "const": 1, "type": "number" }
+                },
+                "required": ["v", "dialogId", "messageId", "type", "payload"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "dialogId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "messageId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "payload": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "options": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "label": { "maxLength": 4096, "minLength": 1, "type": "string" },
+                            "value": { "$ref": "#/$defs/VoiceId" }
+                          },
+                          "required": ["value", "label"],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      },
+                      "requestMessageId": {
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                        "type": "string"
+                      }
+                    },
+                    "required": ["requestMessageId", "options"],
+                    "type": "object"
+                  },
+                  "type": { "const": "optionsResult", "type": "string" },
+                  "v": { "const": 1, "type": "number" }
+                },
+                "required": ["v", "dialogId", "messageId", "type", "payload"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "dialogId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "messageId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "payload": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "code": {
+                        "enum": [
+                          "UNSUPPORTED_VERSION",
+                          "INVALID_ARGUMENT",
+                          "ACCESS_DENIED",
+                          "NOT_FOUND",
+                          "WRONG_CHAT_TYPE",
+                          "UNSUPPORTED_OPTION",
+                          "ID_CONFLICT",
+                          "INSTANCE_UNAVAILABLE",
+                          "PLUGIN_UNAVAILABLE",
+                          "STORAGE_FAILED",
+                          "SESSION_STALE",
+                          "SESSION_CONFLICT",
+                          "REVISION_CONFLICT",
+                          "STATE_INCOMPATIBLE",
+                          "INVALID_RANGE",
+                          "HISTORY_CORRUPT",
+                          "HISTORY_LIMIT_EXCEEDED",
+                          "TOOL_OUTPUT_NOT_AVAILABLE",
+                          "INVALID_CURSOR",
+                          "CURSOR_EXPIRED",
+                          "CURSOR_MISMATCH",
+                          "HISTORY_CHANGED"
+                        ],
+                        "type": "string"
+                      },
+                      "message": { "maxLength": 131072, "minLength": 1, "type": "string" },
+                      "requestMessageId": {
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                        "type": "string"
+                      }
+                    },
+                    "required": ["requestMessageId", "code", "message"],
+                    "type": "object"
+                  },
+                  "type": { "const": "optionsFailed", "type": "string" },
+                  "v": { "const": 1, "type": "number" }
+                },
+                "required": ["v", "dialogId", "messageId", "type", "payload"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "dialogId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "messageId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "payload": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "canonicalValues": { "$ref": "#/$defs/VoicePluginConfigValues" },
+                      "revision": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
+                      "secretStatus": { "$ref": "#/$defs/VoicePluginSecretStatus" }
+                    },
+                    "required": ["revision", "canonicalValues", "secretStatus"],
+                    "type": "object"
+                  },
+                  "type": { "const": "saved", "type": "string" },
+                  "v": { "const": 1, "type": "number" }
+                },
+                "required": ["v", "dialogId", "messageId", "type", "payload"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "dialogId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "messageId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "payload": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "fieldErrors": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "code": { "type": "string" },
+                            "message": { "type": "string" },
+                            "path": { "type": "string" }
+                          },
+                          "required": ["path", "code", "message"],
+                          "type": "object"
+                        },
+                        "minItems": 1,
+                        "type": "array"
+                      }
+                    },
+                    "required": ["fieldErrors"],
+                    "type": "object"
+                  },
+                  "type": { "const": "validationFailed", "type": "string" },
+                  "v": { "const": 1, "type": "number" }
+                },
+                "required": ["v", "dialogId", "messageId", "type", "payload"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "dialogId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "messageId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "payload": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "code": {
+                        "enum": [
+                          "UNSUPPORTED_VERSION",
+                          "INVALID_ARGUMENT",
+                          "ACCESS_DENIED",
+                          "NOT_FOUND",
+                          "WRONG_CHAT_TYPE",
+                          "UNSUPPORTED_OPTION",
+                          "ID_CONFLICT",
+                          "INSTANCE_UNAVAILABLE",
+                          "PLUGIN_UNAVAILABLE",
+                          "STORAGE_FAILED",
+                          "SESSION_STALE",
+                          "SESSION_CONFLICT",
+                          "REVISION_CONFLICT",
+                          "STATE_INCOMPATIBLE",
+                          "INVALID_RANGE",
+                          "HISTORY_CORRUPT",
+                          "HISTORY_LIMIT_EXCEEDED",
+                          "TOOL_OUTPUT_NOT_AVAILABLE",
+                          "INVALID_CURSOR",
+                          "CURSOR_EXPIRED",
+                          "CURSOR_MISMATCH",
+                          "HISTORY_CHANGED"
+                        ],
+                        "type": "string"
+                      },
+                      "message": { "maxLength": 131072, "minLength": 1, "type": "string" }
+                    },
+                    "required": ["code", "message"],
+                    "type": "object"
+                  },
+                  "type": { "const": "saveFailed", "type": "string" },
+                  "v": { "const": 1, "type": "number" }
+                },
+                "required": ["v", "dialogId", "messageId", "type", "payload"],
+                "type": "object"
+              }
+            ]
+          },
+          "__schema0": {
+            "anyOf": [
+              { "type": "string" },
+              { "type": "number" },
+              { "type": "boolean" },
+              { "type": "null" },
+              { "items": { "$ref": "#/$defs/__schema0" }, "type": "array" },
+              {
+                "additionalProperties": { "$ref": "#/$defs/__schema0" },
+                "propertyNames": { "pattern": "^(?!__proto__(?![\\s\\S]))", "type": "string" },
+                "type": "object"
+              }
+            ]
+          }
+        },
+        "$ref": "#/$defs/VoiceSettingsHostMessage",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "output": {
+        "$defs": {
+          "VoiceId": { "maxLength": 256, "minLength": 1, "type": "string" },
+          "VoicePluginConfigValues": {
+            "additionalProperties": false,
+            "properties": {
+              "fixedConfig": {
+                "additionalProperties": { "$ref": "#/$defs/__schema0" },
+                "propertyNames": { "$ref": "#/$defs/VoiceId", "pattern": "^(?!__proto__(?![\\s\\S]))" },
+                "type": "object"
+              },
+              "mutableConfig": {
+                "additionalProperties": { "$ref": "#/$defs/__schema0" },
+                "propertyNames": { "$ref": "#/$defs/VoiceId", "pattern": "^(?!__proto__(?![\\s\\S]))" },
+                "type": "object"
+              },
+              "profileId": { "$ref": "#/$defs/VoiceId", "pattern": "^[A-Za-z][A-Za-z0-9._-]*$" }
+            },
+            "required": ["profileId", "fixedConfig", "mutableConfig"],
+            "type": "object"
+          },
+          "VoicePluginSecretStatus": {
+            "additionalProperties": { "enum": ["present", "missing"], "type": "string" },
+            "propertyNames": { "$ref": "#/$defs/VoiceId", "pattern": "^[A-Za-z][A-Za-z0-9._-]*$" },
+            "type": "object"
+          },
+          "VoiceSettingsHostMessage": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "dialogId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "messageId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "payload": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "capabilities": {
+                            "items": { "enum": ["options", "secretChanges"], "type": "string" },
+                            "type": "array"
+                          },
+                          "configSchemaVersion": { "maximum": 9007199254740991, "minimum": 1, "type": "integer" },
+                          "immutablePaths": {
+                            "items": {
+                              "maxLength": 4096,
+                              "minLength": 1,
+                              "pattern": "^\\/(?:[^~]|~[01])*$",
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "mode": { "const": "create", "type": "string" },
+                          "pluginId": { "$ref": "#/$defs/VoiceId", "pattern": "^[A-Za-z][A-Za-z0-9._-]*$" },
+                          "scope": { "const": "voiceChat", "type": "string" },
+                          "secretStatus": { "$ref": "#/$defs/VoicePluginSecretStatus" },
+                          "uiLanguage": { "enum": ["en", "de"], "type": "string" },
+                          "values": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "fixedConfig": {
+                                "additionalProperties": { "$ref": "#/$defs/__schema0" },
+                                "propertyNames": { "$ref": "#/$defs/VoiceId", "pattern": "^(?!__proto__(?![\\s\\S]))" },
+                                "type": "object"
+                              },
+                              "mutableConfig": {
+                                "additionalProperties": { "$ref": "#/$defs/__schema0" },
+                                "propertyNames": { "$ref": "#/$defs/VoiceId", "pattern": "^(?!__proto__(?![\\s\\S]))" },
+                                "type": "object"
+                              },
+                              "profileId": { "$ref": "#/$defs/VoiceId", "pattern": "^[A-Za-z][A-Za-z0-9._-]*$" }
+                            },
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "pluginId",
+                          "uiLanguage",
+                          "configSchemaVersion",
+                          "immutablePaths",
+                          "secretStatus",
+                          "capabilities",
+                          "scope",
+                          "mode",
+                          "values"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "capabilities": {
+                            "items": { "enum": ["options", "secretChanges"], "type": "string" },
+                            "type": "array"
+                          },
+                          "configSchemaVersion": { "maximum": 9007199254740991, "minimum": 1, "type": "integer" },
+                          "expectedRevision": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
+                          "immutablePaths": {
+                            "items": {
+                              "maxLength": 4096,
+                              "minLength": 1,
+                              "pattern": "^\\/(?:[^~]|~[01])*$",
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "mode": { "const": "edit", "type": "string" },
+                          "pluginId": { "$ref": "#/$defs/VoiceId", "pattern": "^[A-Za-z][A-Za-z0-9._-]*$" },
+                          "scope": { "const": "voiceChat", "type": "string" },
+                          "secretStatus": { "$ref": "#/$defs/VoicePluginSecretStatus" },
+                          "uiLanguage": { "enum": ["en", "de"], "type": "string" },
+                          "values": { "$ref": "#/$defs/VoicePluginConfigValues" }
+                        },
+                        "required": [
+                          "pluginId",
+                          "uiLanguage",
+                          "configSchemaVersion",
+                          "immutablePaths",
+                          "secretStatus",
+                          "capabilities",
+                          "scope",
+                          "mode",
+                          "expectedRevision",
+                          "values"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "capabilities": {
+                            "items": { "enum": ["options", "secretChanges"], "type": "string" },
+                            "type": "array"
+                          },
+                          "configSchemaVersion": { "maximum": 9007199254740991, "minimum": 1, "type": "integer" },
+                          "expectedRevision": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
+                          "immutablePaths": {
+                            "items": {
+                              "maxLength": 4096,
+                              "minLength": 1,
+                              "pattern": "^\\/(?:[^~]|~[01])*$",
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "mode": { "const": "edit", "type": "string" },
+                          "pluginId": { "$ref": "#/$defs/VoiceId", "pattern": "^[A-Za-z][A-Za-z0-9._-]*$" },
+                          "scope": { "const": "pluginDefaults", "type": "string" },
+                          "secretStatus": { "$ref": "#/$defs/VoicePluginSecretStatus" },
+                          "uiLanguage": { "enum": ["en", "de"], "type": "string" },
+                          "values": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "fixedConfig": {
+                                "additionalProperties": { "$ref": "#/$defs/__schema0" },
+                                "propertyNames": { "$ref": "#/$defs/VoiceId", "pattern": "^(?!__proto__(?![\\s\\S]))" },
+                                "type": "object"
+                              },
+                              "mutableConfig": {
+                                "additionalProperties": { "$ref": "#/$defs/__schema0" },
+                                "propertyNames": { "$ref": "#/$defs/VoiceId", "pattern": "^(?!__proto__(?![\\s\\S]))" },
+                                "type": "object"
+                              },
+                              "profileId": { "$ref": "#/$defs/VoiceId", "pattern": "^[A-Za-z][A-Za-z0-9._-]*$" }
+                            },
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "pluginId",
+                          "uiLanguage",
+                          "configSchemaVersion",
+                          "immutablePaths",
+                          "secretStatus",
+                          "capabilities",
+                          "scope",
+                          "mode",
+                          "expectedRevision",
+                          "values"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "type": { "const": "init", "type": "string" },
+                  "v": { "const": 1, "type": "number" }
+                },
+                "required": ["v", "dialogId", "messageId", "type", "payload"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "dialogId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "messageId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "payload": { "additionalProperties": false, "properties": {}, "type": "object" },
+                  "type": { "const": "collect", "type": "string" },
+                  "v": { "const": 1, "type": "number" }
+                },
+                "required": ["v", "dialogId", "messageId", "type", "payload"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "dialogId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "messageId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "payload": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "options": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "label": { "maxLength": 4096, "minLength": 1, "type": "string" },
+                            "value": { "$ref": "#/$defs/VoiceId" }
+                          },
+                          "required": ["value", "label"],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      },
+                      "requestMessageId": {
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                        "type": "string"
+                      }
+                    },
+                    "required": ["requestMessageId", "options"],
+                    "type": "object"
+                  },
+                  "type": { "const": "optionsResult", "type": "string" },
+                  "v": { "const": 1, "type": "number" }
+                },
+                "required": ["v", "dialogId", "messageId", "type", "payload"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "dialogId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "messageId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "payload": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "code": {
+                        "enum": [
+                          "UNSUPPORTED_VERSION",
+                          "INVALID_ARGUMENT",
+                          "ACCESS_DENIED",
+                          "NOT_FOUND",
+                          "WRONG_CHAT_TYPE",
+                          "UNSUPPORTED_OPTION",
+                          "ID_CONFLICT",
+                          "INSTANCE_UNAVAILABLE",
+                          "PLUGIN_UNAVAILABLE",
+                          "STORAGE_FAILED",
+                          "SESSION_STALE",
+                          "SESSION_CONFLICT",
+                          "REVISION_CONFLICT",
+                          "STATE_INCOMPATIBLE",
+                          "INVALID_RANGE",
+                          "HISTORY_CORRUPT",
+                          "HISTORY_LIMIT_EXCEEDED",
+                          "TOOL_OUTPUT_NOT_AVAILABLE",
+                          "INVALID_CURSOR",
+                          "CURSOR_EXPIRED",
+                          "CURSOR_MISMATCH",
+                          "HISTORY_CHANGED"
+                        ],
+                        "type": "string"
+                      },
+                      "message": { "maxLength": 131072, "minLength": 1, "type": "string" },
+                      "requestMessageId": {
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                        "type": "string"
+                      }
+                    },
+                    "required": ["requestMessageId", "code", "message"],
+                    "type": "object"
+                  },
+                  "type": { "const": "optionsFailed", "type": "string" },
+                  "v": { "const": 1, "type": "number" }
+                },
+                "required": ["v", "dialogId", "messageId", "type", "payload"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "dialogId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "messageId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "payload": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "canonicalValues": { "$ref": "#/$defs/VoicePluginConfigValues" },
+                      "revision": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
+                      "secretStatus": { "$ref": "#/$defs/VoicePluginSecretStatus" }
+                    },
+                    "required": ["revision", "canonicalValues", "secretStatus"],
+                    "type": "object"
+                  },
+                  "type": { "const": "saved", "type": "string" },
+                  "v": { "const": 1, "type": "number" }
+                },
+                "required": ["v", "dialogId", "messageId", "type", "payload"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "dialogId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "messageId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "payload": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "fieldErrors": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "code": { "type": "string" },
+                            "message": { "type": "string" },
+                            "path": { "type": "string" }
+                          },
+                          "required": ["path", "code", "message"],
+                          "type": "object"
+                        },
+                        "minItems": 1,
+                        "type": "array"
+                      }
+                    },
+                    "required": ["fieldErrors"],
+                    "type": "object"
+                  },
+                  "type": { "const": "validationFailed", "type": "string" },
+                  "v": { "const": 1, "type": "number" }
+                },
+                "required": ["v", "dialogId", "messageId", "type", "payload"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "dialogId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "messageId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "payload": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "code": {
+                        "enum": [
+                          "UNSUPPORTED_VERSION",
+                          "INVALID_ARGUMENT",
+                          "ACCESS_DENIED",
+                          "NOT_FOUND",
+                          "WRONG_CHAT_TYPE",
+                          "UNSUPPORTED_OPTION",
+                          "ID_CONFLICT",
+                          "INSTANCE_UNAVAILABLE",
+                          "PLUGIN_UNAVAILABLE",
+                          "STORAGE_FAILED",
+                          "SESSION_STALE",
+                          "SESSION_CONFLICT",
+                          "REVISION_CONFLICT",
+                          "STATE_INCOMPATIBLE",
+                          "INVALID_RANGE",
+                          "HISTORY_CORRUPT",
+                          "HISTORY_LIMIT_EXCEEDED",
+                          "TOOL_OUTPUT_NOT_AVAILABLE",
+                          "INVALID_CURSOR",
+                          "CURSOR_EXPIRED",
+                          "CURSOR_MISMATCH",
+                          "HISTORY_CHANGED"
+                        ],
+                        "type": "string"
+                      },
+                      "message": { "maxLength": 131072, "minLength": 1, "type": "string" }
+                    },
+                    "required": ["code", "message"],
+                    "type": "object"
+                  },
+                  "type": { "const": "saveFailed", "type": "string" },
+                  "v": { "const": 1, "type": "number" }
+                },
+                "required": ["v", "dialogId", "messageId", "type", "payload"],
+                "type": "object"
+              }
+            ]
+          },
+          "__schema0": {
+            "anyOf": [
+              { "type": "string" },
+              { "type": "number" },
+              { "type": "boolean" },
+              { "type": "null" },
+              { "items": { "$ref": "#/$defs/__schema0" }, "type": "array" },
+              {
+                "additionalProperties": { "$ref": "#/$defs/__schema0" },
+                "propertyNames": { "pattern": "^(?!__proto__(?![\\s\\S]))", "type": "string" },
+                "type": "object"
+              }
+            ]
+          }
+        },
+        "$ref": "#/$defs/VoiceSettingsHostMessage",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    }
+  },
+  "semanticRules": [
+    "Manifest profile/version pairs are unique. Candidate and canonical schema IDs resolve to separate components in the same plugin registration.",
+    "Configuration, secret maps and settings messages are bounded before recursive validation. Count UTF-8 bytes of compact JSON, limit container nesting to 64 (including the root), and reject cycles and own __proto__ properties.",
+    "The host selects the installed plugin and schema version, invokes the registered validator, and strictly validates canonical output against its separate schema before saving.",
+    "Fixed binding includes plugin, profile, schema version and the entire normalized fixedConfig. Object key order is insignificant and array order is significant.",
+    "Only the registered profile schema defines provider fields, defaults and allowed mutable values. Stored snapshots are read without resolving defaults again.",
+    "Host inactivity and countdown policy is independent of provider configuration, audio format and device failure, and is bound when a session starts.",
+    "Secret status contains only present or missing. Replacement values are write-only, and slot actions are checked against the allowed slots for the selected profile.",
+    "Transport validates the frame source, opaque origin and dialog ID, negotiates a common version, and bounds JSON input before parsing. Later messages are bound to the active port and dialog.",
+    "Expected revision, idempotent create ID, options dependencies, and message order are checked by the host against its own dialog and persisted state.",
+    "Opaque store state is scoped to the voice chat, plugin and profile. Checkpoint format and revision are separate from configuration schema version."
+  ],
+  "version": 1
+}

@@ -11,12 +11,19 @@
       "name": "C-H",
       "sha256": "8605fdd12bf3f82221fd0cb51805e5aabc2de10c1f3a3815f61c3c287e4708f3",
       "version": 1
+    },
+    {
+      "file": "c-p.schemas.json",
+      "name": "C-P",
+      "sha256": "764de049d93e0bbfb1702afd398ad8f7ed68852175e5a53c96ab07bb807922c8",
+      "version": 1
     }
   ],
   "files": {
     "c-0.schemas.json": "ae178391c3c006b283aa5f7f152c104c9a8b7e2ee713bf1c1637572fce0ce68f",
     "c-h.schemas.json": "6159b98bf375f7923dbfdc1f30e0d5c99090862367fc06c70324664c824d0f21",
-    "fixtures.json": "9b5a0f25f1e4bfa9a63d12bd4c8652262f40cfd6ad541e0c7e0d7978d8d3abca"
+    "c-p.schemas.json": "e71c19592506827853babaa93bfc2194e95a4fd7900ce6d09ca6124c36ee194f",
+    "fixtures.json": "f0c5ea13c2572efefb646393440bf74c8beaf3ecd1f11de5bbe61f03d35ee893"
   },
   "formatVersion": 1,
   "schemaDialect": "https://json-schema.org/draft/2020-12/schema"

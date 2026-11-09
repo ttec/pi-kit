@@ -13,7 +13,7 @@ an app schema would create two sources of truth and break CLI interop.
 
 ## Decision
 
-- Conversation content, branches, compaction, labels and model changes live in pi's session
+- Work-chat conversation content, branches, compaction, labels and model changes live in pi's session
   files only.
 - SQLite (`better-sqlite3`, file under Electron `userData`) holds:
   - `threads`: id (== pi session id), session_path, cwd, title, pinned, archived,
@@ -28,8 +28,30 @@ an app schema would create two sources of truth and break CLI interop.
   offers "reload".
 - Deleting a thread in the app deletes its JSONL, via trash when available, as pi does.
 
+### Voice chats
+
+- Pi-Kit owns the durable voice record in its SQLite database. This covers normalized configuration,
+  conversation records, confirmed plugin checkpoints, assignments, and delivery metadata. Voice-triggered
+  work uses the work chat's session file. A voice handoff records a reference and delivery state.
+- Canonical operational payloads needed for exact input, delivery, deduplication, or resume stay in the
+  owning backend under its configured database protection and scoped access controls. Visible history
+  is a separate projection. Apply the history redaction policy before model-bound search or export,
+  regardless of screen redaction preferences.
+- A checkpoint is opaque JSON owned by one voice chat and its fixed plugin and profile. Pi-Kit tracks the
+  format version, revision, and confirmation. The adapter handles supported formats, explicitly migrates
+  them, or reports `STATE_INCOMPATIBLE`. Any fallback to visible-text reconstruction is identified and
+  confirmed. Partial audio and transcripts are transient.
+- Pi-Kit binds the validated plugin, profile, schema version, and entire fixed configuration at creation.
+  The registered plugin owns field validation and defaults. Saved canonical values are independent of
+  later template or plugin-default changes. The credential store holds service credential values.
+  Voice configuration carries logical slot references. Keep credential values out of both the
+  configuration and opaque checkpoint JSON.
+- Plugin settings and runtime capabilities are limited to the registered editor, chat, or session as
+  applicable. The Pi-Kit master token stays with the host. Only the authorized adapter receives scoped
+  runtime access and the credentials required by its configured services.
+
 ## Consequences
 
 - Export, share and `/bug` reuse pi's own code paths (`export_html`).
-- Schema migrations cover only the metadata tables; pi migrates its own format on load.
+- Work-chat schema migrations cover the metadata tables. Pi migrates its own session format on load. Voice data follows its own format policies.
 - While the app holds a thread open, concurrent CLI writes are detected, not prevented.
