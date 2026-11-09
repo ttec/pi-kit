@@ -22,6 +22,7 @@ import { SkillUsesRepository } from './skill-uses.repository';
 import { MaintenanceRepository } from './maintenance.repository';
 import { TerminalReplayRepository } from './terminal-replay.repository';
 import { ThreadsRepository } from './threads.repository';
+import { VoiceChatsRepository } from './voice-chats.repository';
 
 /**
  * The database: `DatabaseService`, opened from the config and the secret store, the repositories that each own a
@@ -36,6 +37,7 @@ import { ThreadsRepository } from './threads.repository';
         DatabaseService.create(config, store, encryptionEnabled(config.dataDir, store)),
     },
     ThreadsRepository,
+    VoiceChatsRepository,
     EventLogRepository,
     MetaRepository,
     InstanceRepository,
@@ -56,6 +58,7 @@ import { ThreadsRepository } from './threads.repository';
   exports: [
     DatabaseService,
     ThreadsRepository,
+    VoiceChatsRepository,
     EventLogRepository,
     MetaRepository,
     InstanceRepository,
