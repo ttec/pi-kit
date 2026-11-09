@@ -1825,138 +1825,6 @@ paths:
       tags:
         - threads
       x-remote: true
-  /api/chat-history/capabilities:
-    post:
-      operationId: History_capabilities
-      parameters: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/GetChatCapabilitiesCall'
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/GetChatCapabilitiesReply'
-        '400':
-          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '401':
-          description: The bearer token is missing or wrong.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-      summary: Read authenticated owner history capabilities
-      tags:
-        - chat history
-      x-remote: true
-  /api/chat-history/read:
-    post:
-      operationId: History_read
-      parameters: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/GetChatHistoryCall'
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/GetChatHistoryReply'
-        '400':
-          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '401':
-          description: The bearer token is missing or wrong.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-      summary: Read a bounded page of the selected chat branch
-      tags:
-        - chat history
-      x-remote: true
-  /api/chat-history/search:
-    post:
-      operationId: History_search
-      parameters: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/SearchChatHistoryCall'
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/SearchChatHistoryReply'
-        '400':
-          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '401':
-          description: The bearer token is missing or wrong.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-      summary: Search visible text in the selected chat branch
-      tags:
-        - chat history
-      x-remote: true
-  /api/chat-history/tool-output:
-    post:
-      operationId: History_toolOutput
-      parameters: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/GetStoredToolOutputCall'
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/GetStoredToolOutputReply'
-        '400':
-          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '401':
-          description: The bearer token is missing or wrong.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-      summary: Read saved tool output without executing a tool
-      tags:
-        - chat history
-      x-remote: true
   /api/workspaces/{id}/terminal:
     post:
       description: Starts the shell of the project's terminal panel at the given size, or attaches to the one already running, and answers with its details.
@@ -7575,6 +7443,378 @@ paths:
       summary: Durably close a local configuration editor
       tags:
         - voice-config
+  /api/voice-live/surface:
+    post:
+      operationId: VoiceLive_surface
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VoiceSurfaceOpen'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VoiceSurfaceOpened'
+        '400':
+          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: The bearer token is missing or wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Voice surface registration is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: Register an authenticated local voice surface
+      tags:
+        - voice live
+  /api/voice-live/start:
+    post:
+      operationId: VoiceLive_start
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VoiceLiveStart'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VoiceStartSessionReply'
+        '400':
+          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: The bearer token is missing or wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Live voice is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: Start or take over a local voice session
+      tags:
+        - voice live
+  /api/voice-live/text:
+    post:
+      operationId: VoiceLive_text
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VoiceLiveText'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VoiceSubmitTextReply'
+        '400':
+          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: The bearer token is missing or wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Live voice is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: Store exact text and apply it to this live conversation once
+      tags:
+        - voice live
+  /api/voice-live/end:
+    post:
+      operationId: VoiceLive_end
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VoiceLiveEnd'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VoiceEndSessionReply'
+        '400':
+          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: The bearer token is missing or wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Live voice is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: Explicitly end a local voice session
+      tags:
+        - voice live
+  /api/voice-live/heartbeat:
+    post:
+      operationId: VoiceLive_heartbeat
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VoiceLiveHeartbeat'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VoiceLiveStatus'
+        '400':
+          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: The bearer token is missing or wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: The voice session is no longer active.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Live voice is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: Renew the bound local control connection
+      tags:
+        - voice live
+  /api/voice-live/status:
+    post:
+      operationId: VoiceLive_status
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VoiceLiveStatusRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VoiceLiveStatus'
+        '400':
+          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: The bearer token is missing or wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: The voice chat is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Live voice is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: Inspect local voice ownership without changing it
+      tags:
+        - voice live
+  /api/chat-history/capabilities:
+    post:
+      operationId: History_capabilities
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GetChatCapabilitiesCall'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GetChatCapabilitiesReply'
+        '400':
+          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: The bearer token is missing or wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: Read authenticated owner history capabilities
+      tags:
+        - chat history
+      x-remote: true
+  /api/chat-history/read:
+    post:
+      operationId: History_read
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GetChatHistoryCall'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GetChatHistoryReply'
+        '400':
+          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: The bearer token is missing or wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: Read a bounded page of the selected chat branch
+      tags:
+        - chat history
+      x-remote: true
+  /api/chat-history/search:
+    post:
+      operationId: History_search
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SearchChatHistoryCall'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SearchChatHistoryReply'
+        '400':
+          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: The bearer token is missing or wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: Search visible text in the selected chat branch
+      tags:
+        - chat history
+      x-remote: true
+  /api/chat-history/tool-output:
+    post:
+      operationId: History_toolOutput
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GetStoredToolOutputCall'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GetStoredToolOutputReply'
+        '400':
+          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: The bearer token is missing or wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: Read saved tool output without executing a tool
+      tags:
+        - chat history
+      x-remote: true
   /api/attendant:
     get:
       description: Returns the attendant's settings, what it did (newest first, with cost), today's spending and whether the cap is reached.
@@ -11307,8 +11547,8 @@ components:
           type: string
           minLength: 1
           maxLength: 4096
-          writeOnly: true
           x-secret: true
+          writeOnly: true
         clientId:
           type: string
           minLength: 1
@@ -11317,8 +11557,8 @@ components:
           type: string
           minLength: 1
           maxLength: 4096
-          writeOnly: true
           x-secret: true
+          writeOnly: true
         custom:
           type: object
           properties:
@@ -14194,8 +14434,8 @@ components:
           minLength: 1
         value:
           type: string
-          writeOnly: true
           x-secret: true
+          writeOnly: true
       required:
         - promptId
         - value
@@ -14430,8 +14670,8 @@ components:
           type: string
           minLength: 1
           maxLength: 4096
-          writeOnly: true
           x-secret: true
+          writeOnly: true
       additionalProperties: false
     McpCheckResult:
       type: object
@@ -14539,8 +14779,8 @@ components:
         value:
           type: string
           maxLength: 16384
-          writeOnly: true
           x-secret: true
+          writeOnly: true
         secret:
           type: boolean
       required:
@@ -15830,8 +16070,8 @@ components:
           type: string
           minLength: 10
           maxLength: 8192
-          writeOnly: true
           x-secret: true
+          writeOnly: true
         allowRelay:
           type: boolean
       required:
@@ -17188,6 +17428,24 @@ components:
         - groups
         - items
       additionalProperties: false
+    SessionRef:
+      type: object
+      properties:
+        voiceChatRef:
+          $ref: '#/components/schemas/VoiceChatRef'
+        sessionId:
+          type: string
+          format: uuid
+          pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+        generation:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740991
+      required:
+        - voiceChatRef
+        - sessionId
+        - generation
+      additionalProperties: false
     SessionStats:
       type: object
       properties:
@@ -17294,6 +17552,28 @@ components:
         - streaming
         - waitingForAnswer
         - cwd
+      additionalProperties: false
+    SessionStatusView:
+      type: object
+      properties:
+        session:
+          $ref: '#/components/schemas/SessionRef'
+        state:
+          type: string
+          enum:
+            - starting
+            - connected
+            - ending
+            - ended
+            - failed
+        statusRevision:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+      required:
+        - session
+        - state
+        - statusRevision
       additionalProperties: false
     SessionTree:
       type: object
@@ -19797,8 +20077,8 @@ components:
         - config
         - secretChanges
       additionalProperties: false
-      writeOnly: true
       x-secret: true
+      writeOnly: true
     VoiceConfigClosed:
       type: object
       properties:
@@ -19815,8 +20095,8 @@ components:
         handle:
           type: string
           pattern: ^[a-f0-9]{64}$
-          writeOnly: true
           x-secret: true
+          writeOnly: true
       required:
         - handle
       additionalProperties: false
@@ -20247,8 +20527,8 @@ components:
         handle:
           type: string
           pattern: ^[a-f0-9]{64}$
-          writeOnly: true
           x-secret: true
+          writeOnly: true
         operationId:
           type: string
           format: uuid
@@ -20383,10 +20663,243 @@ components:
       type: string
       format: date-time
       pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
+    VoiceEndSessionCall:
+      type: object
+      properties:
+        v:
+          type: number
+          enum:
+            - 1
+        callId:
+          type: string
+          format: uuid
+          pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+        op:
+          type: string
+          enum:
+            - endSession
+        params:
+          $ref: '#/components/schemas/VoiceEndSessionParams'
+      required:
+        - v
+        - callId
+        - op
+        - params
+      additionalProperties: false
+    VoiceEndSessionParams:
+      type: object
+      properties:
+        endId:
+          type: string
+          format: uuid
+          pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+        reason:
+          type: string
+          enum:
+            - hangup
+            - chatSwitch
+            - takeover
+            - inactivity
+            - connectionLost
+            - failure
+      required:
+        - endId
+        - reason
+      additionalProperties: false
+    VoiceEndSessionReply:
+      oneOf:
+        - type: object
+          properties:
+            v:
+              type: number
+              enum:
+                - 1
+            callId:
+              type: string
+              format: uuid
+              pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+            ok:
+              type: boolean
+              enum:
+                - true
+            result:
+              $ref: '#/components/schemas/VoiceEndSessionResult'
+          required:
+            - v
+            - callId
+            - ok
+            - result
+          additionalProperties: false
+        - type: object
+          properties:
+            v:
+              type: number
+              enum:
+                - 1
+            callId:
+              type: string
+              format: uuid
+              pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+            ok:
+              type: boolean
+              enum:
+                - false
+            error:
+              $ref: '#/components/schemas/VoiceContextFreeError'
+          required:
+            - v
+            - callId
+            - ok
+            - error
+          additionalProperties: false
+    VoiceEndSessionResult:
+      anyOf:
+        - type: object
+          properties:
+            endId:
+              type: string
+              format: uuid
+              pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+            status:
+              type: object
+              properties:
+                session:
+                  $ref: '#/components/schemas/SessionRef'
+                state:
+                  type: string
+                  enum:
+                    - ending
+                statusRevision:
+                  type: integer
+                  minimum: 0
+                  maximum: 9007199254740991
+              required:
+                - session
+                - state
+                - statusRevision
+              additionalProperties: false
+            endingDeadline:
+              $ref: '#/components/schemas/VoiceDateTimeOutput'
+          required:
+            - endId
+            - status
+            - endingDeadline
+          additionalProperties: false
+        - type: object
+          properties:
+            endId:
+              type: string
+              format: uuid
+              pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+            status:
+              type: object
+              properties:
+                session:
+                  $ref: '#/components/schemas/SessionRef'
+                state:
+                  type: string
+                  enum:
+                    - ended
+                    - failed
+                statusRevision:
+                  type: integer
+                  minimum: 0
+                  maximum: 9007199254740991
+              required:
+                - session
+                - state
+                - statusRevision
+              additionalProperties: false
+          required:
+            - endId
+            - status
+          additionalProperties: false
     VoiceId:
       type: string
       minLength: 1
       maxLength: 256
+    VoiceLiveEnd:
+      type: object
+      properties:
+        handle:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+          x-secret: true
+          writeOnly: true
+        session:
+          $ref: '#/components/schemas/SessionRef'
+        call:
+          $ref: '#/components/schemas/VoiceEndSessionCall'
+      required:
+        - handle
+        - session
+        - call
+      additionalProperties: false
+    VoiceLiveHeartbeat:
+      type: object
+      properties:
+        handle:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+          x-secret: true
+          writeOnly: true
+        event:
+          $ref: '#/components/schemas/VoiceSessionHeartbeatEvent'
+      required:
+        - handle
+        - event
+      additionalProperties: false
+    VoiceLiveStart:
+      type: object
+      properties:
+        handle:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+          x-secret: true
+          writeOnly: true
+        call:
+          $ref: '#/components/schemas/VoiceStartSessionCall'
+      required:
+        - handle
+        - call
+      additionalProperties: false
+    VoiceLiveStatus:
+      type: object
+      properties:
+        status:
+          $ref: '#/components/schemas/SessionStatusView'
+      additionalProperties: false
+    VoiceLiveStatusRequest:
+      type: object
+      properties:
+        handle:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+          x-secret: true
+          writeOnly: true
+        voiceChatRef:
+          $ref: '#/components/schemas/VoiceChatRef'
+      required:
+        - handle
+        - voiceChatRef
+      additionalProperties: false
+    VoiceLiveText:
+      type: object
+      properties:
+        handle:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+          x-secret: true
+          writeOnly: true
+        session:
+          $ref: '#/components/schemas/SessionRef'
+        call:
+          $ref: '#/components/schemas/VoiceSubmitTextCall'
+      required:
+        - handle
+        - session
+        - call
+      additionalProperties: false
     VoicePluginConfigCandidate:
       type: object
       properties:
@@ -20486,6 +20999,481 @@ components:
         enum:
           - present
           - missing
+    VoiceSessionHeartbeatEvent:
+      type: object
+      properties:
+        v:
+          type: number
+          enum:
+            - 1
+        eventId:
+          type: string
+          format: uuid
+          pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+        session:
+          $ref: '#/components/schemas/SessionRef'
+        seq:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740991
+        type:
+          type: string
+          enum:
+            - heartbeat
+        payload:
+          type: object
+          properties: {}
+          additionalProperties: false
+      required:
+        - v
+        - eventId
+        - session
+        - seq
+        - type
+        - payload
+      additionalProperties: false
+    VoiceStartSessionCall:
+      type: object
+      properties:
+        v:
+          type: number
+          enum:
+            - 1
+        callId:
+          type: string
+          format: uuid
+          pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+        op:
+          type: string
+          enum:
+            - startSession
+        params:
+          $ref: '#/components/schemas/VoiceStartSessionParams'
+      required:
+        - v
+        - callId
+        - op
+        - params
+      additionalProperties: false
+    VoiceStartSessionParams:
+      type: object
+      properties:
+        voiceChatRef:
+          $ref: '#/components/schemas/VoiceChatRef'
+        startId:
+          type: string
+          format: uuid
+          pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+        surfaceId:
+          $ref: '#/components/schemas/VoiceId'
+        takeover:
+          type: object
+          properties:
+            token:
+              $ref: '#/components/schemas/VoiceTakeoverToken'
+          required:
+            - token
+          additionalProperties: false
+      required:
+        - voiceChatRef
+        - startId
+        - surfaceId
+      additionalProperties: false
+    VoiceStartSessionReply:
+      oneOf:
+        - type: object
+          properties:
+            v:
+              type: number
+              enum:
+                - 1
+            callId:
+              type: string
+              format: uuid
+              pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+            ok:
+              type: boolean
+              enum:
+                - true
+            result:
+              $ref: '#/components/schemas/VoiceStartSessionResult'
+          required:
+            - v
+            - callId
+            - ok
+            - result
+          additionalProperties: false
+        - type: object
+          properties:
+            v:
+              type: number
+              enum:
+                - 1
+            callId:
+              type: string
+              format: uuid
+              pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+            ok:
+              type: boolean
+              enum:
+                - false
+            error:
+              oneOf:
+                - type: object
+                  properties:
+                    message:
+                      type: string
+                      minLength: 1
+                      maxLength: 131072
+                    recovery:
+                      type: string
+                      enum:
+                        - none
+                        - retryRead
+                        - restartHistory
+                        - refreshSession
+                        - checkDelivery
+                    fieldErrors:
+                      type: array
+                      items:
+                        type: object
+                        properties:
+                          path:
+                            type: string
+                          code:
+                            type: string
+                          message:
+                            type: string
+                        required:
+                          - path
+                          - code
+                          - message
+                        additionalProperties: false
+                    code:
+                      type: string
+                      enum:
+                        - UNSUPPORTED_VERSION
+                        - INVALID_ARGUMENT
+                        - ACCESS_DENIED
+                        - NOT_FOUND
+                        - WRONG_CHAT_TYPE
+                        - UNSUPPORTED_OPTION
+                        - ID_CONFLICT
+                        - INSTANCE_UNAVAILABLE
+                        - PLUGIN_UNAVAILABLE
+                        - STORAGE_FAILED
+                        - SESSION_STALE
+                        - REVISION_CONFLICT
+                        - STATE_INCOMPATIBLE
+                        - INVALID_RANGE
+                        - HISTORY_CORRUPT
+                        - HISTORY_LIMIT_EXCEEDED
+                        - TOOL_OUTPUT_NOT_AVAILABLE
+                        - INVALID_CURSOR
+                        - CURSOR_EXPIRED
+                        - CURSOR_MISMATCH
+                  required:
+                    - message
+                    - recovery
+                    - code
+                  additionalProperties: false
+                - type: object
+                  properties:
+                    message:
+                      type: string
+                      minLength: 1
+                      maxLength: 131072
+                    recovery:
+                      type: string
+                      enum:
+                        - restartHistory
+                    fieldErrors:
+                      type: array
+                      items:
+                        type: object
+                        properties:
+                          path:
+                            type: string
+                          code:
+                            type: string
+                          message:
+                            type: string
+                        required:
+                          - path
+                          - code
+                          - message
+                        additionalProperties: false
+                    code:
+                      type: string
+                      enum:
+                        - HISTORY_CHANGED
+                  required:
+                    - message
+                    - recovery
+                    - code
+                  additionalProperties: false
+                - type: object
+                  properties:
+                    message:
+                      type: string
+                      minLength: 1
+                      maxLength: 131072
+                    recovery:
+                      type: string
+                      enum:
+                        - none
+                        - retryRead
+                        - restartHistory
+                        - refreshSession
+                        - checkDelivery
+                    fieldErrors:
+                      type: array
+                      items:
+                        type: object
+                        properties:
+                          path:
+                            type: string
+                          code:
+                            type: string
+                          message:
+                            type: string
+                        required:
+                          - path
+                          - code
+                          - message
+                        additionalProperties: false
+                    code:
+                      type: string
+                      enum:
+                        - SESSION_CONFLICT
+                    context:
+                      type: object
+                      properties:
+                        kind:
+                          type: string
+                          enum:
+                            - sessionConflict
+                        current:
+                          $ref: '#/components/schemas/SessionStatusView'
+                        takeover:
+                          type: object
+                          properties:
+                            token:
+                              $ref: '#/components/schemas/VoiceTakeoverChallengeToken'
+                            expiresAt:
+                              $ref: '#/components/schemas/VoiceDateTimeOutput'
+                          required:
+                            - token
+                            - expiresAt
+                          additionalProperties: false
+                      required:
+                        - kind
+                        - current
+                      additionalProperties: false
+                  required:
+                    - message
+                    - recovery
+                    - code
+                    - context
+                  additionalProperties: false
+          required:
+            - v
+            - callId
+            - ok
+            - error
+          additionalProperties: false
+    VoiceStartSessionResult:
+      oneOf:
+        - type: object
+          properties:
+            kind:
+              type: string
+              enum:
+                - assigned
+            startId:
+              type: string
+              format: uuid
+              pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+            status:
+              $ref: '#/components/schemas/SessionStatusView'
+          required:
+            - kind
+            - startId
+            - status
+          additionalProperties: false
+        - type: object
+          properties:
+            kind:
+              type: string
+              enum:
+                - reserved
+            startId:
+              type: string
+              format: uuid
+              pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+            status:
+              type: object
+              properties:
+                session:
+                  $ref: '#/components/schemas/SessionRef'
+                state:
+                  type: string
+                  enum:
+                    - ending
+                statusRevision:
+                  type: integer
+                  minimum: 0
+                  maximum: 9007199254740991
+              required:
+                - session
+                - state
+                - statusRevision
+              additionalProperties: false
+          required:
+            - kind
+            - startId
+            - status
+          additionalProperties: false
+    VoiceSubmitTextCall:
+      type: object
+      properties:
+        v:
+          type: number
+          enum:
+            - 1
+        callId:
+          type: string
+          format: uuid
+          pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+        op:
+          type: string
+          enum:
+            - submitText
+        params:
+          $ref: '#/components/schemas/VoiceSubmitTextParams'
+      required:
+        - v
+        - callId
+        - op
+        - params
+      additionalProperties: false
+    VoiceSubmitTextParams:
+      type: object
+      properties:
+        inputId:
+          type: string
+          format: uuid
+          pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+        text:
+          type: string
+          minLength: 1
+          maxLength: 65536
+      required:
+        - inputId
+        - text
+      additionalProperties: false
+    VoiceSubmitTextReply:
+      oneOf:
+        - type: object
+          properties:
+            v:
+              type: number
+              enum:
+                - 1
+            callId:
+              type: string
+              format: uuid
+              pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+            ok:
+              type: boolean
+              enum:
+                - true
+            result:
+              $ref: '#/components/schemas/VoiceSubmitTextResult'
+          required:
+            - v
+            - callId
+            - ok
+            - result
+          additionalProperties: false
+        - type: object
+          properties:
+            v:
+              type: number
+              enum:
+                - 1
+            callId:
+              type: string
+              format: uuid
+              pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+            ok:
+              type: boolean
+              enum:
+                - false
+            error:
+              $ref: '#/components/schemas/VoiceContextFreeError'
+          required:
+            - v
+            - callId
+            - ok
+            - error
+          additionalProperties: false
+    VoiceSubmitTextResult:
+      type: object
+      properties:
+        inputId:
+          type: string
+          format: uuid
+          pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+        messageId:
+          $ref: '#/components/schemas/VoiceId'
+        historySeq:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740991
+        inputStatus:
+          type: string
+          enum:
+            - stored
+            - applied
+            - unknown
+      required:
+        - inputId
+        - messageId
+        - historySeq
+        - inputStatus
+      additionalProperties: false
+    VoiceSurfaceOpen:
+      type: object
+      properties: {}
+      additionalProperties: false
+    VoiceSurfaceOpened:
+      type: object
+      properties:
+        surfaceId:
+          type: string
+          format: uuid
+          pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+        handle:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+          x-secret: true
+        expiresAt:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+      required:
+        - surfaceId
+        - handle
+        - expiresAt
+      additionalProperties: false
+    VoiceTakeoverChallengeToken:
+      $ref: '#/components/schemas/VoiceCursor'
+      x-secret: true
+    VoiceTakeoverToken:
+      writeOnly: true
+      $ref: '#/components/schemas/VoiceCursor'
+      x-secret: true
     VoiceThreadRef:
       type: object
       properties:

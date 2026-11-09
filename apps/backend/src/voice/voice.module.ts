@@ -7,11 +7,33 @@ import { VoicePluginRegistry } from './plugin-registry';
 import { VoiceChatsService } from './voice-chats.service';
 import { VoiceConfigController } from './voice-config.controller';
 import { VoiceConfigService } from './voice-config.service';
+import { ThreadsModule } from '../threads/threads.module';
+import { HistoryController } from './history.controller';
+import { HISTORY_APPLICATION_READER } from '../threads/history-reader.service';
+import { VoiceHistoryReaderService } from './voice-history-reader.service';
+import { VoiceHistorySource } from './voice-history-source.service';
+import { VoiceSurfaceService } from './voice-surface.service';
+import { VoiceLiveService } from './voice-live.service';
+import { VoiceLiveController } from './voice-live.controller';
+import { VoiceLivePluginRegistry } from './voice-live-plugin.service';
+import { ConversationRecordsService } from './conversation-records.service';
 
 @Module({
-  imports: [DbModule, SecretsModule, VoiceSettingsModule],
-  controllers: [VoiceConfigController],
-  providers: [VoicePluginRegistry, VoiceChatsService, PluginConfigService, VoiceConfigService],
-  exports: [VoicePluginRegistry, VoiceChatsService],
+  imports: [DbModule, SecretsModule, VoiceSettingsModule, ThreadsModule],
+  controllers: [VoiceConfigController, VoiceLiveController, HistoryController],
+  providers: [
+    VoicePluginRegistry,
+    VoiceChatsService,
+    PluginConfigService,
+    VoiceConfigService,
+    VoiceHistoryReaderService,
+    VoiceHistorySource,
+    VoiceSurfaceService,
+    VoiceLiveService,
+    VoiceLivePluginRegistry,
+    ConversationRecordsService,
+    { provide: HISTORY_APPLICATION_READER, useExisting: VoiceHistoryReaderService },
+  ],
+  exports: [VoicePluginRegistry, VoiceChatsService, VoiceLivePluginRegistry, VoiceHistoryReaderService],
 })
 export class VoiceModule {}

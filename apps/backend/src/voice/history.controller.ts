@@ -1,4 +1,4 @@
-import { Body, Controller, HttpCode, Post, Req } from '@nestjs/common';
+import { Body, Controller, HttpCode, Inject, Post, Req } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { z } from 'zod';
@@ -13,12 +13,12 @@ import {
   GetStoredToolOutputReplySchema,
 } from '@pi-kit/protocol';
 import { Remote, Responds } from '../contract';
-import { HistoryReaderService } from './history-reader.service';
+import { HISTORY_APPLICATION_READER, type HistoryApplicationReader } from '../threads/history-reader.service';
 
 @ApiTags('chat history')
 @Controller('chat-history')
 export class HistoryController {
-  constructor(private readonly reader: HistoryReaderService) {}
+  constructor(@Inject(HISTORY_APPLICATION_READER) private readonly reader: HistoryApplicationReader) {}
 
   @Post('capabilities')
   @HttpCode(200)

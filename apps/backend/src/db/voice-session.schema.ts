@@ -44,6 +44,14 @@ export const startRecordSchema = z.strictObject({
   sessionId: z.uuid().optional(),
   outgoingSessionId: z.uuid().optional(),
   abandoned: z.boolean().default(false),
+  surfaceAdmission: z
+    .strictObject({
+      id: z.uuid(),
+      predecessorSessionId: z.uuid().optional(),
+      expiresAt: VoiceRevisionSchema,
+      released: z.boolean(),
+    })
+    .optional(),
 });
 export type StartRecord = z.infer<typeof startRecordSchema>;
 export const challengeRecordSchema = VoiceTakeoverBindingSchema;
