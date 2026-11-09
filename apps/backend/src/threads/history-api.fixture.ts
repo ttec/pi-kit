@@ -10,9 +10,10 @@ import { request } from 'node:http';
 import { calculateJwkThumbprint, SignJWT } from 'jose';
 import { vi } from 'vitest';
 import type { PiSessionEntry } from '@pi-kit/pi-adapter';
-import { InstanceKeyInfoSchema, type PeerIdentity, type PeerProofClaims } from '@pi-kit/protocol';
+import { InstanceKeyInfoSchema, type PeerIdentity, type PeerProofClaims, type ThreadState } from '@pi-kit/protocol';
 import { createRemoteAccessGateway } from '@pi-kit/service-host';
 import { BearerTokenGuard } from '../app/auth.guard';
+import { InstanceController } from '../app/instance.controller';
 import { CONFIG } from '../app/config.token';
 import type { BackendConfig } from '../app/config';
 import { ContractModule } from '../contract';
@@ -27,6 +28,7 @@ import { PeerProofs } from '../peers/peer-proofs';
 import { PeerSessions } from '../peers/peer-sessions';
 import { PeerProxy } from '../peers/peer-proxy';
 import { PeersService } from '../peers/peers.service';
+import { PeersController } from '../peers/peers.controller';
 import { HistoryAccessService } from '../peers/history-access.service';
 import { ProjectFoldersController } from '../peers/project-folders.controller';
 import {
@@ -37,10 +39,12 @@ import {
 import { PiSessionService } from '../pi/pi-session.service';
 import type { DesktopBridge } from '../desktop/desktop-bridge';
 import type { EventLogRepository } from '../db/event-log.repository';
-import type { ThreadStatusService } from './thread-status.service';
+import { ThreadStatusService } from './thread-status.service';
 import type { WorktreeService } from '../worktree/worktree.service';
 import type { OutcomesService } from './outcomes.service';
 import { ThreadsService } from './threads.service';
+import { ThreadsController } from './threads.controller';
+import { FeedbackRepository } from '../db/feedback.repository';
 import { HistorySnapshots } from './history-snapshots';
 import { HistoryCursorStore } from './history-cursors';
 import { ChatHistoryService } from './chat-history.service';
@@ -56,7 +60,12 @@ import { VoiceHistorySource } from '../voice/voice-history-source.service';
 import { VoiceHistoryReaderService } from '../voice/voice-history-reader.service';
 
 /** Real owner pipeline, with only the Pi file boundary and tailnet socket address substituted. */
-export async function historyApiFixture(label: string, addresses = new Map<string, string>(), includeVoice = false) {
+export async function historyApiFixture(
+  label: string,
+  addresses = new Map<string, string>(),
+  includeVoice = false,
+  options: { workbench?: true } = {},
+) {
   const directory = mkdtempSync(join(tmpdir(), 'pi-kit-history-api-'));
   const database = new DatabaseService({ dataDir: directory });
   const instances = new InstanceRepository(database);
@@ -99,8 +108,23 @@ export async function historyApiFixture(label: string, addresses = new Map<strin
     {} as EventLogRepository,
     projects,
     pi,
-    {} as ThreadStatusService,
-    {} as WorktreeService,
+    {
+      lookups: () => ({}),
+      stateOf: (): ThreadState => ({
+        activity: 'idle',
+        context: null,
+        unread: false,
+        unseen: false,
+        cli: false,
+        lastRun: null,
+        question: null,
+        summary: null,
+        suggestions: [],
+        outcome: null,
+        draft: null,
+      }),
+    } as unknown as ThreadStatusService,
+    { describe: () => undefined } as unknown as WorktreeService,
     {} as OutcomesService,
     config,
   );
@@ -154,6 +178,20 @@ export async function historyApiFixture(label: string, addresses = new Map<strin
   const identity: PeerIdentity = { ...instances.identity(), ...info, origin: `https://${label}.fixture.ts.net` };
   const proofs = new PeerProofs(instances, signer, network);
   const sessions = new PeerSessions(instances, peerRecords, network, proofs);
+  const peerService = options.workbench
+    ? new PeersService(instances, peerRecords, signer, network, proofs, sessions)
+    : undefined;
+  if (peerService) {
+    peerRecords.bindKey(info);
+    peerRecords.setOrigin(identity.origin);
+    Reflect.defineMetadata('design:paramtypes', [InstanceRepository, PeersRepository], InstanceController);
+    Reflect.defineMetadata('design:paramtypes', [PeersService, PeersRepository, PeerProxy], PeersController);
+    Reflect.defineMetadata(
+      'design:paramtypes',
+      [ThreadsService, FeedbackRepository, ThreadStatusService],
+      ThreadsController,
+    );
+  }
   const proxy = new PeerProxy(sessions, network, config);
   const access = new HistoryAccessService(instances, sessions);
   const reader = new HistoryReaderService(access, instances, projects, threads, history, tools, proxy);
@@ -179,6 +217,7 @@ export async function historyApiFixture(label: string, addresses = new Map<strin
       IncomingPeerProxyController,
       OutgoingPeerProxyController,
       PeerTransportController,
+      ...(options.workbench ? [InstanceController, PeersController, ThreadsController] : []),
     ],
     providers: [
       { provide: HistoryReaderService, useValue: reader },
@@ -186,7 +225,15 @@ export async function historyApiFixture(label: string, addresses = new Map<strin
       { provide: PeerProxy, useValue: proxy },
       { provide: PeerSessions, useValue: sessions },
       { provide: InstanceRepository, useValue: instances },
-      { provide: PeersService, useValue: { metadata: () => ({ identity, bootId: sessions.bootId }) } },
+      { provide: PeersService, useValue: peerService ?? { metadata: () => ({ identity, bootId: sessions.bootId }) } },
+      ...(options.workbench
+        ? [
+            { provide: PeersRepository, useValue: peerRecords },
+            { provide: ThreadsService, useValue: threads },
+            { provide: FeedbackRepository, useValue: new FeedbackRepository(database) },
+            { provide: ThreadStatusService, useValue: {} },
+          ]
+        : []),
     ],
   }).compile();
   const app = module.createNestApplication({ logger: false });

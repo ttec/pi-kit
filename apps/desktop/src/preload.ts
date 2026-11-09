@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import type { RemoteAccessSetupAction } from '@pi-kit/protocol';
+import type { NativeWorkbenchBootstrap, OpenWorkbenchRequest, RemoteAccessSetupAction } from '@pi-kit/protocol';
 import { asOmarchyTheme, omarchyThemeFromArguments } from './omarchy-theme-handoff';
 
 /** The only surface the renderer gets from Electron. Keep it minimal. */
@@ -7,11 +7,21 @@ contextBridge.exposeInMainWorld('piKit', {
   setTrayThreads: (threads: unknown, labels: unknown): Promise<void> =>
     ipcRenderer.invoke('pi-kit:tray-threads', threads, labels),
   onTrayOpenThread: (callback: (threadId: string) => void): (() => void) => {
+    let listening = true;
     const listener = (_event: unknown, threadId: unknown) => {
       if (typeof threadId === 'string') callback(threadId);
     };
     ipcRenderer.on('pi-kit:tray-open-thread', listener);
-    return () => ipcRenderer.removeListener('pi-kit:tray-open-thread', listener);
+    void ipcRenderer
+      .invoke('pi-kit:tray-listener-document')
+      .then((challenge: unknown) => {
+        if (listening && typeof challenge === 'string') ipcRenderer.send('pi-kit:tray-listener-ready', challenge);
+      })
+      .catch(() => undefined);
+    return () => {
+      listening = false;
+      ipcRenderer.removeListener('pi-kit:tray-open-thread', listener);
+    };
   },
   setBrowserLocalCertificates: (enabled: boolean): Promise<void> =>
     ipcRenderer.invoke('pi-kit:browser-local-certificates', enabled),
@@ -26,6 +36,11 @@ contextBridge.exposeInMainWorld('piKit', {
   rejectRemotePairing: (id: string) => ipcRenderer.invoke('pi-kit:remote-pair-reject', id),
   revokeRemoteDevice: (id: string) => ipcRenderer.invoke('pi-kit:remote-device-revoke', id),
   getBackendUrl: (): Promise<string> => ipcRenderer.invoke('pi-kit:backend-url'),
+  getWorkbenchBootstrap: (): Promise<NativeWorkbenchBootstrap | undefined> =>
+    ipcRenderer.invoke('pi-kit:workbench-bootstrap'),
+  confirmWorkbenchReady: (bootstrap: NativeWorkbenchBootstrap): Promise<void> =>
+    ipcRenderer.invoke('pi-kit:workbench-ready', bootstrap),
+  openWorkbench: (request: OpenWorkbenchRequest): Promise<void> => ipcRenderer.invoke('pi-kit:open-workbench', request),
   confirmVoiceSettingsFrame: (dialogId: string, resourceId: string): Promise<boolean> =>
     ipcRenderer.invoke('pi-kit:voice-settings-confirm', dialogId, resourceId),
   getUiStorage: (): Promise<Record<string, string> | undefined> => ipcRenderer.invoke('pi-kit:ui-storage-get'),

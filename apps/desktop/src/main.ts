@@ -51,7 +51,12 @@ import { backgroundService } from './background-service';
 import { removeDatabases } from './database-reset';
 import { configureLoopbackConnections } from './loopback-network';
 import { BrowserArtifacts } from './browser';
-import { BrowserActionSchema, BrowserOperationError, BrowserViewportSchema } from '@pi-kit/protocol';
+import {
+  BrowserActionSchema,
+  BrowserOperationError,
+  BrowserViewportSchema,
+  type NativeWorkbenchBootstrap,
+} from '@pi-kit/protocol';
 import { MICROPHONE_SETTINGS_URL, requestMicrophone } from './microphone';
 import { omarchyCurrentDir, type OmarchyTheme, OmarchyThemeWatcher } from './omarchy-theme';
 import { omarchyThemeArgument, startingOmarchyTheme } from './omarchy-theme-handoff';
@@ -62,10 +67,14 @@ import { RemoteAccessSetup } from './remote-access-setup';
 import { SafeStorageEncryption } from './instance-key-encryption';
 import { VoiceSettingsGuard, configureVoiceSettingsConfinement } from './voice-settings-guard';
 import { mayAuthorizeAppRequest, voiceAudioWebSocketUrl } from './voice-audio-requests';
+import { WorkbenchWindows } from './workbench-windows';
+import { OrdinaryWindowRouter } from './ordinary-window';
+import { ApplicationWindows } from './application-windows';
 
 /** Set by `pnpm run dev` to the Angular dev server. Unset in production: the static build is served. */
 const DEV_URL = process.env['PI_KIT_DEV_URL'];
 const RENDERER_ORIGIN = DEV_URL ? new URL(DEV_URL).origin : APP_ORIGIN;
+const RENDERER_URL = DEV_URL ?? `${APP_ORIGIN}/`;
 // Development: dist/apps/desktop/{main,service-host}.cjs -> dist/apps/{backend,renderer/browser}.
 // Packaged: Resources/app.asar/desktop/main.cjs holds the shell; the server is real files beside it, Resources/backend (the backend
 // and the service host that runs it) and Resources/renderer/browser, laid out as the npm package lays them out.
@@ -96,6 +105,17 @@ const SUPERVISOR = process.argv.includes(SUPERVISOR_FLAG);
 let backendReady = false;
 let endpoint: BackendEndpoint | undefined;
 const voiceSettingsGuard = new VoiceSettingsGuard(() => endpoint?.url);
+const workbenchWindows = new WorkbenchWindows({
+  rendererUrl: RENDERER_URL,
+  endpoint: () => endpoint,
+  canOpen: (contents) => !voiceSettingsGuard.blocksPopups(contents),
+  createWindow,
+});
+const ordinaryWindow = new OrdinaryWindowRouter({
+  rendererUrl: RENDERER_URL,
+  createWindow,
+  canRestore: () => backendReady && !shutdownStarted,
+});
 let latestStatus: WatchdogStatus = { state: 'starting', restarts: 0 };
 let mainLog: FileLog | undefined;
 let appUpdater: AppUpdater | undefined;
@@ -112,6 +132,7 @@ interface TrayThread {
 let trayThreads: TrayThread[] = [];
 let trayLabels: ReturnType<typeof trayLabelsInput> | undefined;
 const browserArtifacts = new BrowserArtifacts(() => [RENDERER_ORIGIN, ...(endpoint ? [endpoint.url] : [])]);
+const applicationWindows = new ApplicationWindows((window) => browserArtifacts.closeWindow(window), quitWhenRunning);
 const browserRequests = new Map<string, AbortController>();
 const splashState = { loaded: false, shown: false };
 
@@ -138,7 +159,7 @@ if (SMOKE) process.on('SIGTERM', () => app.quit());
 // One app per profile: another launch, or `pi-kit open`, brings this one forward. The Windows supervisor is not the app.
 const SECOND_INSTANCE = !SUPERVISOR && !app.requestSingleInstanceLock();
 if (SECOND_INSTANCE) app.quit();
-app.on('second-instance', () => reopenWindow());
+app.on('second-instance', () => ordinaryWindow.reveal());
 
 registerAppScheme();
 
@@ -211,19 +232,6 @@ function trayLabelsInput(copy: unknown) {
   >;
 }
 
-function rendererWindow(): BrowserWindow | undefined {
-  return BrowserWindow.getAllWindows().find((win) => !win.isDestroyed() && isRendererUrl(win.webContents.getURL()));
-}
-
-function showRenderer(threadId?: string): void {
-  const win = rendererWindow();
-  if (!win) return;
-  if (win.isMinimized()) win.restore();
-  win.show();
-  win.focus();
-  if (threadId) win.webContents.send('pi-kit:tray-open-thread', threadId);
-}
-
 function updateTray(): void {
   if (!tray) return;
   const labels = trayLabels;
@@ -240,7 +248,7 @@ function updateTray(): void {
       { label: title, enabled: false },
       ...threads.slice(0, 12).map((thread) => ({
         label: `${thread.title} · ${thread.project}`,
-        click: () => showRenderer(thread.id),
+        click: () => ordinaryWindow.reveal(thread.id),
       })),
       ...(threads.length > 12 ? [{ label: more, enabled: false }] : []),
       { type: 'separator' as const },
@@ -253,7 +261,7 @@ function updateTray(): void {
       ...entries(labels.needsYou, waiting, labels.waitingMore),
       ...entries(labels.runningThreads, running, labels.runningMore),
       ...(active === 0 ? [{ label: labels.noActiveThreads, enabled: false }, { type: 'separator' as const }] : []),
-      { label: labels.showApp, click: () => showRenderer() },
+      { label: labels.showApp, click: () => ordinaryWindow.reveal() },
       { label: labels.quit, click: () => app.quit() },
       // With the background service, Quit leaves the backend running; this one stops it until the next sign-in.
       ...(hostOwned || !host
@@ -361,7 +369,7 @@ function setSplashStatus(splash: BrowserWindow | undefined, text: string): void 
   void splash.webContents.executeJavaScript(`window.setStatus(${JSON.stringify(text)})`).catch(() => undefined);
 }
 
-function createWindow(): BrowserWindow {
+function createWindow(bootstrap?: NativeWorkbenchBootstrap): BrowserWindow {
   const theme = startingTheme();
   const win = new BrowserWindow({
     width: 1440,
@@ -381,6 +389,7 @@ function createWindow(): BrowserWindow {
       additionalArguments: theme ? [omarchyThemeArgument(theme)] : [],
     },
   });
+  workbenchWindows.registerWindow(win, bootstrap);
   voiceSettingsGuard.attach(win.webContents);
   // Electron does not identify the popup's initiating frame: keep the modal window closed to external opening while editing credentials.
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -392,6 +401,7 @@ function createWindow(): BrowserWindow {
   win.webContents.on('will-navigate', (event, url) => {
     if (!isRendererUrl(url)) event.preventDefault();
   });
+  applicationWindows.track(win);
   return win;
 }
 
@@ -846,6 +856,8 @@ async function boot(): Promise<void> {
   const { url, token } = endpoint;
 
   createTray();
+  workbenchWindows.registerIpc(ipcMain);
+  ordinaryWindow.registerIpc(ipcMain);
   ipcMain.handle('pi-kit:backend-url', (event) => (fromRenderer(event) ? url : Promise.reject(new Error('forbidden'))));
   ipcMain.handle(
     'pi-kit:voice-settings-confirm',
@@ -957,14 +969,14 @@ async function boot(): Promise<void> {
     return uiStorage?.set(key, value);
   });
   const win = createWindow();
-  win.once('closed', () => browserArtifacts.dispose());
+  ordinaryWindow.registerWindow(win);
   // The main window takes over from the splash only once it has painted; a load that fails still closes the splash.
   win.once('ready-to-show', () => {
     win.show();
     if (!splash.isDestroyed()) splash.close();
   });
   try {
-    await win.loadURL(DEV_URL ?? `${APP_ORIGIN}/`);
+    await win.loadURL(RENDERER_URL);
   } finally {
     if (!win.isVisible()) win.show();
     if (!splash.isDestroyed()) splash.close();
@@ -1034,14 +1046,18 @@ app
     app.quit();
   });
 
-app.on('window-all-closed', () => app.quit());
 let shutdownStarted = false;
 let shutdownComplete = false;
+function quitWhenRunning(): void {
+  if (!shutdownStarted) app.quit();
+}
+app.on('window-all-closed', quitWhenRunning);
 app.on('before-quit', (event) => {
   if (!shutdownComplete) {
     event.preventDefault();
     if (!shutdownStarted) {
       shutdownStarted = true;
+      workbenchWindows.stop();
       browserArtifacts.dispose();
       void Promise.allSettled([
         uiStorage?.flush().catch((error: Error) => mainLog?.line(`UI preferences could not save: ${error.message}`)),
@@ -1060,15 +1076,4 @@ app.on('before-quit', (event) => {
   // Our own host also stops on IPC disconnect; a background service's host keeps running.
   if (hostOwned) host?.stop();
 });
-/** Brings the app window forward, or opens it again once the backend is up. */
-function reopenWindow(): void {
-  if (rendererWindow()) return showRenderer();
-  if (!backendReady) return;
-  const win = createWindow();
-  win.once('closed', () => browserArtifacts.dispose());
-  win.once('ready-to-show', () => win.show());
-  void win.loadURL(DEV_URL ?? `${APP_ORIGIN}/`);
-}
-app.on('activate', () => {
-  if (BrowserWindow.getAllWindows().length === 0) reopenWindow();
-});
+app.on('activate', () => ordinaryWindow.reveal());

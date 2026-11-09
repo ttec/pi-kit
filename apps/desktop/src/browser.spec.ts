@@ -256,6 +256,32 @@ describe('browser cancellation and disposal', () => {
     expect(native.pages).toHaveLength(1);
     expect(native.windows.every((window) => window.destroyed)).toBe(true);
   });
+
+  it('retires active and queued actions with an owning window and accepts fresh work afterwards', async () => {
+    const browser = new BrowserArtifacts();
+    const owner = new NativeWindow({}) as BrowserWindow;
+    browser.layout(owner, { threadId: 'chat', owner: 'owner', bounds: { x: 0, y: 0, width: 100, height: 100 } });
+    const running = browser.run('chat', { action: 'evaluate', code: 'pending' });
+    const runningRejected = expect(running).rejects.toMatchObject({ code: 'cancelled' });
+    await vi.waitFor(() => expect(native.pages).toHaveLength(1));
+    const queued = browser.run('chat', { action: 'snapshot' });
+    const queuedRejected = expect(queued).rejects.toMatchObject({ code: 'cancelled' });
+    const background = new AbortController();
+    const unembedded = browser.run('unembedded', { action: 'evaluate', code: 'pending' }, background.signal);
+    const unembeddedRejected = expect(unembedded).rejects.toMatchObject({ code: 'cancelled' });
+    await vi.waitFor(() => expect(native.pages).toHaveLength(2));
+    browser.closeWindow(owner);
+    await runningRejected;
+    await queuedRejected;
+    expect(native.pages).toHaveLength(2);
+    expect(native.pages[0].close).toHaveBeenCalledOnce();
+    expect(native.pages[1].close).not.toHaveBeenCalled();
+    await browser.run('chat', { action: 'snapshot' });
+    expect(native.pages).toHaveLength(3);
+    background.abort();
+    await unembeddedRejected;
+    browser.dispose();
+  });
 });
 
 describe('browser native render hosts', () => {

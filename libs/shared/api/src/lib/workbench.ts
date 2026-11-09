@@ -16,6 +16,7 @@ export interface WorkbenchContext {
   readonly entryId?: string;
   readonly ownerId?: string;
   readonly remote: boolean;
+  readonly fixedOwner?: true;
   readonly selection?: WorkbenchSelection;
 }
 let context: Readonly<WorkbenchContext> = Object.freeze({ remote: false });

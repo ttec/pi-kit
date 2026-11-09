@@ -20,6 +20,8 @@ interface BrowserPage {
   error?: string;
   /** Actual native parent, independent of the renderer's requested viewport. */
   host?: BrowserWindow;
+  /** Remember the app window when its page moves to a hidden fallback. */
+  lastEmbeddedIn?: BrowserWindow;
   fallback?: BrowserWindow;
 }
 interface RemoteResult {
@@ -63,6 +65,7 @@ export function isLoopbackHostname(hostname: string): boolean {
 export class BrowserArtifacts {
   private readonly pages = new Map<string, BrowserPage>();
   private readonly queues = new Map<string, Promise<unknown>>();
+  private readonly requests = new Map<string, Set<AbortController>>();
   private viewport?: BrowserViewport & { window: BrowserWindow };
   private allowInvalidLocalCertificates = false;
   private disposed = false;
@@ -118,6 +121,9 @@ export class BrowserArtifacts {
     if (this.disposed)
       throw new BrowserOperationError('unavailable', 'The browser was closed with its desktop window.');
     const request = new AbortController();
+    const requests = this.requests.get(threadId) ?? new Set<AbortController>();
+    this.requests.set(threadId, requests);
+    requests.add(request);
     const requestSignal = signal ? AbortSignal.any([signal, request.signal]) : request.signal;
     const previous = this.queues.get(threadId) ?? Promise.resolve();
     const pending = previous
@@ -196,6 +202,8 @@ export class BrowserArtifacts {
       });
     this.queues.set(threadId, pending);
     const settled = (): void => {
+      requests.delete(request);
+      if (!requests.size) this.requests.delete(threadId);
       if (this.queues.get(threadId) === pending) this.queues.delete(threadId);
     };
     void pending.then(settled, settled);
@@ -215,6 +223,16 @@ export class BrowserArtifacts {
     this.pages.delete(threadId);
     this.releaseHost(page);
     if (!page.view.webContents.isDestroyed()) page.view.webContents.close();
+  }
+
+  closeWindow(window: BrowserWindow): void {
+    if (this.viewport?.window === window) this.viewport = undefined;
+    for (const [threadId, page] of this.pages) {
+      if (page.lastEmbeddedIn !== window) continue;
+      // Actions queued against this page must not reopen it after its window closes.
+      for (const request of this.requests.get(threadId) ?? []) request.abort();
+      this.close(threadId);
+    }
   }
 
   dispose(): void {
@@ -329,6 +347,7 @@ export class BrowserArtifacts {
     const bounds = current && this.visibleBounds(current);
     for (const [threadId, page] of this.pages) {
       const visible = current && bounds && current.threadId === threadId;
+      if (visible) page.lastEmbeddedIn = current.window;
       if (!visible && (!page.fallback || page.fallback.isDestroyed())) {
         // Electron's paintWhenInitiallyHidden keeps a show:false renderer active.
         // Hidden native capture may still need a CDP surface prime (see diagnostics).

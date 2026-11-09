@@ -46,7 +46,7 @@ interface FolderRow {
               class="select select-sm select-bordered"
               [value]="owner()"
               (change)="owner.set($any($event.target).value)"
-              [disabled]="busy()"
+              [disabled]="busy() || !!environments.context.fixedOwner"
               [attr.aria-label]="'environments.projects.environment' | transloco"
               [title]="'environments.projects.inherited' | transloco"
               data-testid="project-environment"

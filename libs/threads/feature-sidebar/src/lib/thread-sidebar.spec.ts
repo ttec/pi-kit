@@ -1,9 +1,10 @@
-import { signal } from '@angular/core';
+import { Component, ViewEncapsulation, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { TranslocoService } from '@pi-kit/i18n';
 import {
   appSettingsSetSetting,
   appSettingsSettings,
+  WORKBENCH,
   provideMockApi,
   sessionOpenInEditor,
   worktreeRemove,
@@ -20,13 +21,23 @@ import {
   OutcomeMenuStore,
   ThreadShell,
   ThreadsStore,
+  VoiceSidebarCatalog,
   WorktreeReview,
   WorktreeStore,
   type Project,
+  type VoiceSidebarEntry,
 } from '@pi-kit/threads/data';
 import { countStates, strongestKind, worstContext } from '@pi-kit/threads/util';
 import { UpdateStore } from '@pi-kit/update/api';
 import { ThreadSidebar } from './thread-sidebar';
+
+@Component({
+  imports: [ThreadSidebar],
+  template: '<pk-thread-sidebar />',
+  styleUrl: '../../../../shared/design-system/src/layout.css',
+  encapsulation: ViewEncapsulation.None,
+})
+class SidebarWithLayout {}
 
 const workspace = (cwd: string, over: Partial<Workspace> = {}): Workspace =>
   ({
@@ -52,6 +63,22 @@ const project = (ws: Workspace, threads: ThreadSummary[], selectedId?: string): 
 
 describe('ThreadSidebar', () => {
   const opened = vi.fn();
+  const voiceOwner = '11111111-1111-4111-8111-111111111111';
+  const savedVoice: VoiceSidebarEntry = {
+    voiceChatRef: { instanceId: voiceOwner, voiceChatId: '22222222-2222-4222-8222-222222222222' },
+    projectRef: { instanceId: voiceOwner, cwd: '/a' },
+    title: 'Design discussion',
+    profileLabel: 'GPT Live',
+    status: 'connected',
+    available: true,
+  };
+  const voiceEntries = signal<readonly VoiceSidebarEntry[]>([]);
+  const selectedVoiceChat = signal<VoiceSidebarEntry['voiceChatRef'] | undefined>(undefined);
+  const readSavedHistory = vi.fn();
+  const openVoiceChat = vi.fn((ref: VoiceSidebarEntry['voiceChatRef']) => {
+    selectedVoiceChat.set(ref);
+    readSavedHistory(ref);
+  });
   const shell = {
     openWaiting: vi.fn(),
     acceptSuggestion: vi.fn(async () => undefined),
@@ -120,6 +147,8 @@ describe('ThreadSidebar', () => {
     localStorage.clear();
     opened.mockClear();
     vi.clearAllMocks();
+    voiceEntries.set([]);
+    selectedVoiceChat.set(undefined);
     selectedId = signal<string | undefined>('t1');
     projects = signal<Project[]>([]);
     changed.count.set(0);
@@ -129,6 +158,7 @@ describe('ThreadSidebar', () => {
       providers: [
         { provide: ThreadsStore, useValue: store },
         { provide: ThreadShell, useValue: shell },
+        { provide: VoiceSidebarCatalog, useValue: { entries: voiceEntries, selectedVoiceChat, openVoiceChat } },
         { provide: HealthStore, useValue: { state: signal('ok') } },
         {
           provide: ConnectorsStore,
@@ -184,6 +214,101 @@ describe('ThreadSidebar', () => {
     expect(groups[1].querySelectorAll('.pk-thread')).toHaveLength(0);
     // the folded project still says what its threads are doing
     expect(groups[1].querySelector('[data-testid=count-running]')?.textContent?.trim()).toBe('1 running');
+  });
+
+  it('shows saved voice alongside work in its own project and reads only the selected saved view', () => {
+    projects.set([project(workspace('/a', { instanceId: voiceOwner }), [thread('t1', { title: 'Work thread' })])]);
+    voiceEntries.set([
+      savedVoice,
+      {
+        ...savedVoice,
+        voiceChatRef: { ...savedVoice.voiceChatRef, voiceChatId: '33333333-3333-4333-8333-333333333333' },
+        projectRef: { ...savedVoice.projectRef, instanceId: '44444444-4444-4444-8444-444444444444' },
+        title: 'Other owner',
+      },
+    ]);
+    const fixture = render();
+    const rows = el(fixture).querySelectorAll<HTMLButtonElement>('button[data-testid=voice-sidebar-entry]');
+    expect(rows).toHaveLength(1);
+    expect(rows[0].textContent).toContain('Design discussion');
+    expect(rows[0].textContent).toContain('GPT Live');
+    expect(rows[0].textContent).toContain('Connected');
+    expect(rows[0].tabIndex).toBe(0);
+    expect(el(fixture).querySelector('[data-thread=t1]')?.textContent).toContain('Work thread');
+    const requestMicrophone = vi.fn();
+    const previous = window.piKit;
+    window.piKit = { getBackendUrl: async () => '', requestMicrophone };
+    try {
+      rows[0].focus();
+      expect(document.activeElement).toBe(rows[0]);
+      rows[0].click();
+      fixture.detectChanges();
+      expect(openVoiceChat).toHaveBeenCalledExactlyOnceWith(savedVoice.voiceChatRef);
+      expect(readSavedHistory).toHaveBeenCalledExactlyOnceWith(savedVoice.voiceChatRef);
+      expect(requestMicrophone).not.toHaveBeenCalled();
+      expect(opened).not.toHaveBeenCalled();
+      expect(rows[0].getAttribute('aria-current')).toBe('true');
+    } finally {
+      window.piKit = previous;
+    }
+  });
+
+  it('offers the inactive filter and visibly disables an unavailable saved chat', () => {
+    projects.set([project(workspace('/a', { instanceId: voiceOwner }), [])]);
+    voiceEntries.set([{ ...savedVoice, status: 'inactive', available: false }]);
+    const fixture = render();
+    const row = () => el(fixture).querySelector<HTMLButtonElement>('[data-testid=voice-sidebar-entry]');
+    expect(row()).toBeNull();
+    el(fixture).querySelector<HTMLButtonElement>('[data-testid=voice-sidebar-inactive]')?.click();
+    fixture.detectChanges();
+    expect(row()?.textContent).toContain('Unavailable');
+    expect(row()?.disabled).toBe(true);
+    row()?.click();
+    expect(openVoiceChat).not.toHaveBeenCalled();
+    expect(opened).not.toHaveBeenCalled();
+    const language = TestBed.inject(TranslocoService);
+    try {
+      language.setActiveLang('de');
+      fixture.detectChanges();
+      expect(row()?.textContent).toContain('Inaktiv');
+      expect(row()?.textContent).toContain('Nicht verfügbar');
+      expect(el(fixture).querySelector('[data-testid=voice-sidebar-inactive]')?.textContent).toContain(
+        'Inaktive Sprachchats anzeigen',
+      );
+    } finally {
+      language.setActiveLang('en');
+    }
+  });
+
+  it('lays out voice metadata visibly in Compact while ordinary work summaries stay hidden', () => {
+    const root = document.documentElement;
+    const density = root.getAttribute('data-density');
+    try {
+      projects.set([project(workspace('/a', { instanceId: voiceOwner }), [thread('t1', { title: 'Work thread' })])]);
+      voiceEntries.set([{ ...savedVoice, available: false }]);
+      const fixture = TestBed.createComponent(SidebarWithLayout);
+      fixture.detectChanges();
+      root.setAttribute('data-density', 'compact');
+      const sidebar = fixture.nativeElement as HTMLElement;
+      const row = sidebar.querySelector<HTMLButtonElement>('[data-testid=voice-sidebar-entry]');
+      const spans = [...(row?.querySelectorAll('span') ?? [])];
+      const profile = spans.find((span) => span.textContent === 'GPT Live');
+      const metadata = profile?.parentElement;
+      const workSummary = sidebar.querySelector('[data-thread=t1] .sum');
+      expect(row?.disabled).toBe(true);
+      expect(getComputedStyle(workSummary!).display).toBe('none');
+      expect(getComputedStyle(row!).flexDirection).toBe('column');
+      expect(getComputedStyle(metadata!).display).toBe('flex');
+      for (const label of ['GPT Live', 'Connected', 'Unavailable']) {
+        const span = spans.find((candidate) => candidate.textContent === label);
+        expect(span?.parentElement).toBe(metadata);
+        expect(span?.closest('[aria-hidden=true]')).toBeNull();
+        expect(getComputedStyle(span!).display).not.toBe('none');
+      }
+    } finally {
+      if (density === null) root.removeAttribute('data-density');
+      else root.setAttribute('data-density', density);
+    }
   });
 
   it('a row shows the context ring from 70 %, the waiting question as a pill and the attendant’s suggestion as a chip', () => {
@@ -847,6 +972,30 @@ describe('ThreadSidebar', () => {
           value: originalScroll,
         });
         vi.useRealTimers();
+      }
+    });
+
+    it('keeps waiting questions in a fixed workbench sidebar without a system notification', () => {
+      const notified = vi.fn();
+      vi.stubGlobal(
+        'Notification',
+        class {
+          constructor() {
+            notified();
+          }
+        },
+      );
+      const previous = window.piKit;
+      window.piKit = { getBackendUrl: async () => '' };
+      TestBed.overrideProvider(WORKBENCH, { useValue: { remote: true, fixedOwner: true } });
+      try {
+        projects.set([project(workspace('/a'), [waits('w1', '/a', 100, { id: 'd1', method: 'confirm' })])]);
+        const fixture = render();
+        expect(el(fixture).querySelector('[data-testid=needs-question]')?.textContent).toContain('Question of w1?');
+        expect(notified).not.toHaveBeenCalled();
+      } finally {
+        window.piKit = previous;
+        vi.unstubAllGlobals();
       }
     });
 
