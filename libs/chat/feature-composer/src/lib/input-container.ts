@@ -1,6 +1,15 @@
 import { TranslocoPipe } from '@pi-kit/i18n';
 import { NgComponentOutlet } from '@angular/common';
-import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, viewChild } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  DestroyRef,
+  effect,
+  inject,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { CopilotChatAttachmentQueue, CopilotChatInput, injectChatState } from '@copilotkit/angular';
 import { PkAnsiText, PkChangesPill, PkComposerWell } from '@pi-kit/design-system';
 import { ChangesStore } from '@pi-kit/review/api';
@@ -103,7 +112,7 @@ import { VoiceHint } from './voice-hint';
             [textAreaComponent]="field"
             [toolbarComponent]="toolbar"
             [autoFocus]="false"
-            [mode]="voice.recorderWanted() ? 'transcribe' : 'input'"
+            [mode]="dictationRecorderWanted() ? 'transcribe' : 'input'"
           />
         </pk-composer-well>
 
@@ -153,6 +162,8 @@ export class InputContainer {
   protected readonly field = ComposerField;
   protected readonly toolbar = ComposerToolbar;
   private readonly input = viewChild(CopilotChatInput);
+  private readonly recorderHost = this.voice.connectRecorderHost();
+  protected readonly dictationRecorderWanted = this.recorderHost.recorderWanted;
 
   protected readonly statuses = () => Object.entries(this.chat.statuses());
 
@@ -167,6 +178,7 @@ export class InputContainer {
         void this.newThreadLoader().then((slots) => this.newThread.set(slots));
     });
     // The voice store starts and stops the recorder CopilotKit mounts in transcribe mode.
-    effect(() => this.voice.attachRecorder(this.input()?.audioRecorderRef()));
+    effect(() => this.recorderHost.attachRecorder(this.input()?.audioRecorderRef()));
+    inject(DestroyRef).onDestroy(() => this.recorderHost.detach());
   }
 }

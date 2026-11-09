@@ -7,7 +7,8 @@ pnpm applies these patches during installation. They are scoped to the exact ver
   language registry, and replace embedded KaTeX font data with local font asset URLs. The font
   replacements match the original bytes to KaTeX 0.16.47 files; browser font loading fetches only
   the faces needed by rendered math. The patch is large because upstream embeds the font bytes
-  in two single-line component style declarations.
+  in two single-line component style declarations. Recorder disposal also retires in-flight
+  microphone permission so a late grant stops its tracks before allocating audio resources.
 - `@copilotkit/core`: use Zod 4's native JSON Schema conversion in ESM and CommonJS builds,
   and retain explicitly supplied local agents when runtime discovery reports the same id. This
   keeps pi-kit's hydration/cache transport in place rather than replacing it with a default proxy.

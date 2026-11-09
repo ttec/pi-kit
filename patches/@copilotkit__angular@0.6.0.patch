@@ -1,5 +1,5 @@
 diff --git a/dist/fesm2022/copilotkit-angular.mjs b/dist/fesm2022/copilotkit-angular.mjs
-index 4d7c00c1c109efc21f4f3439720960cea281d924..959ce801a0aef84e04782ac8e3994038270fdbd4 100644
+index 4d7c00c1c109efc21f4f3439720960cea281d924..bb6c8c3a30f8d28b586208069738b095de9de4f6 100644
 --- a/dist/fesm2022/copilotkit-angular.mjs
 +++ b/dist/fesm2022/copilotkit-angular.mjs
 @@ -7,7 +7,7 @@ import { Subject, filter, take, map, lastValueFrom, Observable, takeUntil, Behav
@@ -38,3 +38,45 @@ index 4d7c00c1c109efc21f4f3439720960cea281d924..959ce801a0aef84e04782ac8e3994038
          }], ctorParameters: () => [{ type: CopilotChatViewHandlers, decorators: [{
                      type: Optional
                  }, {
+@@ -9085,6 +9085,7 @@ class CopilotChatAudioRecorder {
+     audioChunks = [];
+     // Guards the async window before `state` flips to "recording".
+     starting = false;
++    disposed = false;
+     // Waveform animation state
+     animationFrameId;
+     amplitudeHistory = [];
+@@ -9101,12 +9102,16 @@ class CopilotChatAudioRecorder {
+      * Request microphone access and start recording.
+      */
+     async start() {
+-        if (this.starting || this.state() !== "idle") {
++        if (this.disposed || this.starting || this.state() !== "idle") {
+             return;
+         }
+         this.starting = true;
+         try {
+             const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
++            if (this.disposed) {
++                stream.getTracks().forEach((track) => track.stop());
++                return;
++            }
+             this.stream = stream;
+             // Wire an analyser for the live waveform.
+             const audioContext = new AudioContext();
+@@ -9136,6 +9141,7 @@ class CopilotChatAudioRecorder {
+             this.setState("recording");
+         }
+         catch (err) {
++            if (this.disposed) return;
+             this.cleanup();
+             const error = this.toRecorderError(err);
+             this.error.emit(error);
+@@ -9181,6 +9187,7 @@ class CopilotChatAudioRecorder {
+      * Release every capture/animation resource. Safe to call repeatedly.
+      */
+     dispose() {
++        this.disposed = true;
+         this.cleanup();
+     }
+     setState(state) {

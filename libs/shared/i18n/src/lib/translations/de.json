@@ -1078,6 +1078,13 @@
       "inOutCacheCostAndTimeOf": "In, Out, Cache, Kosten und Zeit pro Durchgang",
       "app": "App"
     },
+    "voiceConversation": {
+      "endVoiceChatFirst": "Beende das Sprachgespräch, bevor du mit dem Diktat beginnst.",
+      "finishDictationFirst": "Beende das Diktat, bevor du ein Sprachgespräch startest.",
+      "inactivityQuestion": "Möchtest du das Gespräch offen lassen?",
+      "keepOpen": "Weiterführen ({{seconds}} s)",
+      "endNow": "Jetzt beenden"
+    },
     "voiceStore": {
       "whistleIsReadyAndSpeak": "Whistle ist bereit. Drücke {{value1}} und sprich.",
       "hold": "{{value1}} gedrückt halten",
