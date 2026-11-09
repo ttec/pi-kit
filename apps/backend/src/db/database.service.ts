@@ -8,6 +8,7 @@ import Database from 'better-sqlite3-multiple-ciphers';
 import { drizzle, type BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import type { BackendConfig } from '../app/config';
 import { CONFIG } from '../app/config.token';
+import { databaseFileIdentity, type ExistingDatabaseIdentity } from './database-file-identity';
 import {
   assertNoPendingDatabaseTransition,
   encryptDatabaseFile,
@@ -53,11 +54,12 @@ export class DatabaseService implements OnApplicationShutdown {
   constructor(
     @Inject(CONFIG) config: Pick<BackendConfig, 'dataDir'>,
     keyed: DatabaseKey = { reason: 'No credential store is configured for this backend.' },
+    existing?: ExistingDatabaseIdentity,
   ) {
-    mkdirSync(config.dataDir, { recursive: true, mode: 0o700 });
+    if (!existing) mkdirSync(config.dataDir, { recursive: true, mode: 0o700 });
     this.path = join(config.dataDir, DB_FILE);
     this.key = keyed.key;
-    this.db = this.open(this.key);
+    this.db = this.open(this.key, existing);
     try {
       // Plain storage is still private to the OS user; WAL sidecars inherit these permissions.
       chmodSync(this.path, 0o600);
@@ -179,31 +181,51 @@ export class DatabaseService implements OnApplicationShutdown {
     }
   }
 
-  private open(key: string | undefined): Database.Database {
-    if (!key) {
-      if (existsSync(this.path) && statSync(this.path).size > 0 && !isPlainDatabase(this.path)) {
-        throw new Error(
-          `${this.path} is encrypted and there is no key for it. Start pi-kit with PI_KIT_DB_KEY set to the recovery key, or move the file away (pi's session files rebuild the threads).`,
-        );
-      }
-      return new Database(this.path);
-    }
-    const openKeyed = (): Database.Database => {
-      const db = new Database(this.path);
+  private open(key: string | undefined, existing?: ExistingDatabaseIdentity): Database.Database {
+    const openStored = (): Database.Database => {
+      const db = new Database(this.path, { fileMustExist: !!existing });
       try {
-        useKey(db, key);
-        db.prepare('SELECT count(*) FROM sqlite_master').get();
+        // Validate the captured path/protection before any constructor chmod, journal policy or migration write.
+        if (
+          existing &&
+          (databaseFileIdentity(this.path) !== existing.fileIdentity ||
+            existing.protection !== (isPlainDatabase(this.path) ? 'plain' : 'encrypted') ||
+            existing.protection !== (key ? 'encrypted' : 'plain'))
+        )
+          throw new Error('The original database file or protection changed.');
+        // Select retained admission before the first WAL read, avoiding competing NORMAL-to-EXCLUSIVE upgrades.
+        // This connection-local mode selection does not publish or modify stored data.
+        if (existing && db.pragma('locking_mode = EXCLUSIVE', { simple: true }) !== 'exclusive')
+          throw new Error('Exclusive existing database access is required.');
+        if (key) {
+          useKey(db, key);
+          db.prepare('SELECT count(*) FROM sqlite_master').get();
+        }
+        if (existing) {
+          const owner = db.prepare('SELECT instance_id FROM instance_identity WHERE singleton = 1').get() as
+            { instance_id: string } | undefined;
+          if (owner?.instance_id !== existing.ownerInstanceId) throw new Error('The original owner changed.');
+        }
         return db;
       } catch (error) {
         db.close();
         throw error;
       }
     };
+    if (!key) {
+      if (existsSync(this.path) && statSync(this.path).size > 0 && !isPlainDatabase(this.path)) {
+        throw new Error(
+          `${this.path} is encrypted and there is no key for it. Start pi-kit with PI_KIT_DB_KEY set to the recovery key, or move the file away (pi's session files rebuild the threads).`,
+        );
+      }
+      return openStored();
+    }
     if (existsSync(this.path) && isPlainDatabase(this.path)) {
+      if (existing) throw new Error('The original database protection changed.');
       const result = encryptDatabaseFile(this.path, key);
       let db: Database.Database | undefined;
       try {
-        db = openKeyed();
+        db = openStored();
         result.discardOriginal();
         this.logger.log(
           `Encrypted the database (${Object.keys(result.tables).length} tables); the plaintext file was removed.`,
@@ -215,7 +237,7 @@ export class DatabaseService implements OnApplicationShutdown {
         throw error;
       }
     }
-    return openKeyed();
+    return openStored();
   }
 
   /**

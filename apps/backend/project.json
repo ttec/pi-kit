@@ -23,7 +23,7 @@
       "options": {
         "outputPath": "dist/apps/backend",
         "main": "apps/backend/src/main.ts",
-        "additionalEntryPoints": ["apps/backend/src/openapi.ts"],
+        "additionalEntryPoints": ["apps/backend/src/openapi.ts", "apps/backend/src/work-delivery-setup.ts"],
         "tsConfig": "apps/backend/tsconfig.app.json",
         "platform": "node",
         "format": ["cjs"],

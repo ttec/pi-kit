@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -6,7 +6,7 @@ import { DB_KEY_ACCOUNT } from '@pi-kit/protocol';
 import { MacKeychainSecretStore, type MacKeychainModule } from './mac-keychain';
 import { MemorySecretStore } from './store';
 
-function world() {
+function world(unattended = false) {
   const agent = mkdtempSync(join(tmpdir(), 'pk-biometric-'));
   const legacy = new MemorySecretStore();
   const data = new Map<string, string>();
@@ -24,11 +24,67 @@ function world() {
   }));
   const open = vi.fn(() => ({ get, getOrCreate: ensure, set, remove, status }));
   const load = vi.fn((): MacKeychainModule => ({ openKeychainStore: open }));
-  const store = new MacKeychainSecretStore({ PI_CODING_AGENT_DIR: agent }, legacy, load);
+  const store = new MacKeychainSecretStore({ PI_CODING_AGENT_DIR: agent }, legacy, load, unattended);
   return { agent, store, legacy, data, get, ensure, set, remove, status, open, load };
 }
 
 describe('Touch ID Keychain storage', () => {
+  it.each([false, true])(
+    'reads only the existing selected entry without migration or copying (unattended=%s)',
+    async (unattended) => {
+      const w = world(unattended);
+      w.legacy.set(DB_KEY_ACCOUNT, 'legacy-key');
+      const legacyRead = vi.spyOn(w.legacy, 'get');
+      const account = unattended ? `unattended/${DB_KEY_ACCOUNT}` : DB_KEY_ACCOUNT;
+      if (unattended) w.data.set(DB_KEY_ACCOUNT, 'protected-key');
+      expect(await w.store.getExisting(DB_KEY_ACCOUNT)).toBeUndefined();
+      expect(w.get).toHaveBeenCalledWith(account, 'string');
+      expect(w.ensure).not.toHaveBeenCalled();
+      expect(w.set).not.toHaveBeenCalled();
+      expect(legacyRead).not.toHaveBeenCalled();
+      expect(existsSync(join(w.agent, 'pi-kit-keychain-accounts.jsonl'))).toBe(false);
+      w.data.set(account, 'selected-key');
+      expect(await w.store.getExisting(DB_KEY_ACCOUNT)).toBe('selected-key');
+      expect(w.open).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          authentication: unattended ? 'none' : { accessControl: 'user-presence' },
+        }),
+      );
+      expect(w.ensure).not.toHaveBeenCalled();
+      expect(w.set).not.toHaveBeenCalled();
+      expect(existsSync(join(w.agent, 'pi-kit-keychain-accounts.jsonl'))).toBe(false);
+    },
+  );
+
+  it.each([false, true].flatMap((unattended) => [-128, -25293, -25308].map((code) => ({ unattended, code }))))(
+    'never falls back or writes after existing-read refusal $code (unattended=$unattended)',
+    async ({ unattended, code }) => {
+      const w = world(unattended);
+      w.legacy.set(DB_KEY_ACCOUNT, 'legacy-key');
+      w.data.set(DB_KEY_ACCOUNT, 'protected-key');
+      const legacyRead = vi.spyOn(w.legacy, 'get');
+      w.get.mockRejectedValueOnce(Object.assign(new Error('Native refusal'), { details: { osStatus: code } }));
+      await expect(w.store.getExisting(DB_KEY_ACCOUNT)).rejects.toMatchObject({
+        access: { state: code === -25308 ? 'locked' : 'denied' },
+      });
+      await expect(w.store.getExisting(DB_KEY_ACCOUNT)).rejects.toThrow();
+      expect(w.get).toHaveBeenCalledTimes(1);
+      expect(legacyRead).not.toHaveBeenCalled();
+      expect(w.ensure).not.toHaveBeenCalled();
+      expect(w.set).not.toHaveBeenCalled();
+      expect(existsSync(join(w.agent, 'pi-kit-keychain-accounts.jsonl'))).toBe(false);
+    },
+  );
+
+  it('keeps ordinary get migration and unattended-copy behavior unchanged', async () => {
+    const w = world(true);
+    w.legacy.set(DB_KEY_ACCOUNT, 'legacy-key');
+    expect(await w.store.get(DB_KEY_ACCOUNT)).toBe('legacy-key');
+    expect(w.ensure).toHaveBeenCalledWith(DB_KEY_ACCOUNT, 'legacy-key');
+    expect(w.set).toHaveBeenCalledWith(`unattended/${DB_KEY_ACCOUNT}`, 'legacy-key');
+    expect(existsSync(join(w.agent, 'pi-kit-keychain-accounts.jsonl'))).toBe(true);
+  });
+
   it('reports native capability without touching credentials, and uses persistent user-presence access control', async () => {
     const w = world();
     expect(w.store.available()).toBe(true);

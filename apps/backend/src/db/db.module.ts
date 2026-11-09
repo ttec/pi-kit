@@ -32,6 +32,8 @@ import { VoiceStateRepository } from './voice-state.repository';
 import { VoiceConversationReceiptRepository } from './voice-conversation-receipt.repository';
 import { VoiceSessionReceiptReader } from './voice-session-receipts';
 import { VoiceSessionRepository } from './voice-session.repository';
+import { WorkDeliveryContinuityService } from './work-delivery-continuity.service';
+import { WorkDeliveriesRepository } from './work-deliveries.repository';
 
 /**
  * The database: `DatabaseService`, opened from the config and the secret store, the repositories that each own a
@@ -55,6 +57,8 @@ import { VoiceSessionRepository } from './voice-session.repository';
     VoiceInputRepository,
     VoiceStateRepository,
     VoiceConversationReceiptRepository,
+    WorkDeliveryContinuityService,
+    WorkDeliveriesRepository,
     { provide: VoiceSessionReceiptReader, useExisting: VoiceConversationReceiptRepository },
     {
       provide: VoiceSessionRepository,
@@ -90,6 +94,8 @@ import { VoiceSessionRepository } from './voice-session.repository';
     VoiceInputRepository,
     VoiceStateRepository,
     VoiceConversationReceiptRepository,
+    WorkDeliveryContinuityService,
+    WorkDeliveriesRepository,
     VoiceSessionReceiptReader,
     VoiceSessionRepository,
     EventLogRepository,
