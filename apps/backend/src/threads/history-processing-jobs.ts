@@ -8,6 +8,10 @@ export interface HistoryProcessingJobs {
     input: { entries: readonly PiSessionEntry[]; patterns: readonly HistoryWorkerPattern[] };
     output: HistoryItem[];
   };
+  storedToolChunk: {
+    input: { original: string; offset: number; patterns: readonly HistoryWorkerPattern[] };
+    output: { text: string; nextOffset: number; complete: boolean };
+  };
 }
 
 export type HistoryJob = keyof HistoryProcessingJobs;

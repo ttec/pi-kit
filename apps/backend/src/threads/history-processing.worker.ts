@@ -9,6 +9,7 @@ import {
   HISTORY_JOB_TRANSFER_BYTES,
 } from './history-processing-transfer';
 import { projectVisibleHistory } from './selected-branch';
+import { storedToolChunk } from './stored-tool-text';
 
 const jobs: {
   [Job in HistoryJob]: (
@@ -20,6 +21,8 @@ const jobs: {
     budget.check(entries.length);
     return projectVisibleHistory(entries, decodeHistoryPatterns(patterns), (bytes) => budget.check(0, bytes));
   },
+  storedToolChunk: ({ original, offset, patterns }, budget) =>
+    storedToolChunk(original, offset, decodeHistoryPatterns(patterns), budget),
 };
 
 function processJob<Job extends HistoryJob>(job: Job, data: ArrayBuffer, budget: HistoryBudget): ArrayBuffer {
