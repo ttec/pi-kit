@@ -168,7 +168,9 @@ async function read() {
         throw error;
       }
       if (!sameVersion(before, await file.stat({ bigint: true }))) continue;
-      return { kind: 'read', ...result, fileIdentity: `${before.dev}:${before.ino}:${before.birthtimeNs}` };
+      const fileIdentity = `${before.dev}:${before.ino}:${before.birthtimeNs}`;
+      const fileVersion = `${fileIdentity}:${before.size}:${before.mtimeNs}:${before.ctimeNs}`;
+      return { kind: 'read', ...result, fileIdentity, fileVersion };
     }
   } finally {
     await file.close();

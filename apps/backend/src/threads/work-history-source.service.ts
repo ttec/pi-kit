@@ -6,8 +6,10 @@ import { PiHistoryFileError } from '../pi/history-file-reader';
 import { historyFileIdentity, PiSessionService } from '../pi/pi-session.service';
 import type { HistoryBudget } from './history-budget';
 import { HistoryError } from './history-errors';
+import { runHistoryJob } from './history-processing';
+import { encodeHistoryPatterns } from './history-processing-jobs';
+import { captureHistoryEntries } from './history-processing-transfer';
 import type { HistorySource } from './history-snapshots';
-import { projectVisibleHistory } from './selected-branch';
 import { ThreadsService } from './threads.service';
 
 function asHistoryError(error: unknown): never {
@@ -37,23 +39,22 @@ export class WorkHistorySource implements HistorySource<PiSessionEntry> {
     const { threadId } = chatRef;
     if (this.sessions.isNavigatingTree(threadId)) throw new HistoryError('HISTORY_CHANGED');
     const generation = this.metadata.generation(threadId);
-    const branch = await this.threads
+    const { path, fileIdentity, sessionId, entries, verifyPersistedPrefix } = await this.threads
       .readSelectedBranch(threadId, (count) => budget.check(count), budget.signal)
       .catch(asHistoryError);
     budget.check();
-    const verifyPersistedPrefix = branch.verifyPersistedPrefix;
     const assertCurrent = () => {
       if (
         this.sessions.isNavigatingTree(threadId) ||
         generation !== this.metadata.generation(threadId) ||
-        (branch.path && historyFileIdentity(branch.path) !== branch.fileIdentity)
+        (path && historyFileIdentity(path) !== fileIdentity)
       )
         throw new HistoryError('HISTORY_CHANGED');
     };
     return {
-      identity: { session: JSON.stringify([branch.path, branch.sessionId]), file: branch.fileIdentity },
+      identity: { session: JSON.stringify([path, sessionId]), file: fileIdentity },
       generation,
-      entries: branch.entries,
+      entries,
       assertCurrent,
       verifyPrefix:
         verifyPersistedPrefix &&
@@ -62,12 +63,11 @@ export class WorkHistorySource implements HistorySource<PiSessionEntry> {
     };
   }
 
+  capture(entries: readonly PiSessionEntry[], budget: HistoryBudget): readonly PiSessionEntry[] {
+    return captureHistoryEntries(entries, budget);
+  }
+
   project(entries: readonly PiSessionEntry[], patterns: readonly RedactionPattern[], budget: HistoryBudget) {
-    try {
-      return projectVisibleHistory(entries, patterns, (bytes) => budget.check(0, bytes));
-    } catch (error) {
-      if (error instanceof HistoryError) throw error;
-      throw new HistoryError('HISTORY_CORRUPT');
-    }
+    return runHistoryJob('projectVisible', { entries, patterns: encodeHistoryPatterns(patterns) }, budget);
   }
 }

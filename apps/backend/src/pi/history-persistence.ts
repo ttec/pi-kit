@@ -1,42 +1,30 @@
-function persistedValue(value: unknown, key: string): unknown {
-  const kind = typeof value;
-  if (value !== null && (kind === 'object' || kind === 'function' || kind === 'bigint')) {
-    const toJSON = (value as { toJSON?: unknown }).toJSON;
-    if (typeof toJSON === 'function') value = (toJSON as (key: string) => unknown).call(value, key);
-  }
-  if (value instanceof Number) return Number(value);
-  if (value instanceof String) return String(value);
-  if (value instanceof Boolean) return Boolean.prototype.valueOf.call(value);
-  return value;
-}
-
-function omitted(value: unknown): boolean {
-  return value === undefined || typeof value === 'function' || typeof value === 'symbol';
-}
-
-function matches(live: unknown, stored: unknown, check: () => void): boolean {
+function matches(captured: unknown, stored: unknown, check: () => void): boolean {
   check();
-  if (live === stored) return true;
-  if (stored === null) return typeof live === 'number' && !Number.isFinite(live);
-  if (live === null || typeof live !== 'object' || typeof stored !== 'object') return false;
-
-  if (Array.isArray(live)) {
-    if (!Array.isArray(stored) || live.length !== stored.length) return false;
-    for (let index = 0; index < live.length; index++) {
-      const value = persistedValue(live[index], String(index));
-      if (!matches(omitted(value) ? null : value, stored[index], check)) return false;
+  if (captured === stored) return true;
+  if (captured === null || typeof captured !== 'object' || stored === null || typeof stored !== 'object') return false;
+  if (Array.isArray(captured)) {
+    if (!Array.isArray(stored) || captured.length !== stored.length) return false;
+    for (let index = 0; index < captured.length; index++) {
+      if (!matches(captured[index], stored[index], check)) return false;
     }
     return true;
   }
   if (Array.isArray(stored)) return false;
 
   let properties = 0;
-  for (const key in live) {
+  for (const key in captured) {
     check();
-    if (!Object.hasOwn(live, key)) continue;
-    const value = persistedValue((live as Record<string, unknown>)[key], key);
-    if (omitted(value)) continue;
-    if (!Object.hasOwn(stored, key) || !matches(value, (stored as Record<string, unknown>)[key], check)) return false;
+    if (!Object.hasOwn(captured, key)) continue;
+    const expected = Object.getOwnPropertyDescriptor(captured, key);
+    const persisted = Object.getOwnPropertyDescriptor(stored, key);
+    if (
+      !expected ||
+      !('value' in expected) ||
+      !persisted ||
+      !('value' in persisted) ||
+      !matches(expected.value, persisted.value, check)
+    )
+      return false;
     properties++;
   }
   for (const key in stored) {
@@ -46,14 +34,11 @@ function matches(live: unknown, stored: unknown, check: () => void): boolean {
   return properties === 0;
 }
 
-/** Compare JSONL rows as the SDK persists them, without allocating another serialized prefix. */
+/** Both inputs are owned data: the frozen transfer capture and rows read from JSONL. */
 export function matchesPersistedHistory(
-  live: readonly unknown[],
+  captured: readonly unknown[],
   stored: readonly unknown[],
   check: () => void,
 ): boolean {
-  return (
-    live.length === stored.length &&
-    live.every((entry, index) => matches(persistedValue(entry, ''), stored[index], check))
-  );
+  return captured.length === stored.length && captured.every((entry, index) => matches(entry, stored[index], check));
 }

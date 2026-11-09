@@ -3,6 +3,7 @@ import { CHAT_HISTORY_LIMITS, GetChatHistoryReplySchema, SearchChatHistoryReplyS
 import { describe, expect, it, vi } from 'vitest';
 import { ChatHistoryService } from './chat-history.service';
 import { HistoryCursorStore } from './history-cursors';
+import { HistoryError } from './history-errors';
 import { HistorySnapshots, type HistorySource } from './history-snapshots';
 
 const key = Buffer.alloc(32, 3);
@@ -75,6 +76,27 @@ const messages = (count: number) => Array.from({ length: count }, (_, index) => 
 const ids = (items: HistoryItem[]) => items.map(({ id }) => id);
 
 describe('stable chat history', () => {
+  it.each(['access', 'policy', 'source'] as const)('rechecks %s after asynchronous projection', async (change) => {
+    const { get, source, sourceState, deny, setPolicy } = fixture(messages(55));
+    const read = source.read;
+    source.read = async (ref, budget) => {
+      const branch = await read(ref, budget);
+      return {
+        ...branch,
+        assertCurrent() {
+          if (branch.generation !== sourceState.generation) throw new HistoryError('HISTORY_CHANGED');
+        },
+      };
+    };
+    source.project = async (entries) => {
+      if (change === 'access') deny();
+      if (change === 'policy') setPolicy('changed');
+      if (change === 'source') sourceState.generation++;
+      return [...entries];
+    };
+    await expect(get(55)).rejects.toMatchObject({ code: change === 'access' ? 'ACCESS_DENIED' : 'HISTORY_CHANGED' });
+  });
+
   it('takes the latest 73 once, ascending, and keeps the next page fixed when descendants append', async () => {
     const { get, sourceState } = fixture(messages(120));
     const first = await get(73);

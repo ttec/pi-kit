@@ -1,15 +1,38 @@
-import { defineConfig } from 'vitest/config';
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { defineConfig } from 'vitest/config';
+
+const historyProcessingBuild = createRequire(import.meta.url)('./history-processing-build.cjs') as {
+  historyProcessingWorkerName: string;
+  bundleHistoryProcessing(outfile: string): Promise<void>;
+};
 
 const lib = (name: string) => fileURLToPath(new URL(`../../libs/shared/${name}/src/index.ts`, import.meta.url));
 
-export default defineConfig({
-  resolve: {
-    alias: {
-      '@pi-kit/protocol': lib('protocol'),
-      '@pi-kit/pi-adapter': lib('pi-adapter'),
-      '@pi-kit/secret-store': lib('secret-store'),
+export default defineConfig(async () => {
+  // Vitest can retain the transformed module across invocations. Keep the rebuilt asset at a stable cache path.
+  const assets = join(dirname(fileURLToPath(import.meta.url)), 'node_modules', '.vite', 'history-processing');
+  const worker = join(assets, historyProcessingBuild.historyProcessingWorkerName);
+  await historyProcessingBuild.bundleHistoryProcessing(worker);
+  return {
+    plugins: [
+      {
+        name: 'history-processing-test-asset',
+        transform(_code, id) {
+          if (id.endsWith('/history-processing-location.ts')) {
+            return `export const historyProcessingWorkerPath = ${JSON.stringify(worker)};`;
+          }
+        },
+      },
+    ],
+    resolve: {
+      alias: {
+        '@pi-kit/protocol': lib('protocol'),
+        '@pi-kit/pi-adapter': lib('pi-adapter'),
+        '@pi-kit/secret-store': lib('secret-store'),
+      },
     },
-  },
-  test: { include: ['src/**/*.spec.ts'], environment: 'node' },
+    test: { include: ['src/**/*.spec.ts'], environment: 'node' },
+  };
 });
