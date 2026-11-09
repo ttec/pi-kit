@@ -4,6 +4,10 @@ import type { HistoryItem, RedactionPattern } from '@pi-kit/protocol';
 export type HistoryWorkerPattern = Omit<RedactionPattern, 'pattern'> & { source: string; flags: string };
 
 export interface HistoryProcessingJobs {
+  projectPresentation: {
+    input: { items: readonly HistoryItem[]; patterns: readonly HistoryWorkerPattern[] };
+    output: HistoryItem[];
+  };
   projectVisible: {
     input: { entries: readonly PiSessionEntry[]; patterns: readonly HistoryWorkerPattern[] };
     output: HistoryItem[];

@@ -31,6 +31,8 @@ export interface HistorySource<Entry extends { id: string }> {
   read(chatRef: ChatRef, budget: HistoryBudget): Promise<HistorySourceRead<Entry>>;
   /** Own a source's mutable rows before sharing them with projection, proof or output processing. */
   capture?(entries: readonly Entry[], budget: HistoryBudget): readonly Entry[];
+  /** A persisted revision of the captured row; absent sources retain their existing prefix digest. */
+  revision?(entry: Entry): number;
   /** Project only the supplied prefix, including its source mapping and stored tool metadata. */
   project(
     entries: readonly Entry[],
@@ -162,6 +164,11 @@ export class HistorySnapshots {
     for (const entry of entries) {
       budget.check();
       hash.update(JSON.stringify(entry.id)).update('\n');
+      if (source.revision) {
+        const revision = source.revision(entry);
+        if (!Number.isSafeInteger(revision) || revision < 0) throw new HistoryError('HISTORY_CORRUPT');
+        hash.update(JSON.stringify(revision)).update('\n');
+      }
     }
     hash.update('\n');
     for (const item of items) {
