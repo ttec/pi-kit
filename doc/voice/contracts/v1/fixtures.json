@@ -3058,6 +3058,221 @@
     "contract": "C-D",
     "input": {
       "confirmation": {
+        "callerId": "authenticated-caller",
+        "confirmationId": "44444444-4444-4444-8444-444444444444",
+        "expectedDeliveryRevision": 3,
+        "previousAttemptId": "33333333-3333-4333-8333-333333333333",
+        "requestId": "22222222-2222-4222-8222-222222222222",
+        "threadRef": { "instanceId": "11111111-1111-4111-8111-111111111111", "threadId": "original-work-thread" }
+      },
+      "continuity": {
+        "ownerInstanceId": "11111111-1111-4111-8111-111111111111",
+        "registerId": "22222222-2222-4222-8222-222222222222",
+        "state": "witnessMatched",
+        "witnessId": "44444444-4444-4444-8444-444444444444",
+        "witnessRevision": 1
+      },
+      "observed": {
+        "callerId": "authenticated-caller",
+        "confirmationId": "44444444-4444-4444-8444-444444444444",
+        "expectedDeliveryRevision": 3,
+        "previousAttemptId": "33333333-3333-4333-8333-333333333333",
+        "requestId": "22222222-2222-4222-8222-222222222222",
+        "threadRef": { "instanceId": "11111111-1111-4111-8111-111111111111", "threadId": "original-work-thread" }
+      },
+      "previousAttempt": {
+        "attemptId": "33333333-3333-4333-8333-333333333333",
+        "fenceId": "44444444-4444-4444-8444-444444444444",
+        "nonacceptance": "noSdkDelivery",
+        "state": "excludedFromSdkQueue"
+      }
+    },
+    "name": "delivery-retry-sdk-queue-exclusion-is-not-consent-proof",
+    "schema": "WorkRetryConsistency",
+    "valid": false
+  },
+  {
+    "contract": "C-D",
+    "expected": {
+      "delivery": {
+        "deliveryRevision": 4,
+        "queueAcceptedAt": "2026-11-09T12:00:00.000Z",
+        "reason": "CANCELLED_BEFORE_DELIVERY",
+        "receipt": "confirmed",
+        "receiptAt": "2026-11-09T12:00:00.000Z",
+        "requestId": "22222222-2222-4222-8222-222222222222",
+        "retry": "notNeeded",
+        "status": "failed",
+        "threadRef": { "instanceId": "11111111-1111-4111-8111-111111111111", "threadId": "original-work-thread" }
+      },
+      "record": {
+        "deliveryRevision": 4,
+        "nonacceptance": {
+          "attemptId": "33333333-3333-4333-8333-333333333333",
+          "fenceId": "44444444-4444-4444-8444-444444444444",
+          "nonacceptance": "noSdkDelivery",
+          "state": "excludedFromSdkQueue"
+        },
+        "queueAcceptedAt": "2026-11-09T12:00:00.000Z",
+        "reason": "CANCELLED_BEFORE_DELIVERY",
+        "receiptAt": "2026-11-09T12:00:00.000Z",
+        "requestId": "22222222-2222-4222-8222-222222222222",
+        "state": "failed",
+        "threadRef": { "instanceId": "11111111-1111-4111-8111-111111111111", "threadId": "original-work-thread" }
+      }
+    },
+    "input": {
+      "delivery": {
+        "deliveryRevision": 4,
+        "queueAcceptedAt": "2026-11-09T12:00:00.000Z",
+        "reason": "CANCELLED_BEFORE_DELIVERY",
+        "receipt": "confirmed",
+        "receiptAt": "2026-11-09T12:00:00.000Z",
+        "requestId": "22222222-2222-4222-8222-222222222222",
+        "retry": "notNeeded",
+        "status": "failed",
+        "threadRef": { "instanceId": "11111111-1111-4111-8111-111111111111", "threadId": "original-work-thread" }
+      },
+      "record": {
+        "deliveryRevision": 4,
+        "nonacceptance": {
+          "attemptId": "33333333-3333-4333-8333-333333333333",
+          "fenceId": "44444444-4444-4444-8444-444444444444",
+          "nonacceptance": "noSdkDelivery",
+          "state": "excludedFromSdkQueue"
+        },
+        "queueAcceptedAt": "2026-11-09T12:00:00.000Z",
+        "reason": "CANCELLED_BEFORE_DELIVERY",
+        "receiptAt": "2026-11-09T12:00:00.000Z",
+        "requestId": "22222222-2222-4222-8222-222222222222",
+        "state": "failed",
+        "threadRef": { "instanceId": "11111111-1111-4111-8111-111111111111", "threadId": "original-work-thread" }
+      }
+    },
+    "name": "delivery-sdk-queue-exclusion-projection",
+    "schema": "WorkDeliveryProjection",
+    "valid": true
+  },
+  {
+    "contract": "C-D",
+    "input": {
+      "delivery": {
+        "deliveryRevision": 4,
+        "queueAcceptedAt": "2026-11-09T12:00:00.000Z",
+        "reason": "CANCELLED_BEFORE_DELIVERY",
+        "receipt": "confirmed",
+        "receiptAt": "2026-11-09T12:00:00.000Z",
+        "requestId": "22222222-2222-4222-8222-222222222222",
+        "retry": "sameIdAfterConfirmation",
+        "status": "failed",
+        "threadRef": { "instanceId": "11111111-1111-4111-8111-111111111111", "threadId": "original-work-thread" }
+      },
+      "record": {
+        "deliveryRevision": 4,
+        "nonacceptance": {
+          "attemptId": "33333333-3333-4333-8333-333333333333",
+          "fenceId": "44444444-4444-4444-8444-444444444444",
+          "nonacceptance": "noSdkDelivery",
+          "state": "excludedFromSdkQueue"
+        },
+        "queueAcceptedAt": "2026-11-09T12:00:00.000Z",
+        "reason": "CANCELLED_BEFORE_DELIVERY",
+        "receiptAt": "2026-11-09T12:00:00.000Z",
+        "requestId": "22222222-2222-4222-8222-222222222222",
+        "state": "failed",
+        "threadRef": { "instanceId": "11111111-1111-4111-8111-111111111111", "threadId": "original-work-thread" }
+      }
+    },
+    "name": "delivery-sdk-queue-exclusion-cannot-authorize-retry",
+    "schema": "WorkDeliveryProjection",
+    "valid": false
+  },
+  {
+    "contract": "C-D",
+    "expected": {
+      "delivery": {
+        "deliveryRevision": 4,
+        "queueAcceptedAt": "2026-11-09T12:00:00.000Z",
+        "reason": "SUPERSEDED",
+        "receipt": "confirmed",
+        "receiptAt": "2026-11-09T12:00:00.000Z",
+        "requestId": "22222222-2222-4222-8222-222222222222",
+        "retry": "notNeeded",
+        "status": "failed",
+        "threadRef": { "instanceId": "11111111-1111-4111-8111-111111111111", "threadId": "original-work-thread" }
+      },
+      "record": {
+        "deliveryRevision": 4,
+        "nonacceptance": {
+          "attemptId": "33333333-3333-4333-8333-333333333333",
+          "fenceId": "44444444-4444-4444-8444-444444444444",
+          "nonacceptance": "noSdkDelivery",
+          "state": "excludedFromSdkQueue"
+        },
+        "queueAcceptedAt": "2026-11-09T12:00:00.000Z",
+        "reason": "SUPERSEDED",
+        "receiptAt": "2026-11-09T12:00:00.000Z",
+        "requestId": "22222222-2222-4222-8222-222222222222",
+        "state": "failed",
+        "threadRef": { "instanceId": "11111111-1111-4111-8111-111111111111", "threadId": "original-work-thread" }
+      }
+    },
+    "input": {
+      "delivery": {
+        "deliveryRevision": 4,
+        "queueAcceptedAt": "2026-11-09T12:00:00.000Z",
+        "reason": "SUPERSEDED",
+        "receipt": "confirmed",
+        "receiptAt": "2026-11-09T12:00:00.000Z",
+        "requestId": "22222222-2222-4222-8222-222222222222",
+        "retry": "notNeeded",
+        "status": "failed",
+        "threadRef": { "instanceId": "11111111-1111-4111-8111-111111111111", "threadId": "original-work-thread" }
+      },
+      "record": {
+        "deliveryRevision": 4,
+        "nonacceptance": {
+          "attemptId": "33333333-3333-4333-8333-333333333333",
+          "fenceId": "44444444-4444-4444-8444-444444444444",
+          "nonacceptance": "noSdkDelivery",
+          "state": "excludedFromSdkQueue"
+        },
+        "queueAcceptedAt": "2026-11-09T12:00:00.000Z",
+        "reason": "SUPERSEDED",
+        "receiptAt": "2026-11-09T12:00:00.000Z",
+        "requestId": "22222222-2222-4222-8222-222222222222",
+        "state": "failed",
+        "threadRef": { "instanceId": "11111111-1111-4111-8111-111111111111", "threadId": "original-work-thread" }
+      }
+    },
+    "name": "delivery-sdk-queue-supersession-projection",
+    "schema": "WorkDeliveryProjection",
+    "valid": true
+  },
+  {
+    "contract": "C-D",
+    "input": {
+      "deliveryRevision": 4,
+      "nonacceptance": {
+        "attemptId": "33333333-3333-4333-8333-333333333333",
+        "fenceId": "44444444-4444-4444-8444-444444444444",
+        "nonacceptance": "noSdkDelivery",
+        "state": "excludedFromSdkQueue"
+      },
+      "reason": "CANCELLED_BEFORE_DELIVERY",
+      "receiptAt": "2026-11-09T12:00:00.000Z",
+      "requestId": "22222222-2222-4222-8222-222222222222",
+      "state": "failed",
+      "threadRef": { "instanceId": "11111111-1111-4111-8111-111111111111", "threadId": "original-work-thread" }
+    },
+    "name": "delivery-sdk-queue-exclusion-preserves-historical-acceptance",
+    "schema": "WorkDeliveryRecord",
+    "valid": false
+  },
+  {
+    "contract": "C-D",
+    "input": {
+      "confirmation": {
         "callerId": "other-caller",
         "confirmationId": "44444444-4444-4444-8444-444444444444",
         "expectedDeliveryRevision": 3,
@@ -5400,6 +5615,89 @@
   },
   {
     "contract": "C-D",
+    "expected": {
+      "kind": "merge",
+      "target": {
+        "expectedRevision": 3,
+        "queueEntryId": "44444444-4444-4444-8444-444444444444",
+        "threadRef": { "instanceId": "11111111-1111-4111-8111-111111111111", "threadId": "original-work-thread" }
+      }
+    },
+    "input": {
+      "kind": "merge",
+      "target": {
+        "expectedRevision": 3,
+        "queueEntryId": "44444444-4444-4444-8444-444444444444",
+        "threadRef": { "instanceId": "11111111-1111-4111-8111-111111111111", "threadId": "original-work-thread" }
+      }
+    },
+    "name": "delivery-tracked-queue-merge-command",
+    "schema": "TrackedQueueEdit",
+    "valid": true
+  },
+  {
+    "contract": "C-D",
+    "expected": {
+      "kind": "replace",
+      "target": {
+        "expectedRevision": 3,
+        "queueEntryId": "44444444-4444-4444-8444-444444444444",
+        "threadRef": { "instanceId": "11111111-1111-4111-8111-111111111111", "threadId": "original-work-thread" }
+      },
+      "text": "  revised\n"
+    },
+    "input": {
+      "kind": "replace",
+      "target": {
+        "expectedRevision": 3,
+        "queueEntryId": "44444444-4444-4444-8444-444444444444",
+        "threadRef": { "instanceId": "11111111-1111-4111-8111-111111111111", "threadId": "original-work-thread" }
+      },
+      "text": "  revised\n"
+    },
+    "name": "delivery-tracked-queue-replace-command",
+    "schema": "TrackedQueueEdit",
+    "valid": true
+  },
+  {
+    "contract": "C-D",
+    "input": { "kind": "remove", "target": { "index": 0, "kind": "steer", "text": "same" } },
+    "name": "delivery-tracked-queue-command-rejects-positional",
+    "schema": "TrackedQueueEdit",
+    "valid": false
+  },
+  {
+    "contract": "C-D",
+    "input": {
+      "kind": "replace",
+      "target": {
+        "expectedRevision": 3,
+        "queueEntryId": "44444444-4444-4444-8444-444444444444",
+        "threadRef": { "instanceId": "11111111-1111-4111-8111-111111111111", "threadId": "original-work-thread" }
+      },
+      "text": " "
+    },
+    "name": "delivery-tracked-queue-replace-requires-nonblank-text",
+    "schema": "TrackedQueueEdit",
+    "valid": false
+  },
+  {
+    "contract": "C-D",
+    "input": {
+      "kind": "merge",
+      "target": {
+        "expectedRevision": 3,
+        "queueEntryId": "44444444-4444-4444-8444-444444444444",
+        "threadRef": { "instanceId": "11111111-1111-4111-8111-111111111111", "threadId": "original-work-thread" }
+      },
+      "text": "same"
+    },
+    "name": "delivery-tracked-queue-merge-forbids-replacement-text",
+    "schema": "TrackedQueueEdit",
+    "valid": false
+  },
+  {
+    "contract": "C-D",
     "input": {
       "expectedRevision": 3,
       "index": 0,
@@ -5475,6 +5773,131 @@
     },
     "name": "delivery-duplicate-queue-id",
     "schema": "TrackedQueueSnapshot",
+    "valid": false
+  },
+  {
+    "contract": "C-D",
+    "expected": { "followUp": [], "steering": ["same"] },
+    "input": { "followUp": [], "steering": ["same"] },
+    "name": "delivery-legacy-queue-display",
+    "schema": "QueueSnapshot",
+    "valid": true
+  },
+  {
+    "contract": "C-D",
+    "expected": { "editingBlocked": true, "followUp": [], "steering": ["same"] },
+    "input": { "editingBlocked": true, "followUp": [], "steering": ["same"] },
+    "name": "delivery-unverified-queue-display",
+    "schema": "QueueSnapshot",
+    "valid": true
+  },
+  {
+    "contract": "C-D",
+    "expected": {
+      "followUp": [],
+      "steering": ["same"],
+      "tracked": {
+        "entries": [
+          {
+            "kind": "steer",
+            "queueEntryId": "44444444-4444-4444-8444-444444444444",
+            "requestId": "22222222-2222-4222-8222-222222222222",
+            "text": "same"
+          }
+        ],
+        "revision": 3,
+        "threadRef": { "instanceId": "11111111-1111-4111-8111-111111111111", "threadId": "original-work-thread" }
+      },
+      "trackedRows": { "followUp": [], "steering": ["44444444-4444-4444-8444-444444444444"] }
+    },
+    "input": {
+      "followUp": [],
+      "steering": ["same"],
+      "tracked": {
+        "entries": [
+          {
+            "kind": "steer",
+            "queueEntryId": "44444444-4444-4444-8444-444444444444",
+            "requestId": "22222222-2222-4222-8222-222222222222",
+            "text": "same"
+          }
+        ],
+        "revision": 3,
+        "threadRef": { "instanceId": "11111111-1111-4111-8111-111111111111", "threadId": "original-work-thread" }
+      },
+      "trackedRows": { "followUp": [], "steering": ["44444444-4444-4444-8444-444444444444"] }
+    },
+    "name": "delivery-verified-queue-display",
+    "schema": "QueueSnapshot",
+    "valid": true
+  },
+  {
+    "contract": "C-D",
+    "input": {
+      "editingBlocked": true,
+      "followUp": [],
+      "steering": ["same"],
+      "tracked": {
+        "entries": [
+          {
+            "kind": "steer",
+            "queueEntryId": "44444444-4444-4444-8444-444444444444",
+            "requestId": "22222222-2222-4222-8222-222222222222",
+            "text": "same"
+          }
+        ],
+        "revision": 3,
+        "threadRef": { "instanceId": "11111111-1111-4111-8111-111111111111", "threadId": "original-work-thread" }
+      },
+      "trackedRows": { "followUp": [], "steering": ["44444444-4444-4444-8444-444444444444"] }
+    },
+    "name": "delivery-blocked-queue-cannot-include-identity",
+    "schema": "QueueSnapshot",
+    "valid": false
+  },
+  {
+    "contract": "C-D",
+    "input": {
+      "followUp": [],
+      "steering": ["same"],
+      "tracked": {
+        "entries": [
+          {
+            "kind": "steer",
+            "queueEntryId": "44444444-4444-4444-8444-444444444444",
+            "requestId": "22222222-2222-4222-8222-222222222222",
+            "text": "same"
+          }
+        ],
+        "revision": 3,
+        "threadRef": { "instanceId": "11111111-1111-4111-8111-111111111111", "threadId": "original-work-thread" }
+      }
+    },
+    "name": "delivery-partial-queue-evidence-cannot-be-legacy",
+    "schema": "QueueSnapshot",
+    "valid": false
+  },
+  {
+    "contract": "C-D",
+    "input": {
+      "followUp": [],
+      "steering": ["same"],
+      "tracked": {
+        "entries": [
+          {
+            "kind": "steer",
+            "queueEntryId": "44444444-4444-4444-8444-444444444444",
+            "requestId": "22222222-2222-4222-8222-222222222222",
+            "text": "same"
+          }
+        ],
+        "revision": 3,
+        "threadRef": { "instanceId": "11111111-1111-4111-8111-111111111111", "threadId": "original-work-thread" }
+      },
+      "trackedRows": { "followUp": [], "steering": [null] }
+    },
+    "name": "delivery-misaligned-queue-evidence-cannot-be-legacy",
+    "schema": "QueueSnapshot",
     "valid": false
   },
   {

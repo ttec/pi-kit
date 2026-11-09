@@ -1,11 +1,19 @@
 import { inject } from '@angular/core';
+import { WORKBENCH } from '@pi-kit/api';
 import { Language } from '@pi-kit/i18n';
 import { type AgentSubscriber, type Message } from '@ag-ui/client';
 import { effect } from '@angular/core';
 import { type SignalStoreFeatureType, patchState, signalStoreFeature, type, withHooks } from '@ngrx/signals';
 import { readPinnedChips } from '@pi-kit/chat/util';
 import { ProviderUsageStore, readStorage } from '@pi-kit/data-access';
-import { parsePiCustomEvent, THREAD_HYDRATION_EVENT, REPLAY_RESET_EVENT, type ThreadHydration } from '@pi-kit/protocol';
+import {
+  parsePiCustomEvent,
+  queueSnapshotFromEvent,
+  readQueueSnapshot,
+  THREAD_HYDRATION_EVENT,
+  REPLAY_RESET_EVENT,
+  type ThreadHydration,
+} from '@pi-kit/protocol';
 import { RADIUS_FUNDS_URL, isCredentialRejection, isOutOfFunds } from '@pi-kit/ui';
 import { PINNED_KEY, type ThinkTiming, errorText } from './chat-state';
 import { withChatTools } from './with-chat-tools';
@@ -19,6 +27,8 @@ export function withChatEvents<_>() {
         const translate = inject(Language).t;
         const bus = store._bus;
         const threads = store._threads;
+        const queueOwner = inject(WORKBENCH).ownerId;
+        const queueScope = () => ({ threadId: store.threadId() ?? undefined, instanceId: queueOwner });
 
         // The built-ins are the thread's (its commands, its folder, its `!shell`): a background agent's store, with a registry of its own, adds none.
         if (store._agent.session) store._registerBuiltIns();
@@ -136,8 +146,10 @@ export function withChatEvents<_>() {
             }
             if (event.name === THREAD_HYDRATION_EVENT) {
               const snapshot = event.value as ThreadHydration;
+              const queue = readQueueSnapshot(snapshot.view.queue, queueScope());
               patchState(store, {
                 ...snapshot.view,
+                queue,
                 retry: snapshot.view.retry,
                 runError: snapshot.view.runError,
                 liveContextTokens: snapshot.view.liveContextTokens,
@@ -146,6 +158,7 @@ export function withChatEvents<_>() {
                 liveTokens: 0,
                 liveTurns: 0,
               });
+              if (queue.editingBlocked) void store.loadQueue();
               store._extensions.forgetPi();
               for (const registration of snapshot.composers) store._applyRegistration(registration);
               if (snapshot.title !== undefined)
@@ -157,12 +170,13 @@ export function withChatEvents<_>() {
             switch (parsed.name) {
               case 'pi.queue': {
                 // A log written before the texts were carried replays with counts only: the rows say what they can.
-                const q = parsed.value;
-                const texts = (list: string[] | undefined, count: number) =>
-                  list ?? Array.from({ length: count }, () => translate('chat.withChatEvents.queuedMessage'));
-                patchState(store, {
-                  queue: { steering: texts(q.steerTexts, q.steer), followUp: texts(q.followUpTexts, q.followUp) },
-                });
+                const queue = queueSnapshotFromEvent(
+                  parsed.value,
+                  translate('chat.withChatEvents.queuedMessage'),
+                  queueScope(),
+                );
+                patchState(store, { queue });
+                if (queue.editingBlocked) void store.loadQueue();
                 break;
               }
               case 'pi.compaction':

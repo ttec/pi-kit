@@ -1,3 +1,5 @@
+import type { QueueSnapshot } from './queue';
+
 /** Opaque per-backend log generation and sequence, used only with the matching cached transcript. */
 export const REPLAY_CURSOR_HEADER = 'x-pi-kit-replay-cursor';
 export const REPLAY_CURSOR_METADATA = 'piKitReplayCursor';
@@ -9,7 +11,7 @@ export const THREAD_HYDRATION_EVENT = 'pi.thread.hydrate';
 
 export interface ThreadHydrationView {
   thinkTimes: Record<string, { start?: number; end?: number }>;
-  queue: { steering: string[]; followUp: string[] };
+  queue: QueueSnapshot;
   compacting: boolean;
   retry: { attempt: number; maxAttempts: number; reason: string } | undefined;
   runError: { message: string; code?: string } | undefined;

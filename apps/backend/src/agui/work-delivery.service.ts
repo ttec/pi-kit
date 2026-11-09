@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Injectable, type OnModuleDestroy } from '@nestjs/common';
+import { Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
 import {
   WorkRetryBindingSchema,
   type DeliveryResult,
@@ -9,7 +9,7 @@ import {
 } from '@pi-kit/protocol';
 import { WorkDeliveriesRepository, type WorkClaim, type WorkSender } from '../db/work-deliveries.repository';
 import { WorkDeliveryRejected, parseWorkIntake, workJson, type WorkRetryConsent } from '../db/work-deliveries.schema';
-import type { PiWorkInvocation } from '../pi/pi-session.service';
+import type { PiQueueEditor, PiQueueIdentity, PiWorkInvocation } from '../pi/pi-session.service';
 
 type WorkArtifact = PreparedWorkIntent['artifact'];
 
@@ -51,9 +51,11 @@ interface WorkContinuation {
 /** Coordinates register work, never duplicates the runner's idle/busy, queue or transcript algorithms. */
 @Injectable()
 export class WorkDeliveryService implements OnModuleDestroy {
+  private readonly logger = new Logger(WorkDeliveryService.name);
   private stopping = false;
   private readonly continuations = new Map<string, WorkContinuation>();
   private readonly closing = new Set<string>();
+  private readonly queueClaims = new WeakMap<PiQueueIdentity, { claim: WorkClaim; signal: AbortSignal }>();
 
   constructor(
     private readonly repository: WorkDeliveriesRepository,
@@ -104,14 +106,46 @@ export class WorkDeliveryService implements OnModuleDestroy {
     // Preserve outbox order. The existing runtime determines idle/busy behavior under its thread gate.
     for (const intake of this.repository.queued()) {
       this.admit();
-      await this.own(intake.requestId, async (signal, recordClaim) => {
-        const current = this.repository.status(intake.requestId, intake.threadRef);
-        if (!current.found || current.delivery.status !== 'queued') return;
-        await this.run(intake, signal, recordClaim, () =>
-          this.repository.claim(intake.requestId, current.delivery.deliveryRevision),
-        );
-      });
+      await this.drainItem(intake);
     }
+  }
+
+  queueEditor(): PiQueueEditor {
+    const claims = (identities: readonly PiQueueIdentity[]) => {
+      this.admit();
+      return identities.map((identity) => {
+        const owned = this.queueClaims.get(identity);
+        if (!owned) throw new WorkDeliveryRejected('UNSAFE_ATTEMPT');
+        this.admit(owned.signal);
+        return owned.claim;
+      });
+    };
+    return {
+      assertAccepted: (identities) => this.repository.assertAcceptedQueue(claims(identities)),
+      commit: (identities, replacement, exclude) => {
+        const artifact = replacement && {
+          text: replacement.text,
+          images: replacement.images,
+          options: { delivery: replacement.kind },
+        };
+        const intake = this.repository.editAcceptedQueue(claims(identities), artifact, exclude);
+        if (intake) {
+          void Promise.resolve()
+            .then(() => this.drainItem(intake))
+            .catch(() => this.logger.warn('Queue replacement dispatch stopped. Its receipt remains authoritative.'));
+        }
+      },
+    };
+  }
+
+  private drainItem(intake: WorkIntakeEnvelope): Promise<void> {
+    return this.own(intake.requestId, async (signal, recordClaim) => {
+      const current = this.repository.status(intake.requestId, intake.threadRef);
+      if (!current.found || current.delivery.status !== 'queued') return;
+      await this.run(intake, signal, recordClaim, () =>
+        this.repository.claim(intake.requestId, current.delivery.deliveryRevision),
+      );
+    });
   }
 
   async retry(callerId: string, input: WorkRetryBinding, absentIntake?: WorkIntakeEnvelope): Promise<DeliveryResult> {
@@ -207,8 +241,16 @@ export class WorkDeliveryService implements OnModuleDestroy {
           const claim = takeClaim();
           if (!claim) return;
           recordClaim(claim);
+          const queueIdentity = Object.freeze({
+            requestId: claim.requestId,
+            queueEntryId: claim.queueEntryId,
+            attemptId: claim.attemptId,
+            threadRef: Object.freeze({ ...intake.threadRef }),
+          });
+          this.queueClaims.set(queueIdentity, { claim, signal });
           return {
             queueEntryId: claim.queueEntryId,
+            queueIdentity,
             signal,
             enterSdk: () => {
               assertOwned();

@@ -4,6 +4,7 @@ import {
   QueueSnapshotSchema,
   QueueTargetSchema,
   queueItems,
+  readQueueSnapshot,
   StableQueueTargetSchema,
   TrackedQueueSnapshotSchema,
 } from './queue';
@@ -49,5 +50,26 @@ describe('tracked queue identity compatibility', () => {
     };
     expect(TrackedQueueSnapshotSchema.safeParse(snapshot).success).toBe(true);
     expect(TrackedQueueSnapshotSchema.safeParse({ ...snapshot, entries: [entry, entry] }).success).toBe(false);
+  });
+
+  it('preserves unverifiable own evidence as blocked display rather than a positional target', () => {
+    const legacy = { steering: ['same'], followUp: [] };
+    const tracked = { threadRef, revision: 3, entries: [entry] };
+    const trackedRows = { steering: [queueEntryId], followUp: [] };
+    const valid = { ...legacy, tracked, trackedRows };
+    expect(readQueueSnapshot(valid, threadRef)).toEqual(valid);
+    for (const queue of [
+      { ...legacy, tracked: undefined },
+      { ...legacy, trackedRows: null },
+      { ...legacy, editingBlocked: false },
+      { ...valid, editingBlocked: true },
+    ]) {
+      expect(readQueueSnapshot(queue)).toEqual({ ...legacy, editingBlocked: true });
+    }
+    expect(readQueueSnapshot(valid, { ...threadRef, threadId: 'other' })).toEqual({ ...legacy, editingBlocked: true });
+    const incomplete = { ...legacy, tracked };
+    expect(queueItems(incomplete as Parameters<typeof queueItems>[0])).toEqual([
+      { kind: 'steer', index: 0, text: 'same', editingBlocked: true },
+    ]);
   });
 });

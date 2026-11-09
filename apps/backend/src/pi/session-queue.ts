@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import type { AgentSession } from '@earendil-works/pi-coding-agent' with { 'resolution-mode': 'import' };
 import { mergeQueue, type QueueKind, type QueueSnapshot, type QueueTarget } from '@pi-kit/protocol';
 import type { PiWorkInvocation, WorkSdkSession } from './work-sdk-session';
+import type { PiQueueChange, PiQueueEditor } from './work-sdk-queue';
 
 export interface PiImage {
   data: string;
@@ -23,7 +24,7 @@ type Inputs = { steering: QueuedInput[]; followUp: QueuedInput[] };
 
 /** Queue edits and image ownership for one SDK session; the SDK owns canonical texts and delivery. */
 export class SessionQueue {
-  private entries: Inputs = { steering: [], followUp: [] };
+  private entries: Inputs | undefined = { steering: [], followUp: [] };
   /** Edits (clear and requeue) run one after the other; a message waits for the edits requested before it, never the other way round. */
   private editing: Promise<unknown> = Promise.resolve();
   /**
@@ -45,7 +46,14 @@ export class SessionQueue {
   }
 
   snapshot(): QueueSnapshot {
-    return { steering: [...this.session.getSteeringMessages()], followUp: [...this.session.getFollowUpMessages()] };
+    if (!this.entries) this.entries = this.workSdk?.queueInputs();
+    const metadata = this.workSdk?.queueMetadata();
+    const blocked = !this.entries || (!metadata && this.workSdk?.hasTrackedQueue());
+    return {
+      steering: [...this.session.getSteeringMessages()],
+      followUp: [...this.session.getFollowUpMessages()],
+      ...(blocked ? { editingBlocked: true } : metadata),
+    };
   }
 
   async enqueue(
@@ -105,6 +113,24 @@ export class SessionQueue {
     return this.edit(() => ({ steering: [], followUp: [] }));
   }
 
+  editTracked(change: PiQueueChange, editor: PiQueueEditor): Promise<QueueSnapshot> {
+    const result = this.editing.then(() => {
+      if (!this.workSdk) throw new QueueStaleError();
+      let changed: boolean;
+      try {
+        changed = this.workSdk.editQueue(change, editor);
+      } finally {
+        // A rejected edit can already have excluded an object. Only exact SDK inputs may seed a rebuild.
+        this.entries = undefined;
+        this.entries = this.workSdk.queueInputs();
+      }
+      if (changed) this.workSdk.announceQueueEdit();
+      return this.snapshot();
+    });
+    this.editing = result.catch(() => undefined);
+    return result;
+  }
+
   private send(
     kind: QueueKind,
     input: QueuedInput,
@@ -125,9 +151,11 @@ export class SessionQueue {
 
   /** The SDK appends one queued input or consumes inputs in delivery order; identical text is not an identity. */
   private observe(queue: { steering: readonly string[]; followUp: readonly string[] }): void {
+    const previous = this.entries;
+    if (!previous) return;
     const sent = this.sending.getStore();
     const sync = (key: keyof Inputs): QueuedInput[] => {
-      const before = this.entries[key];
+      const before = previous[key];
       const texts = queue[key];
       const consumed = Math.max(0, before.length - texts.length);
       return texts.map((text, index) => ({
@@ -141,12 +169,15 @@ export class SessionQueue {
   private edit(change: (queue: Inputs) => Inputs, target?: QueueTarget): Promise<QueueSnapshot> {
     const result = this.editing.then(async () => {
       if (this.workSdk?.hasTrackedQueue()) throw new QueueStaleError();
+      const entries = this.entries ?? this.workSdk?.queueInputs();
+      if (!entries) throw new QueueStaleError();
+      this.entries = entries;
       if (target) {
-        const list = target.kind === 'steer' ? this.entries.steering : this.entries.followUp;
+        const list = target.kind === 'steer' ? entries.steering : entries.followUp;
         if (list[target.index]?.text !== target.text) throw new QueueStaleError();
       }
       // Capture complete inputs before clearQueue emits its empty state; rebuilds never look attachments up by text.
-      const after = change(this.entries);
+      const after = change(entries);
       this.session.clearQueue();
       for (const input of after.steering) await this.send('steer', input, 'extension');
       for (const input of after.followUp) await this.send('followUp', input, 'extension');

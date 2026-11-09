@@ -676,6 +676,12 @@
       "deliverAfterTheCurrentTurnInsteadOf": "Nach dem aktuellen Durchgang statt nach dem Durchlauf liefern",
       "steerNow": "Jetzt steuern",
       "putTheTextBackInTheComposer": "Text zurück in den Editor setzen",
+      "editQueuedMessage": "Nachricht in der Warteschlange bearbeiten",
+      "queuedEditMayProgress": "Die ursprüngliche Nachricht bleibt in der Warteschlange und kann während der Bearbeitung zugestellt werden.",
+      "saveQueueEdit": "Änderung speichern",
+      "cancelQueueEdit": "Bearbeitung abbrechen",
+      "queueUnavailable": "Die Warteschlange kann erst bearbeitet werden, wenn ihr aktueller Stand geprüft ist.",
+      "refreshQueue": "Warteschlange aktualisieren",
       "edit": "Bearbeiten",
       "remove": "Entfernen"
     },

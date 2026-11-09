@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import { Test } from '@nestjs/testing';
 import { Module } from '@nestjs/common';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { WorkIntakeEnvelope, WorkRetryBinding } from '@pi-kit/protocol';
+import type { StableQueueTarget, WorkIntakeEnvelope, WorkRetryBinding } from '@pi-kit/protocol';
 import type { BackendConfig } from '../app/config';
 import type { ChangesRepository } from '../db/changes.repository';
 import { DatabaseService } from '../db/database.service';
@@ -16,7 +16,7 @@ import { WorkDeliveryContinuityService } from '../db/work-delivery-continuity.se
 import type { McpService } from '../mcp/mcp.service';
 import { loadPi, resetPiResolution, type PiModule } from '../pi/load-pi';
 import { PiPluginService } from '../pi/pi-plugin.service';
-import { PiSessionService } from '../pi/pi-session.service';
+import { PiSessionService, type PiQueueChange } from '../pi/pi-session.service';
 import { TrustService } from '../pi/trust.service';
 import type { LiteLlmService } from '../setup/litellm.service';
 import type { ThreadsService } from '../threads/threads.service';
@@ -229,6 +229,27 @@ async function openWithCompactionHistory(f: Awaited<ReturnType<typeof host>>) {
   f.resolver.prepareRun.mockResolvedValue(target);
   await f.sessions.open(f.threadId, target);
   return sessionPath;
+}
+
+function queuedTarget(f: Awaited<ReturnType<typeof host>>, index = 0): StableQueueTarget {
+  const snapshot = f.sessions.queue(f.threadId).tracked!;
+  return {
+    threadRef: snapshot.threadRef,
+    expectedRevision: snapshot.revision,
+    queueEntryId: snapshot.entries[index].queueEntryId,
+  };
+}
+
+async function holdOfflineReply(f: Awaited<ReturnType<typeof host>>) {
+  const started = latch();
+  const release = latch();
+  offline.answer.mockImplementationOnce(async () => {
+    started.resolve();
+    await release.promise;
+  });
+  const busy = f.agui.runHeadless(f.threadId, 'hold the active offline reply', { cwd: f.project });
+  await started.promise;
+  return { release: release.resolve, busy };
 }
 
 function countingToolExtension(
@@ -974,7 +995,7 @@ it('uses the busy SDK prompt option if an independent turn starts after idle run
   try {
     route.resolve();
     await drain;
-    expect(f.sessions.queue(f.threadId)).toEqual({ steering: [], followUp: [input.text] });
+    expect(f.sessions.queue(f.threadId)).toMatchObject({ steering: [], followUp: [input.text] });
     expect(f.attempt(input)).toMatchObject({ state: 'sdkAccepted', proof_json: null });
     release.resolve();
     await untracked;
@@ -1074,6 +1095,481 @@ it('publishes a tracked queue announcement only after the actual SDK enqueue is 
   }
 });
 
+it('publishes distinct stable identities for two identical accepted queue messages', async () => {
+  const f = await host();
+  const started = latch();
+  const release = latch();
+  offline.answer.mockImplementationOnce(async () => {
+    started.resolve();
+    await release.promise;
+  });
+  const busy = f.agui.runHeadless(f.threadId, 'hold identical queue messages', { cwd: f.project });
+  await started.promise;
+  try {
+    const first = f.intent('same receipt-bearing text', { options: { delivery: 'followUp' } });
+    const second = f.intent(first.text, { options: first.options });
+    f.enqueue(first);
+    f.enqueue(second);
+    await f.service.drain();
+    const queue = f.sessions.queue(f.threadId);
+    const accepted = (requestId: string) =>
+      f.storage.database.db
+        .prepare('SELECT queue_entry_id FROM work_deliveries WHERE request_id = ?')
+        .get(requestId) as {
+        queue_entry_id: string;
+      };
+    expect(accepted(first.requestId).queue_entry_id).not.toBe(accepted(second.requestId).queue_entry_id);
+    expect(queue.tracked).toMatchObject({
+      threadRef: first.threadRef,
+      entries: [first, second].map((input) => ({
+        queueEntryId: accepted(input.requestId).queue_entry_id,
+        requestId: input.requestId,
+        attemptId: f.attempt(input)?.attempt_id,
+        kind: 'followUp',
+        text: input.text,
+      })),
+    });
+  } finally {
+    release.resolve();
+    await busy;
+  }
+});
+
+it('rejects a stale edit after the first identical message drains and promotes the exact surviving object', async () => {
+  const f = await host();
+  const initial = latch();
+  const releaseInitial = latch();
+  const firstTurn = latch();
+  const releaseFirst = latch();
+  offline.answer
+    .mockImplementationOnce(async () => {
+      initial.resolve();
+      await releaseInitial.promise;
+    })
+    .mockImplementationOnce(async () => {
+      firstTurn.resolve();
+      await releaseFirst.promise;
+    });
+  const busy = f.agui.runHeadless(f.threadId, 'hold first identical message after it drains', { cwd: f.project });
+  await initial.promise;
+  try {
+    const first = f.intent('same pending object text', { options: { delivery: 'followUp' } });
+    const second = f.intent(first.text, { options: first.options });
+    f.enqueue(first);
+    f.enqueue(second);
+    await f.service.drain();
+    const core = f.sessions['lifecycle'].get(f.threadId).session.agent;
+    const [firstObject, secondObject] = core['followUpQueue']['messages'];
+    const tracked = () => f.sessions.queue(f.threadId).tracked!;
+    const target = (index: number): StableQueueTarget => {
+      const snapshot = tracked();
+      return {
+        threadRef: snapshot.threadRef,
+        expectedRevision: snapshot.revision,
+        queueEntryId: snapshot.entries[index].queueEntryId,
+      };
+    };
+    expect(tracked()?.entries).toHaveLength(2);
+    expect(firstObject).not.toBe(secondObject);
+    const stale = target(0);
+    const staleSurvivor = target(1);
+    const promote = (target: StableQueueTarget) =>
+      f.sessions.editTrackedQueue(f.threadId, { kind: 'promote', target }, f.service.queueEditor());
+    await expect(promote({ ...stale, threadRef: { ...stale.threadRef, instanceId: randomUUID() } })).rejects.toThrow(
+      'queue changed',
+    );
+    await expect(promote({ ...stale, threadRef: { ...stale.threadRef, threadId: randomUUID() } })).rejects.toThrow(
+      'queue changed',
+    );
+    await expect(
+      f.sessions.promoteQueued(f.threadId, { kind: 'followUp', index: 0, text: first.text }),
+    ).rejects.toThrow('queue changed');
+    releaseInitial.resolve();
+    await firstTurn.promise;
+    expect(f.status(first)).toBe('visible');
+    expect(tracked().entries).toHaveLength(1);
+    expect(tracked().revision).not.toBe(stale.expectedRevision);
+    await expect(promote(stale)).rejects.toThrow('queue changed');
+    await expect(promote(staleSurvivor)).rejects.toThrow('queue changed');
+    expect(core['followUpQueue']['messages'][0]).toBe(secondObject);
+    const surviving = target(0);
+    const prior = f.attempt(second);
+    await promote(surviving);
+    expect(core['steeringQueue']['messages'][0]).toBe(secondObject);
+    expect(core['followUpQueue']['messages']).toHaveLength(0);
+    expect(tracked().entries).toMatchObject([{ kind: 'steer', queueEntryId: surviving.queueEntryId }]);
+    expect(f.attempt(second)).toEqual(prior);
+    releaseFirst.resolve();
+    await busy;
+    expect(f.status(second)).toBe('visible');
+    expect(JSON.parse(f.attempt(first)!.proof_json!).messageId).not.toBe(
+      JSON.parse(f.attempt(second)!.proof_json!).messageId,
+    );
+  } finally {
+    releaseInitial.resolve();
+    releaseFirst.resolve();
+    await busy;
+  }
+});
+
+it('cancels one accepted object without touching its identical neighbor or authorizing a retry', async () => {
+  const f = await host();
+  const { release, busy } = await holdOfflineReply(f);
+  try {
+    const removed = f.intent('same cancel text', { options: { delivery: 'followUp' } });
+    const retained = f.intent(removed.text, { options: removed.options });
+    f.enqueue(removed);
+    f.enqueue(retained);
+    await f.service.drain();
+    const agent = f.sessions['lifecycle'].get(f.threadId).session.agent;
+    const [removedObject, retainedObject] = agent['followUpQueue']['messages'];
+    const target = queuedTarget(f);
+    const attemptId = f.attempt(removed)!.attempt_id;
+    await f.sessions.editTrackedQueue(f.threadId, { kind: 'remove', target }, f.service.queueEditor());
+    expect(agent['followUpQueue']['messages']).toHaveLength(1);
+    expect(agent['followUpQueue']['messages'][0]).toBe(retainedObject);
+    expect(agent['followUpQueue']['messages']).not.toContain(removedObject);
+    await expect(
+      Promise.resolve().then(() => agent['processEvents']({ type: 'message_start', message: removedObject })),
+    ).rejects.toThrow('queue changed');
+    const removedStatus = f.service.status(removed.requestId, removed.threadRef);
+    expect(removedStatus).toMatchObject({
+      delivery: { status: 'failed', reason: 'CANCELLED_BEFORE_DELIVERY', retry: 'notNeeded' },
+    });
+    if (!removedStatus.found) throw new Error('The removed receipt is missing.');
+    const binding = {
+      requestId: removed.requestId,
+      threadRef: removed.threadRef,
+      confirmationId: randomUUID(),
+      expectedDeliveryRevision: removedStatus.delivery.deliveryRevision,
+      callerId: 'offline-fixture',
+      previousAttemptId: attemptId,
+    };
+    f.confirm(binding);
+    await expect(f.service.retry(binding.callerId, binding)).rejects.toThrow('UNSAFE_ATTEMPT');
+    release();
+    await busy;
+    expect(f.status(retained)).toBe('visible');
+    expect(f.entries().filter((entry) => entry.message?.content?.[0]?.text === removed.text)).toHaveLength(1);
+    await f.close();
+    f.storage.open();
+    expect(f.attempt(removed)).toMatchObject({ state: 'closed', attempt_id: attemptId });
+    expect(JSON.parse(f.attempt(removed)!.proof_json!)).toMatchObject({
+      state: 'excludedFromSdkQueue',
+      attemptId,
+      nonacceptance: 'noSdkDelivery',
+    });
+    expect(f.storage.repository.status(removed.requestId, removed.threadRef)).toEqual(removedStatus);
+  } finally {
+    release();
+    await busy;
+  }
+});
+
+it.each(['replace', 'merge'] as const)('supersedes exact predecessors and dispatches one durable %s', async (kind) => {
+  const f = await host();
+  const { release, busy } = await holdOfflineReply(f);
+  try {
+    const image = {
+      mimeType: 'image/png',
+      data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=',
+    };
+    const first = f.intent('superseded first', { images: [image], options: { delivery: 'followUp' } });
+    const second = f.intent('superseded second', { options: first.options });
+    f.enqueue(first);
+    if (kind === 'merge') {
+      await f.sessions.steer(f.threadId, 'ordinary message in the same merge');
+      f.enqueue(second);
+    }
+    await f.service.drain();
+    const target = queuedTarget(f);
+    const change: PiQueueChange =
+      kind === 'replace' ? { kind, target, text: 'edited with the original image' } : { kind, target };
+    await f.sessions.editTrackedQueue(f.threadId, change, f.service.queueEditor());
+    const links = () =>
+      f.storage.database.db.prepare('SELECT * FROM work_queue_predecessors ORDER BY ordinal').all() as {
+        predecessor_request_id: string;
+        replacement_request_id: string;
+        ordinal: number;
+      }[];
+    const replacementId = links()[0]!.replacement_request_id;
+    const predecessors = kind === 'merge' ? [first, second] : [first];
+    expect(links()).toEqual(
+      predecessors.map((input, index) => ({
+        predecessor_request_id: input.requestId,
+        replacement_request_id: replacementId,
+        ordinal: index,
+      })),
+    );
+    for (const input of predecessors)
+      expect(f.service.status(input.requestId, input.threadRef)).toMatchObject({
+        delivery: { status: 'failed', reason: 'SUPERSEDED', retry: 'notNeeded' },
+      });
+    const text =
+      change.kind === 'replace'
+        ? change.text
+        : 'ordinary message in the same merge\n\nsuperseded first\n\nsuperseded second';
+    expect(f.storage.repository.prepared(replacementId)).toMatchObject({ artifact: { text, images: [image] } });
+    await vi.waitFor(() => expect(f.sessions.queue(f.threadId).tracked?.entries[0]?.requestId).toBe(replacementId));
+    release();
+    await busy;
+    expect(
+      f
+        .entries()
+        .filter((entry) => entry.message?.role === 'user')
+        .map((entry) => entry.message.content[0].text),
+    ).toEqual(['hold the active offline reply', text]);
+    await f.close();
+    f.storage.open();
+    expect(links()).toHaveLength(predecessors.length);
+    expect(f.storage.repository.status(replacementId, first.threadRef)).toMatchObject({
+      delivery: { status: 'visible' },
+    });
+    expect(
+      f.storage.database.db
+        .prepare('SELECT count(*) AS count FROM work_delivery_attempts WHERE request_id = ?')
+        .get(replacementId),
+    ).toEqual({ count: 1 });
+  } finally {
+    release();
+    await busy;
+  }
+});
+
+it.each(['preview', 'append'] as const)('conflicts while the real SDK holds a tracked object at %s', async (heldAt) => {
+  const eventName = `t19-held-object-${randomUUID()}`;
+  const f = await host(`import process from 'node:process';
+    export default function (pi) {
+      let held = false;
+      const matches = (message) => message.role === 'user' && message.content[0]?.text === 'held tracked input';
+      const hold = async () => {
+        if (held) return;
+        held = true;
+        await new Promise(resolve => process.emit('${eventName}', resolve));
+      };
+      ${
+        heldAt === 'preview'
+          ? "pi.on('turn_end', async ({ context }) => { if (context.pendingMessages.some(matches)) await hold(); });"
+          : "pi.on('message_end', async ({ message }) => { if (matches(message)) await hold(); });"
+      }
+    }`);
+  const { release, busy } = await holdOfflineReply(f);
+  let releaseHeld: () => void = () => undefined;
+  const listening = (resume: () => void) => {
+    releaseHeld = resume;
+    arrived.resolve();
+  };
+  const arrived = latch();
+  process.once(eventName, listening);
+  try {
+    const input = f.intent('held tracked input', { options: { delivery: 'followUp' } });
+    f.enqueue(input);
+    await f.service.drain();
+    const target = queuedTarget(f);
+    const prior = f.attempt(input);
+    release();
+    await arrived.promise;
+    const agent = f.sessions['lifecycle'].get(f.threadId).session.agent;
+    expect(agent['followUpQueue']['messages']).toHaveLength(heldAt === 'preview' ? 1 : 0);
+    await expect(
+      f.sessions.editTrackedQueue(f.threadId, { kind: 'remove', target }, f.service.queueEditor()),
+    ).rejects.toThrow('queue changed');
+    expect(f.attempt(input)).toEqual(prior);
+    releaseHeld();
+    await busy;
+    expect(f.status(input)).toBe('visible');
+  } finally {
+    process.off(eventName, listening);
+    release();
+    releaseHeld();
+    await busy;
+  }
+});
+
+it('does not mutate an identical accepted row when a second SDK input is held before enqueue', async () => {
+  const eventName = `t19-held-input-${randomUUID()}`;
+  const f = await host(`import process from 'node:process';
+    export default function (pi) {
+      let matching = 0;
+      pi.on('input', async ({ text }) => {
+        if (text === 'same held input' && ++matching === 2)
+          await new Promise(resolve => process.emit('${eventName}', resolve));
+        return { action: 'continue' };
+      });
+    }`);
+  const { release, busy } = await holdOfflineReply(f);
+  const held = latch();
+  let releaseInput: () => void = () => undefined;
+  const listening = (resume: () => void) => {
+    releaseInput = resume;
+    held.resolve();
+  };
+  process.once(eventName, listening);
+  let drain: Promise<void> | undefined;
+  try {
+    const first = f.intent('same held input', { options: { delivery: 'followUp' } });
+    const second = f.intent(first.text, { options: first.options });
+    f.enqueue(first);
+    await f.service.drain();
+    const firstTarget = queuedTarget(f);
+    f.enqueue(second);
+    drain = f.service.drain();
+    await held.promise;
+    const row = f.storage.database.db
+      .prepare('SELECT queue_entry_id FROM work_deliveries WHERE request_id = ?')
+      .get(second.requestId) as { queue_entry_id: string };
+    const target = { ...firstTarget, queueEntryId: row.queue_entry_id };
+    expect(f.attempt(second)?.state).toBe('invoking');
+    await expect(
+      f.sessions.editTrackedQueue(f.threadId, { kind: 'remove', target }, f.service.queueEditor()),
+    ).rejects.toThrow('queue changed');
+    expect(queuedTarget(f)).toEqual(firstTarget);
+    expect(f.attempt(first)?.state).toBe('sdkAccepted');
+    releaseInput();
+    await drain;
+    release();
+    await busy;
+    expect([f.status(first), f.status(second)]).toEqual(['visible', 'visible']);
+  } finally {
+    process.off(eventName, listening);
+    releaseInput();
+    release();
+    await drain;
+    await busy;
+  }
+});
+
+it('denies a retained exclusion callback after the queue edit returns and the SDK session retires', async () => {
+  const f = await host();
+  const { release, busy } = await holdOfflineReply(f);
+  try {
+    const input = f.intent('accepted before old callback', { options: { delivery: 'followUp' } });
+    f.enqueue(input);
+    await f.service.drain();
+    const target = queuedTarget(f);
+    let oldExclude: (() => void) | undefined;
+    await expect(
+      f.sessions.editTrackedQueue(
+        f.threadId,
+        { kind: 'remove', target },
+        {
+          ...f.service.queueEditor(),
+          commit: (_identities, _replacement, exclude) => {
+            oldExclude = exclude;
+          },
+        },
+      ),
+    ).rejects.toThrow('queue changed');
+    expect(f.attempt(input)?.state).toBe('sdkAccepted');
+    release();
+    await busy;
+    f.sessions.dispose(f.threadId);
+    expect(oldExclude).toBeDefined();
+    expect(() => oldExclude?.()).toThrow('queue changed');
+    expect(f.status(input)).toBe('visible');
+  } finally {
+    release();
+    await busy;
+  }
+});
+
+it.each(['callback failure', 'witness split', 'after commit'] as const)(
+  'preserves durable exclusion semantics after %s',
+  async (failure) => {
+    const f = await host();
+    const { release, busy } = await holdOfflineReply(f);
+    try {
+      const ordinary = 'ordinary input ahead of the interrupted edit';
+      await f.sessions.followUp(f.threadId, ordinary);
+      const input = f.intent('old intent before interrupted edit', { options: { delivery: 'followUp' } });
+      f.enqueue(input);
+      await f.service.drain();
+      const target = queuedTarget(f);
+      const agent = f.sessions['lifecycle'].get(f.threadId).session.agent;
+      const [ordinaryObject, object] = agent['followUpQueue']['messages'];
+      const repository = f.storage.repository;
+      const transaction = repository.editAcceptedQueue.bind(repository);
+      if (failure === 'witness split') {
+        const advance = f.storage.continuity.advance.bind(f.storage.continuity);
+        vi.spyOn(f.storage.continuity, 'advance').mockImplementationOnce((connection) => {
+          advance(connection);
+          throw new Error(failure);
+        });
+      } else {
+        vi.spyOn(repository, 'editAcceptedQueue').mockImplementationOnce((claims, artifact, exclude) => {
+          transaction(claims, artifact, () => {
+            exclude();
+            if (failure === 'callback failure') throw new Error(failure);
+          });
+          throw new Error(failure);
+        });
+      }
+      const events: string[][] = [];
+      const unsubscribe = f.sessions.subscribe(f.threadId, (event) => {
+        if (event.type === 'queue_update') events.push([...event.followUp]);
+      });
+      try {
+        await expect(
+          f.sessions.editTrackedQueue(
+            f.threadId,
+            { kind: 'replace', target, text: 'new replacement after interrupted edit' },
+            f.service.queueEditor(),
+          ),
+        ).rejects.toThrow(failure);
+        expect(events).toHaveLength(0);
+      } finally {
+        unsubscribe();
+      }
+      const links = f.storage.database.db.prepare('SELECT * FROM work_queue_predecessors').all();
+      let afterLegacy;
+      if (failure === 'callback failure') {
+        expect(agent['followUpQueue']['messages'][0]).toBe(ordinaryObject);
+        expect(agent['followUpQueue']['messages'][1]).toBe(object);
+        expect(f.sessions.queue(f.threadId).followUp).toEqual([ordinary, input.text]);
+        expect(f.attempt(input)?.state).toBe('sdkAccepted');
+        expect(links).toHaveLength(0);
+      } else {
+        expect(agent['followUpQueue']['messages']).toHaveLength(1);
+        expect(agent['followUpQueue']['messages'][0]).toBe(ordinaryObject);
+        const fresh = f.sessions.queue(f.threadId);
+        expect(fresh.followUp).toEqual([ordinary]);
+        afterLegacy = await f.sessions.removeQueued(f.threadId, {
+          kind: 'followUp',
+          index: 0,
+          text: fresh.followUp[0],
+        });
+        if (failure === 'witness split') {
+          expect(f.attempt(input)?.state).toBe('sdkAccepted');
+          expect(links).toHaveLength(0);
+          expect(() => f.service.status(input.requestId, input.threadRef)).toThrow('REGISTER_UNAVAILABLE');
+        } else {
+          expect(f.attempt(input)?.state).toBe('closed');
+          expect(links).toHaveLength(1);
+          expect(repository.queued()).toMatchObject([{ text: 'new replacement after interrupted edit' }]);
+          await f.service.drain();
+        }
+      }
+      release();
+      await busy;
+      const userTexts = f
+        .entries()
+        .filter((entry) => entry.message?.role === 'user')
+        .map((entry) => entry.message.content[0].text);
+      expect(userTexts.slice(1)).toEqual(
+        failure === 'callback failure'
+          ? [ordinary, input.text]
+          : failure === 'after commit'
+            ? ['new replacement after interrupted edit']
+            : [],
+      );
+      if (afterLegacy) expect(afterLegacy.followUp).toEqual([]);
+    } finally {
+      release();
+      await busy;
+    }
+  },
+);
+
 it('keeps the accepted SDK object and queue mirror when the host acceptance write fails', async () => {
   const f = await host();
   const started = latch();
@@ -1092,7 +1588,7 @@ it('keeps the accepted SDK object and queue mirror when the host acceptance writ
     f.enqueue(input);
     await expect(f.service.drain()).rejects.toThrow('Acceptance write failed.');
     expect(f.attempt(input)).toMatchObject({ state: 'invoking', proof_json: null });
-    expect(f.sessions.queue(f.threadId)).toEqual({ steering: [input.text], followUp: [] });
+    expect(f.sessions.queue(f.threadId)).toEqual({ steering: [input.text], followUp: [], editingBlocked: true });
     await expect(f.sessions.clearQueued(f.threadId)).rejects.toThrow('queue changed');
     release.resolve();
     await busy;
@@ -1102,6 +1598,64 @@ it('keeps the accepted SDK object and queue mirror when the host acceptance writ
     );
   } finally {
     release.resolve();
+    await busy;
+  }
+});
+
+it('publishes blocked editing for a tracked SDK queue that exceeds the metadata bound', async () => {
+  const f = await host();
+  const { release, busy } = await holdOfflineReply(f);
+  const announced: Array<true | undefined> = [];
+  const unsubscribe = f.sessions.subscribe(f.threadId, (event) => {
+    if (event.type === 'queue_update' && event.followUp.length) announced.push(event.editingBlocked);
+  });
+  try {
+    const input = f.intent('x'.repeat(128 * 1024), { options: { delivery: 'followUp' } });
+    f.enqueue(input);
+    await f.service.drain();
+    expect(f.attempt(input)?.state).toBe('sdkAccepted');
+    const snapshot = f.sessions.queue(f.threadId);
+    expect(snapshot.followUp[0]).toHaveLength(input.text.length);
+    expect(snapshot.editingBlocked).toBe(true);
+    expect(announced).toEqual([true]);
+    expect(snapshot.tracked).toBeUndefined();
+    await expect(f.sessions.clearQueued(f.threadId)).rejects.toThrow('queue changed');
+  } finally {
+    unsubscribe();
+    release();
+    await busy;
+  }
+});
+
+it('blocks a legacy rebuild after an edit until it can read exact SDK inputs again', async () => {
+  const f = await host();
+  const { release, busy } = await holdOfflineReply(f);
+  try {
+    const ordinary = 'ordinary input kept during tracked cancellation';
+    await f.sessions.followUp(f.threadId, ordinary);
+    const tracked = f.intent('tracked input to cancel', { options: { delivery: 'followUp' } });
+    f.enqueue(tracked);
+    await f.service.drain();
+    const target = queuedTarget(f);
+    const thread = f.sessions['lifecycle'].get(f.threadId);
+    const exactInputs = vi.spyOn(thread.workSdk!, 'queueInputs').mockReturnValue(undefined);
+    const positional = { kind: 'followUp' as const, index: 0, text: ordinary };
+    try {
+      await f.sessions.editTrackedQueue(f.threadId, { kind: 'remove', target }, f.service.queueEditor());
+      expect(f.sessions.queue(f.threadId)).toMatchObject({ followUp: [ordinary], editingBlocked: true });
+      await expect(f.sessions.removeQueued(f.threadId, positional)).rejects.toThrow('queue changed');
+      expect(thread.session.agent['followUpQueue']['messages']).toHaveLength(1);
+    } finally {
+      exactInputs.mockRestore();
+    }
+    expect(f.sessions.queue(f.threadId)).toEqual({ steering: [], followUp: [ordinary] });
+    await f.sessions.removeQueued(f.threadId, positional);
+    release();
+    await busy;
+    expect(f.attempt(tracked)?.state).toBe('closed');
+    expect(f.entries().filter((entry) => entry.message?.role === 'user')).toHaveLength(1);
+  } finally {
+    release();
     await busy;
   }
 });

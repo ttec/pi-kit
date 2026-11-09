@@ -7,6 +7,7 @@ import {
   activityId,
   genUiId,
   mcpServerHash,
+  readPiQueueEvent,
   type PiActivityContent,
   type PiActivityType,
   type PiCustomEvent,
@@ -174,18 +175,20 @@ export function mapEvent(event: PiEvent, ctx: MapContext): BaseEvent[] {
     case 'agent_settled':
       return onSettled(event['aborted'] === true, ctx);
 
-    case 'queue_update':
+    case 'queue_update': {
       return [
         custom({
           name: 'pi.queue',
-          value: {
+          value: readPiQueueEvent({
+            ...event,
             steer: lengthOf(event['steering']),
             followUp: lengthOf(event['followUp']),
             steerTexts: textsOf(event['steering']),
             followUpTexts: textsOf(event['followUp']),
-          },
+          }),
         }),
       ];
+    }
     case 'compaction_start':
       return [custom({ name: 'pi.compaction', value: { phase: 'start' } })];
     case 'compaction_end': {

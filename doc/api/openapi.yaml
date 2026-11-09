@@ -3390,6 +3390,1071 @@ paths:
       tags:
         - session
       x-remote: true
+  /api/threads/{id}/queue/tracked:
+    post:
+      description: Requires the exact current queue entry and revision. Replace and merge durably supersede the excluded entries.
+      operationId: Queue_trackedEdit
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The thread id (the pi session id).
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TrackedQueueEdit'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QueueSnapshot'
+        '400':
+          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: The bearer token is missing or wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: The queue changed or the requested messages can no longer be safely edited.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: Edit tracked queue entries
+      tags:
+        - session
+      x-remote: true
+  /api/genui-sandbox/frame.html:
+    get:
+      description: Returns a credential-free bootstrap for an opaque-origin JetBrains WebSandbox iframe; generated UI arrives from its parent through postMessage.
+      operationId: GenUiSandbox_frame
+      parameters: []
+      responses:
+        '200':
+          description: The sandbox bootstrap document.
+          content:
+            text/html:
+              schema:
+                type: string
+      summary: Get the generated UI sandbox bootstrap
+      tags:
+        - agui
+      security: []
+  /api/mcp:
+    get:
+      description: Lists the MCP servers of pi's configuration and, with `thread`, their connection state in that thread's session.
+      operationId: Mcp_overview
+      parameters:
+        - name: thread
+          required: false
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/McpOverview'
+        '400':
+          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: The bearer token is missing or wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: List MCP servers
+      tags:
+        - mcp
+  /api/mcp/check:
+    post:
+      description: Asks a URL for an MCP `initialize` (and its tools), or looks a command up on the PATH, before the server is added. Nothing is written and the command is not run.
+      operationId: Mcp_check
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/McpCheckRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/McpCheckResult'
+        '400':
+          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: The bearer token is missing or wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: Check that a server answers
+      tags:
+        - mcp
+  /api/mcp/files/open:
+    post:
+      description: Asks the desktop app to open the user's `mcp.json`, or the project's with `thread`, with the system's default application.
+      operationId: Mcp_openFile
+      parameters:
+        - name: thread
+          required: false
+          in: query
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/McpFileRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OpenPathResult'
+        '400':
+          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: The bearer token is missing or wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The file does not exist yet.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: Open an mcp.json in the editor
+      tags:
+        - mcp
+  /api/mcp/files/reveal:
+    post:
+      description: Asks the desktop app to show the user's `mcp.json`, or the project's with `thread`, in the system file manager.
+      operationId: Mcp_revealFile
+      parameters:
+        - name: thread
+          required: false
+          in: query
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/McpFileRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OpenPathResult'
+        '400':
+          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: The bearer token is missing or wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The file does not exist yet.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: Show an mcp.json in the file manager
+      tags:
+        - mcp
+  /api/mcp/file:
+    get:
+      description: Returns the text of the user's `mcp.json`, or the project's with `thread`, and its modified time (the editor sends it back with a save).
+      operationId: Mcp_file
+      parameters:
+        - name: scope
+          required: true
+          in: query
+          schema:
+            type: string
+            enum:
+              - user
+              - project
+        - name: thread
+          required: false
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/McpFile'
+        '400':
+          description: The project’s file needs a thread.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: The bearer token is missing or wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: Read an mcp.json
+      tags:
+        - mcp
+    put:
+      description: Saves the text when it is valid for pi and the file has not changed since `mtime`, then reloads the thread’s session so the servers connect again.
+      operationId: Mcp_saveFile
+      parameters:
+        - name: scope
+          required: true
+          in: query
+          schema:
+            type: string
+            enum:
+              - user
+              - project
+        - name: thread
+          required: false
+          in: query
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/McpFilePut'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/McpFileSaved'
+        '400':
+          description: The text is not a valid mcp.json; the message names the line.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: The bearer token is missing or wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: The file changed since it was opened.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: Save an mcp.json
+      tags:
+        - mcp
+  /api/mcp/servers:
+    post:
+      description: "Writes a server of your own into the user's `mcp.json`, or the project's with `scope: project` and a `thread` in a trusted folder. A header or environment value that looks like a secret goes to the credential store and the file gets the command that prints it. With `thread` the session reloads, and a URL server without a token starts its sign-in."
+      operationId: Mcp_create
+      parameters:
+        - name: thread
+          required: false
+          in: query
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/McpServerCreate'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/McpActionResult'
+        '400':
+          description: A project entry cannot hold a secret.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: The bearer token is missing or wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: The name is taken, the folder is not trusted, or a run holds the thread.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: Add an MCP server
+      tags:
+        - mcp
+  /api/mcp/servers/{name}:
+    get:
+      description: Returns an MCP server as the details form shows it, read from the file that defines it. A stored secret has no value, only `stored`.
+      operationId: Mcp_detail
+      parameters:
+        - name: name
+          required: true
+          in: path
+          description: The name of the MCP server, as configured.
+          schema:
+            type: string
+        - name: scope
+          required: false
+          in: query
+          schema:
+            type: string
+            enum:
+              - user
+              - project
+        - name: thread
+          required: false
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/McpServerDetail'
+        '400':
+          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: The bearer token is missing or wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: No MCP server with that name is configured.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: Get a server for the edit form
+      tags:
+        - mcp
+    patch:
+      description: Saves the details form over the entry in the file of `scope`; a different `name` moves the entry. A row without a value keeps what the file has, and keys the form does not know stay.
+      operationId: Mcp_change
+      parameters:
+        - name: name
+          required: true
+          in: path
+          description: The name of the MCP server, as configured.
+          schema:
+            type: string
+        - name: scope
+          required: false
+          in: query
+          schema:
+            type: string
+            enum:
+              - user
+              - project
+        - name: thread
+          required: false
+          in: query
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/McpServerBody'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/McpActionResult'
+        '400':
+          description: A project entry cannot hold a secret.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: The bearer token is missing or wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: No MCP server with that name is configured.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: The new name is taken, or a run holds the thread.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: Change an MCP server
+      tags:
+        - mcp
+    delete:
+      description: Takes the server out of the file that defines it, signs out of an OAuth server, forgets the secrets pi-kit stored for it, and reloads the thread's session.
+      operationId: Mcp_remove
+      parameters:
+        - name: name
+          required: true
+          in: path
+          description: The name of the MCP server, as configured.
+          schema:
+            type: string
+        - name: thread
+          required: false
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/McpActionResult'
+        '400':
+          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: The bearer token is missing or wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: No MCP server with that name is configured.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: An OAuth server needs a thread to sign out in, or a run holds the thread.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: Remove an MCP server
+      tags:
+        - mcp
+  /api/mcp/reload:
+    post:
+      description: Reloads the thread's session so it reads the MCP configuration again, and answers with the servers.
+      operationId: Mcp_reload
+      parameters:
+        - name: thread
+          required: true
+          in: query
+          schema:
+            type: string
+            minLength: 1
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/McpActionResult'
+        '400':
+          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: The bearer token is missing or wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: There is no such thread.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: 'A run holds the thread: stop it first.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: Reload the MCP servers
+      tags:
+        - mcp
+  /api/mcp/servers/{name}/enabled:
+    post:
+      description: Switches an MCP server on or off in pi's configuration, and answers with the servers.
+      operationId: Mcp_enabled
+      parameters:
+        - name: name
+          required: true
+          in: path
+          description: The name of the MCP server, as configured.
+          schema:
+            type: string
+        - name: thread
+          required: true
+          in: query
+          schema:
+            type: string
+            minLength: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/McpEnabledRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/McpActionResult'
+        '400':
+          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: The bearer token is missing or wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: No MCP server with that name is configured.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: 'A run holds the thread: stop it first.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: Enable or disable a server
+      tags:
+        - mcp
+  /api/mcp/servers/{name}/reconnect:
+    post:
+      description: Asks the thread's session to connect to the server again, and answers with the servers.
+      operationId: Mcp_reconnect
+      parameters:
+        - name: name
+          required: true
+          in: path
+          description: The name of the MCP server, as configured.
+          schema:
+            type: string
+        - name: thread
+          required: true
+          in: query
+          schema:
+            type: string
+            minLength: 1
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/McpActionResult'
+        '400':
+          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: The bearer token is missing or wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: No MCP server with that name is configured.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: 'A run holds the thread: stop it first.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: Reconnect a server
+      tags:
+        - mcp
+  /api/mcp/servers/{name}/login:
+    post:
+      description: Starts the OAuth sign-in of an HTTP server in the thread's session. The answer carries the link to open when the browser did not open.
+      operationId: Mcp_login
+      parameters:
+        - name: name
+          required: true
+          in: path
+          description: The name of the MCP server, as configured.
+          schema:
+            type: string
+        - name: thread
+          required: true
+          in: query
+          schema:
+            type: string
+            minLength: 1
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/McpActionResult'
+        '400':
+          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: The bearer token is missing or wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: No MCP server with that name is configured.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: 'A run holds the thread: stop it first.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: Sign in to a server
+      tags:
+        - mcp
+  /api/mcp/servers/{name}/signin/cancel:
+    post:
+      description: Gives up a sign-in that waits for the browser, and answers with the servers.
+      operationId: Mcp_cancelSignIn
+      parameters:
+        - name: name
+          required: true
+          in: path
+          description: The name of the MCP server, as configured.
+          schema:
+            type: string
+        - name: thread
+          required: true
+          in: query
+          schema:
+            type: string
+            minLength: 1
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/McpActionResult'
+        '400':
+          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: The bearer token is missing or wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: No MCP server with that name is configured.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: Cancel a sign-in
+      tags:
+        - mcp
+  /api/mcp/servers/{name}/signin/paste:
+    post:
+      description: Finishes a sign-in with the redirect URL copied from a browser on another machine, what pi's own prompt asks for.
+      operationId: Mcp_pasteSignIn
+      parameters:
+        - name: name
+          required: true
+          in: path
+          description: The name of the MCP server, as configured.
+          schema:
+            type: string
+        - name: thread
+          required: true
+          in: query
+          schema:
+            type: string
+            minLength: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SignInPasteRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/McpActionResult'
+        '400':
+          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: The bearer token is missing or wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: No MCP server with that name is configured.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: No sign-in to that server is waiting for a redirect URL.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: Finish a sign-in with a redirect URL
+      tags:
+        - mcp
+  /api/mcp/servers/{name}/logout:
+    post:
+      description: Forgets the sign-in of an HTTP server in the thread's session, and answers with the servers.
+      operationId: Mcp_logout
+      parameters:
+        - name: name
+          required: true
+          in: path
+          description: The name of the MCP server, as configured.
+          schema:
+            type: string
+        - name: thread
+          required: true
+          in: query
+          schema:
+            type: string
+            minLength: 1
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/McpActionResult'
+        '400':
+          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: The bearer token is missing or wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: No MCP server with that name is configured.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: 'A run holds the thread: stop it first.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: Sign out of a server
+      tags:
+        - mcp
+  /api/mcp-sandbox/proxy.html:
+    get:
+      description: Returns the page an MCP App iframe loads to relay messages to the app. It needs no token, because an iframe cannot send one, and it holds no secret.
+      operationId: McpSandbox_proxy
+      parameters: []
+      responses:
+        '200':
+          description: The proxy document.
+          content:
+            text/html:
+              schema:
+                type: string
+      summary: Get the MCP App sandbox proxy
+      tags:
+        - mcp
+      security: []
+  /api/connectors/catalog:
+    get:
+      description: 'Returns the catalog of known MCP servers: what each does, how it signs in and what access it asks for.'
+      operationId: Connectors_catalog
+      parameters: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectorCatalog'
+        '401':
+          description: The bearer token is missing or wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: Get the connector catalog
+      tags:
+        - connectors
+  /api/connectors/connect:
+    post:
+      description: Adds a catalog connector, or a custom server, to pi's MCP configuration. A token or client secret goes to the credential store and is never answered or logged. With `thread` the thread's session connects as well.
+      operationId: Connectors_connect
+      parameters:
+        - name: thread
+          required: false
+          in: query
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConnectRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/McpActionResult'
+        '400':
+          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: The bearer token is missing or wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The catalog has no such connector, or the thread does not exist.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: The session could not connect, the folder is not trusted, or "Project only" needs a thread.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: Connect a connector
+      tags:
+        - connectors
+  /api/connectors/{name}/disconnect:
+    post:
+      description: Removes the connector from pi's MCP configuration and forgets its stored credential, and answers with the servers.
+      operationId: Connectors_disconnect
+      parameters:
+        - name: name
+          required: true
+          in: path
+          description: The name of the connector's server in pi's MCP configuration.
+          schema:
+            type: string
+        - name: thread
+          required: false
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/McpActionResult'
+        '400':
+          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: The bearer token is missing or wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: No MCP server with that name is configured.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: An OAuth server needs a thread to sign out in, or the session could not reload.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: Disconnect a connector
+      tags:
+        - connectors
+  /api/connectors/{name}/exposure:
+    post:
+      description: Sets whether the server's tools are direct, deferred, hidden or in code mode, and answers with the servers.
+      operationId: Connectors_exposure
+      parameters:
+        - name: name
+          required: true
+          in: path
+          description: The name of the connector's server in pi's MCP configuration.
+          schema:
+            type: string
+        - name: thread
+          required: true
+          in: query
+          schema:
+            type: string
+            minLength: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConnectorExposureRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/McpActionResult'
+        '400':
+          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: The bearer token is missing or wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: No MCP server with that name is configured.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: 'A run holds the thread: stop it first.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: Change how a connector exposes its tools
+      tags:
+        - connectors
   /api/threads/{id}/changes:
     get:
       description: Lists the files pi changed in the thread, or with `source=worktree` the files git reports changed in its folder, or with `source=outcome` the files of the thread outcome (`git diff base..head`).
@@ -4985,1009 +6050,6 @@ paths:
       tags:
         - tree
       x-remote: true
-  /api/mcp:
-    get:
-      description: Lists the MCP servers of pi's configuration and, with `thread`, their connection state in that thread's session.
-      operationId: Mcp_overview
-      parameters:
-        - name: thread
-          required: false
-          in: query
-          schema:
-            type: string
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/McpOverview'
-        '400':
-          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '401':
-          description: The bearer token is missing or wrong.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-      summary: List MCP servers
-      tags:
-        - mcp
-  /api/mcp/check:
-    post:
-      description: Asks a URL for an MCP `initialize` (and its tools), or looks a command up on the PATH, before the server is added. Nothing is written and the command is not run.
-      operationId: Mcp_check
-      parameters: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/McpCheckRequest'
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/McpCheckResult'
-        '400':
-          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '401':
-          description: The bearer token is missing or wrong.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-      summary: Check that a server answers
-      tags:
-        - mcp
-  /api/mcp/files/open:
-    post:
-      description: Asks the desktop app to open the user's `mcp.json`, or the project's with `thread`, with the system's default application.
-      operationId: Mcp_openFile
-      parameters:
-        - name: thread
-          required: false
-          in: query
-          schema:
-            type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/McpFileRequest'
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/OpenPathResult'
-        '400':
-          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '401':
-          description: The bearer token is missing or wrong.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '404':
-          description: The file does not exist yet.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-      summary: Open an mcp.json in the editor
-      tags:
-        - mcp
-  /api/mcp/files/reveal:
-    post:
-      description: Asks the desktop app to show the user's `mcp.json`, or the project's with `thread`, in the system file manager.
-      operationId: Mcp_revealFile
-      parameters:
-        - name: thread
-          required: false
-          in: query
-          schema:
-            type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/McpFileRequest'
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/OpenPathResult'
-        '400':
-          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '401':
-          description: The bearer token is missing or wrong.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '404':
-          description: The file does not exist yet.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-      summary: Show an mcp.json in the file manager
-      tags:
-        - mcp
-  /api/mcp/file:
-    get:
-      description: Returns the text of the user's `mcp.json`, or the project's with `thread`, and its modified time (the editor sends it back with a save).
-      operationId: Mcp_file
-      parameters:
-        - name: scope
-          required: true
-          in: query
-          schema:
-            type: string
-            enum:
-              - user
-              - project
-        - name: thread
-          required: false
-          in: query
-          schema:
-            type: string
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/McpFile'
-        '400':
-          description: The project’s file needs a thread.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '401':
-          description: The bearer token is missing or wrong.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-      summary: Read an mcp.json
-      tags:
-        - mcp
-    put:
-      description: Saves the text when it is valid for pi and the file has not changed since `mtime`, then reloads the thread’s session so the servers connect again.
-      operationId: Mcp_saveFile
-      parameters:
-        - name: scope
-          required: true
-          in: query
-          schema:
-            type: string
-            enum:
-              - user
-              - project
-        - name: thread
-          required: false
-          in: query
-          schema:
-            type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/McpFilePut'
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/McpFileSaved'
-        '400':
-          description: The text is not a valid mcp.json; the message names the line.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '401':
-          description: The bearer token is missing or wrong.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '409':
-          description: The file changed since it was opened.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-      summary: Save an mcp.json
-      tags:
-        - mcp
-  /api/mcp/servers:
-    post:
-      description: "Writes a server of your own into the user's `mcp.json`, or the project's with `scope: project` and a `thread` in a trusted folder. A header or environment value that looks like a secret goes to the credential store and the file gets the command that prints it. With `thread` the session reloads, and a URL server without a token starts its sign-in."
-      operationId: Mcp_create
-      parameters:
-        - name: thread
-          required: false
-          in: query
-          schema:
-            type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/McpServerCreate'
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/McpActionResult'
-        '400':
-          description: A project entry cannot hold a secret.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '401':
-          description: The bearer token is missing or wrong.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '409':
-          description: The name is taken, the folder is not trusted, or a run holds the thread.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-      summary: Add an MCP server
-      tags:
-        - mcp
-  /api/mcp/servers/{name}:
-    get:
-      description: Returns an MCP server as the details form shows it, read from the file that defines it. A stored secret has no value, only `stored`.
-      operationId: Mcp_detail
-      parameters:
-        - name: name
-          required: true
-          in: path
-          description: The name of the MCP server, as configured.
-          schema:
-            type: string
-        - name: scope
-          required: false
-          in: query
-          schema:
-            type: string
-            enum:
-              - user
-              - project
-        - name: thread
-          required: false
-          in: query
-          schema:
-            type: string
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/McpServerDetail'
-        '400':
-          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '401':
-          description: The bearer token is missing or wrong.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '404':
-          description: No MCP server with that name is configured.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-      summary: Get a server for the edit form
-      tags:
-        - mcp
-    patch:
-      description: Saves the details form over the entry in the file of `scope`; a different `name` moves the entry. A row without a value keeps what the file has, and keys the form does not know stay.
-      operationId: Mcp_change
-      parameters:
-        - name: name
-          required: true
-          in: path
-          description: The name of the MCP server, as configured.
-          schema:
-            type: string
-        - name: scope
-          required: false
-          in: query
-          schema:
-            type: string
-            enum:
-              - user
-              - project
-        - name: thread
-          required: false
-          in: query
-          schema:
-            type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/McpServerBody'
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/McpActionResult'
-        '400':
-          description: A project entry cannot hold a secret.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '401':
-          description: The bearer token is missing or wrong.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '404':
-          description: No MCP server with that name is configured.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '409':
-          description: The new name is taken, or a run holds the thread.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-      summary: Change an MCP server
-      tags:
-        - mcp
-    delete:
-      description: Takes the server out of the file that defines it, signs out of an OAuth server, forgets the secrets pi-kit stored for it, and reloads the thread's session.
-      operationId: Mcp_remove
-      parameters:
-        - name: name
-          required: true
-          in: path
-          description: The name of the MCP server, as configured.
-          schema:
-            type: string
-        - name: thread
-          required: false
-          in: query
-          schema:
-            type: string
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/McpActionResult'
-        '400':
-          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '401':
-          description: The bearer token is missing or wrong.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '404':
-          description: No MCP server with that name is configured.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '409':
-          description: An OAuth server needs a thread to sign out in, or a run holds the thread.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-      summary: Remove an MCP server
-      tags:
-        - mcp
-  /api/mcp/reload:
-    post:
-      description: Reloads the thread's session so it reads the MCP configuration again, and answers with the servers.
-      operationId: Mcp_reload
-      parameters:
-        - name: thread
-          required: true
-          in: query
-          schema:
-            type: string
-            minLength: 1
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/McpActionResult'
-        '400':
-          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '401':
-          description: The bearer token is missing or wrong.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '404':
-          description: There is no such thread.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '409':
-          description: 'A run holds the thread: stop it first.'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-      summary: Reload the MCP servers
-      tags:
-        - mcp
-  /api/mcp/servers/{name}/enabled:
-    post:
-      description: Switches an MCP server on or off in pi's configuration, and answers with the servers.
-      operationId: Mcp_enabled
-      parameters:
-        - name: name
-          required: true
-          in: path
-          description: The name of the MCP server, as configured.
-          schema:
-            type: string
-        - name: thread
-          required: true
-          in: query
-          schema:
-            type: string
-            minLength: 1
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/McpEnabledRequest'
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/McpActionResult'
-        '400':
-          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '401':
-          description: The bearer token is missing or wrong.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '404':
-          description: No MCP server with that name is configured.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '409':
-          description: 'A run holds the thread: stop it first.'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-      summary: Enable or disable a server
-      tags:
-        - mcp
-  /api/mcp/servers/{name}/reconnect:
-    post:
-      description: Asks the thread's session to connect to the server again, and answers with the servers.
-      operationId: Mcp_reconnect
-      parameters:
-        - name: name
-          required: true
-          in: path
-          description: The name of the MCP server, as configured.
-          schema:
-            type: string
-        - name: thread
-          required: true
-          in: query
-          schema:
-            type: string
-            minLength: 1
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/McpActionResult'
-        '400':
-          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '401':
-          description: The bearer token is missing or wrong.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '404':
-          description: No MCP server with that name is configured.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '409':
-          description: 'A run holds the thread: stop it first.'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-      summary: Reconnect a server
-      tags:
-        - mcp
-  /api/mcp/servers/{name}/login:
-    post:
-      description: Starts the OAuth sign-in of an HTTP server in the thread's session. The answer carries the link to open when the browser did not open.
-      operationId: Mcp_login
-      parameters:
-        - name: name
-          required: true
-          in: path
-          description: The name of the MCP server, as configured.
-          schema:
-            type: string
-        - name: thread
-          required: true
-          in: query
-          schema:
-            type: string
-            minLength: 1
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/McpActionResult'
-        '400':
-          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '401':
-          description: The bearer token is missing or wrong.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '404':
-          description: No MCP server with that name is configured.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '409':
-          description: 'A run holds the thread: stop it first.'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-      summary: Sign in to a server
-      tags:
-        - mcp
-  /api/mcp/servers/{name}/signin/cancel:
-    post:
-      description: Gives up a sign-in that waits for the browser, and answers with the servers.
-      operationId: Mcp_cancelSignIn
-      parameters:
-        - name: name
-          required: true
-          in: path
-          description: The name of the MCP server, as configured.
-          schema:
-            type: string
-        - name: thread
-          required: true
-          in: query
-          schema:
-            type: string
-            minLength: 1
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/McpActionResult'
-        '400':
-          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '401':
-          description: The bearer token is missing or wrong.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '404':
-          description: No MCP server with that name is configured.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-      summary: Cancel a sign-in
-      tags:
-        - mcp
-  /api/mcp/servers/{name}/signin/paste:
-    post:
-      description: Finishes a sign-in with the redirect URL copied from a browser on another machine, what pi's own prompt asks for.
-      operationId: Mcp_pasteSignIn
-      parameters:
-        - name: name
-          required: true
-          in: path
-          description: The name of the MCP server, as configured.
-          schema:
-            type: string
-        - name: thread
-          required: true
-          in: query
-          schema:
-            type: string
-            minLength: 1
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/SignInPasteRequest'
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/McpActionResult'
-        '400':
-          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '401':
-          description: The bearer token is missing or wrong.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '404':
-          description: No MCP server with that name is configured.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '409':
-          description: No sign-in to that server is waiting for a redirect URL.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-      summary: Finish a sign-in with a redirect URL
-      tags:
-        - mcp
-  /api/mcp/servers/{name}/logout:
-    post:
-      description: Forgets the sign-in of an HTTP server in the thread's session, and answers with the servers.
-      operationId: Mcp_logout
-      parameters:
-        - name: name
-          required: true
-          in: path
-          description: The name of the MCP server, as configured.
-          schema:
-            type: string
-        - name: thread
-          required: true
-          in: query
-          schema:
-            type: string
-            minLength: 1
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/McpActionResult'
-        '400':
-          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '401':
-          description: The bearer token is missing or wrong.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '404':
-          description: No MCP server with that name is configured.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '409':
-          description: 'A run holds the thread: stop it first.'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-      summary: Sign out of a server
-      tags:
-        - mcp
-  /api/mcp-sandbox/proxy.html:
-    get:
-      description: Returns the page an MCP App iframe loads to relay messages to the app. It needs no token, because an iframe cannot send one, and it holds no secret.
-      operationId: McpSandbox_proxy
-      parameters: []
-      responses:
-        '200':
-          description: The proxy document.
-          content:
-            text/html:
-              schema:
-                type: string
-      summary: Get the MCP App sandbox proxy
-      tags:
-        - mcp
-      security: []
-  /api/connectors/catalog:
-    get:
-      description: 'Returns the catalog of known MCP servers: what each does, how it signs in and what access it asks for.'
-      operationId: Connectors_catalog
-      parameters: []
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ConnectorCatalog'
-        '401':
-          description: The bearer token is missing or wrong.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-      summary: Get the connector catalog
-      tags:
-        - connectors
-  /api/connectors/connect:
-    post:
-      description: Adds a catalog connector, or a custom server, to pi's MCP configuration. A token or client secret goes to the credential store and is never answered or logged. With `thread` the thread's session connects as well.
-      operationId: Connectors_connect
-      parameters:
-        - name: thread
-          required: false
-          in: query
-          schema:
-            type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ConnectRequest'
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/McpActionResult'
-        '400':
-          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '401':
-          description: The bearer token is missing or wrong.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '404':
-          description: The catalog has no such connector, or the thread does not exist.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '409':
-          description: The session could not connect, the folder is not trusted, or "Project only" needs a thread.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-      summary: Connect a connector
-      tags:
-        - connectors
-  /api/connectors/{name}/disconnect:
-    post:
-      description: Removes the connector from pi's MCP configuration and forgets its stored credential, and answers with the servers.
-      operationId: Connectors_disconnect
-      parameters:
-        - name: name
-          required: true
-          in: path
-          description: The name of the connector's server in pi's MCP configuration.
-          schema:
-            type: string
-        - name: thread
-          required: false
-          in: query
-          schema:
-            type: string
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/McpActionResult'
-        '400':
-          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '401':
-          description: The bearer token is missing or wrong.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '404':
-          description: No MCP server with that name is configured.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '409':
-          description: An OAuth server needs a thread to sign out in, or the session could not reload.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-      summary: Disconnect a connector
-      tags:
-        - connectors
-  /api/connectors/{name}/exposure:
-    post:
-      description: Sets whether the server's tools are direct, deferred, hidden or in code mode, and answers with the servers.
-      operationId: Connectors_exposure
-      parameters:
-        - name: name
-          required: true
-          in: path
-          description: The name of the connector's server in pi's MCP configuration.
-          schema:
-            type: string
-        - name: thread
-          required: true
-          in: query
-          schema:
-            type: string
-            minLength: 1
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ConnectorExposureRequest'
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/McpActionResult'
-        '400':
-          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '401':
-          description: The bearer token is missing or wrong.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '404':
-          description: No MCP server with that name is configured.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '409':
-          description: 'A run holds the thread: stop it first.'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-      summary: Change how a connector exposes its tools
-      tags:
-        - connectors
   /api/packages:
     get:
       description: "Lists the packages in pi's settings (and the folder's, when it is trusted): where each comes from, whether it is on, what it brings, when it was installed, and an update the last check found."
@@ -6833,22 +6895,6 @@ paths:
       summary: Read a skill file
       tags:
         - skills
-  /api/genui-sandbox/frame.html:
-    get:
-      description: Returns a credential-free bootstrap for an opaque-origin JetBrains WebSandbox iframe; generated UI arrives from its parent through postMessage.
-      operationId: GenUiSandbox_frame
-      parameters: []
-      responses:
-        '200':
-          description: The sandbox bootstrap document.
-          content:
-            text/html:
-              schema:
-                type: string
-      summary: Get the generated UI sandbox bootstrap
-      tags:
-        - agui
-      security: []
   /api/transcribe/status:
     get:
       description: Returns which engine runs the model, whether the model file is on disk, the decoders and the languages.
@@ -16860,6 +16906,14 @@ components:
           type: array
           items:
             type: string
+        tracked:
+          $ref: '#/components/schemas/TrackedQueueSnapshot'
+        trackedRows:
+          $ref: '#/components/schemas/TrackedQueueRows'
+        editingBlocked:
+          type: boolean
+          enum:
+            - true
       required:
         - steering
         - followUp
@@ -18382,6 +18436,24 @@ components:
       required:
         - state
       additionalProperties: false
+    StableQueueTarget:
+      type: object
+      properties:
+        threadRef:
+          $ref: '#/components/schemas/VoiceThreadRef'
+        queueEntryId:
+          type: string
+          format: uuid
+          pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+        expectedRevision:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+      required:
+        - threadRef
+        - queueEntryId
+        - expectedRevision
+      additionalProperties: false
     StageRequest:
       type: object
       properties:
@@ -19367,6 +19439,111 @@ components:
         - offset
         - nextOffset
         - complete
+      additionalProperties: false
+    TrackedQueueEdit:
+      oneOf:
+        - type: object
+          properties:
+            kind:
+              type: string
+              enum:
+                - promote
+                - remove
+                - clear
+                - merge
+            target:
+              $ref: '#/components/schemas/StableQueueTarget'
+          required:
+            - kind
+            - target
+          additionalProperties: false
+        - type: object
+          properties:
+            kind:
+              type: string
+              enum:
+                - replace
+            target:
+              $ref: '#/components/schemas/StableQueueTarget'
+            text:
+              type: string
+              minLength: 1
+              maxLength: 65536
+          required:
+            - kind
+            - target
+            - text
+          additionalProperties: false
+    TrackedQueueEntry:
+      type: object
+      properties:
+        queueEntryId:
+          type: string
+          format: uuid
+          pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+        requestId:
+          type: string
+          format: uuid
+          pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+        attemptId:
+          type: string
+          format: uuid
+          pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+        kind:
+          type: string
+          enum:
+            - steer
+            - followUp
+        text:
+          type: string
+          minLength: 0
+          maxLength: 131072
+      required:
+        - queueEntryId
+        - requestId
+        - kind
+        - text
+      additionalProperties: false
+    TrackedQueueRows:
+      type: object
+      properties:
+        steering:
+          type: array
+          items:
+            anyOf:
+              - type: string
+                format: uuid
+                pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+              - type: 'null'
+        followUp:
+          type: array
+          items:
+            anyOf:
+              - type: string
+                format: uuid
+                pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+              - type: 'null'
+      required:
+        - steering
+        - followUp
+      additionalProperties: false
+    TrackedQueueSnapshot:
+      type: object
+      properties:
+        threadRef:
+          $ref: '#/components/schemas/VoiceThreadRef'
+        revision:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        entries:
+          type: array
+          items:
+            $ref: '#/components/schemas/TrackedQueueEntry'
+      required:
+        - threadRef
+        - revision
+        - entries
       additionalProperties: false
     TranscribeResult:
       type: object

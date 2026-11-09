@@ -55,6 +55,7 @@ export const REMOTE_ROUTES: readonly (readonly [method: string, path: string])[]
   ['POST', '/api/threads/{id}/queue/merge'],
   ['POST', '/api/threads/{id}/queue/promote'],
   ['POST', '/api/threads/{id}/queue/remove'],
+  ['POST', '/api/threads/{id}/queue/tracked'],
   ['POST', '/api/threads/{id}/reload'],
   ['POST', '/api/threads/{id}/revert'],
   ['GET', '/api/threads/{id}/review-comments'],

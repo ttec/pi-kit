@@ -78,4 +78,17 @@ describe('current-state hydration', () => {
     expect(snapshot.composers.map((c) => c.id)).toEqual(['new']);
     expect(JSON.stringify(snapshot)).not.toContain('Already happened');
   });
+
+  it('hydrates a malformed tracked queue with an oversized count as blocked', () => {
+    const snapshot = hydrateThread([
+      event('CUSTOM', { name: 'pi.queue', value: { steer: 1, followUp: 0, steerTexts: ['Older'] } }),
+      event('CUSTOM', {
+        name: 'pi.queue',
+        value: { steer: 4294967296, followUp: 0, tracked: { revision: 'invalid' } },
+      }),
+      event('CUSTOM', { name: 'pi.status', value: { key: 'build', text: 'Building' } }),
+    ]);
+    expect(snapshot.view.queue).toEqual({ steering: [], followUp: [], editingBlocked: true });
+    expect(snapshot.view.statuses).toEqual({ build: 'Building' });
+  });
 });

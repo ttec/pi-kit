@@ -12,11 +12,13 @@ import {
   queuePromote,
   queueQueue,
   queueRemove,
+  queueTrackedEdit,
   sessionBash,
   sessionListCommands,
   sessionStats,
   treeNavigate,
   unwrap,
+  WORKBENCH,
 } from '@pi-kit/api';
 import { fileRefsOf, pinnedChips, withPinToggled, withoutChip, withoutFileRef } from '@pi-kit/chat/util';
 import {
@@ -27,7 +29,10 @@ import {
   type QueueSnapshot,
   type ReviewComment,
   type SessionStats,
+  type StableQueueTarget,
+  type TrackedQueueEdit,
   parsePiCustomEvent,
+  readQueueSnapshot,
 } from '@pi-kit/protocol';
 import type { PiDialogAnswer } from '@pi-kit/protocol';
 import { type ComposerSuggestion, type SubmitInput } from '../composer-extensions';
@@ -44,6 +49,7 @@ export function withChatActions<_>() {
     withMethods((store) => {
       const translate = inject(Language).t;
       const destroyRef = inject(DestroyRef);
+      const queueOwner = inject(WORKBENCH).ownerId;
       const api = store._api;
       const bus = store._bus;
       const internal = store._internal;
@@ -76,29 +82,82 @@ export function withChatActions<_>() {
         createChatComposerActions(translate, store, say);
       // ---- the queue
 
+      let queueRead:
+        | {
+            request: { threadId: string; selection: number; again: boolean };
+            done: Promise<void>;
+          }
+        | undefined;
+      const currentQueueSelection = (threadId: string, selection: number) =>
+        !destroyRef.destroyed && store.threadId() === threadId && internal.selectionEpoch === selection;
+      const queueScope = (threadId: string) => ({ threadId, instanceId: queueOwner });
+
       /** Runs one queue action; the answer is pi's queue afterwards. A stale click (409) or a failure shows a notice and re-reads the queue. */
       async function queueEdit(run: (threadId: string) => Promise<QueueSnapshot>): Promise<boolean> {
         const threadId = store.threadId();
-        if (!threadId) return false;
+        if (!threadId || store.queue().editingBlocked) return false;
+        const before = store.queue();
+        const selection = internal.selectionEpoch;
         try {
-          const queue = await run(threadId);
-          if (store.threadId() === threadId) patchState(store, { queue });
-          return true;
+          const reply = await run(threadId);
+          if (!currentQueueSelection(threadId, selection)) return false;
+          const queue = readQueueSnapshot(reply, queueScope(threadId));
+          const current = store.queue() === before;
+          if (current) patchState(store, { queue });
+          if (!current || queue.editingBlocked) void loadQueueOf(threadId);
+          // The current snapshot gates future actions. This result belongs to the dispatched action.
+          return !queue.editingBlocked;
         } catch (error) {
+          if (!currentQueueSelection(threadId, selection)) return false;
           say('error', translate('chat.withChatActions.queue', { value1: errorText(error) }));
           void loadQueueOf(threadId);
           return false;
         }
       }
 
-      async function loadQueueOf(threadId: string): Promise<void> {
-        try {
-          const queue = await unwrap(queueQueue({ client: api.client, path: { id: threadId } }));
-          if (store.threadId() === threadId) patchState(store, { queue });
-        } catch {
-          // The bar keeps what the events said.
+      function loadQueueOf(threadId: string): Promise<void> {
+        const selection = internal.selectionEpoch;
+        if (!currentQueueSelection(threadId, selection)) return Promise.resolve();
+        if (queueRead?.request.threadId === threadId && queueRead.request.selection === selection) {
+          queueRead.request.again = true;
+          return queueRead.done;
         }
+        const request = { threadId, selection, again: false };
+        const done = Promise.resolve().then(async () => {
+          try {
+            do {
+              if (!currentQueueSelection(threadId, selection)) return;
+              request.again = false;
+              const before = store.queue();
+              try {
+                const reply = await unwrap(queueQueue({ client: api.client, path: { id: threadId } }));
+                if (currentQueueSelection(threadId, selection) && store.queue() === before) {
+                  patchState(store, { queue: readQueueSnapshot(reply, queueScope(threadId)) });
+                }
+              } catch {
+                // Keep the last observed queue, including any blocked state.
+              }
+            } while (request.again);
+          } finally {
+            // Release the read while its loop is still on the stack.
+            if (queueRead?.request === request) queueRead = undefined;
+          }
+        });
+        queueRead = { request, done };
+        return done;
       }
+
+      const queueTarget = ({ kind, index, text }: QueueItem) => ({ kind, index, text });
+      const trackedQueueEdit = (body: TrackedQueueEdit) =>
+        queueEdit((id) => unwrap(queueTrackedEdit({ client: api.client, path: { id }, body })));
+      const bulkQueueEdit = (kind: 'merge' | 'clear') => {
+        const target = store.queueRows().find((item) => item.stable)?.stable;
+        if (target) return trackedQueueEdit({ kind, target });
+        return queueEdit((id) => {
+          const options = { client: api.client, path: { id } };
+          return kind === 'merge' ? unwrap(queueMerge(options)) : unwrap(queueClear(options));
+        });
+      };
 
       // ---- sending
 
@@ -610,20 +669,35 @@ export function withChatActions<_>() {
           threadId ? loadQueueOf(threadId) : Promise.resolve(),
         /** Steer now: a follow-up is delivered after the current turn instead of after the run. */
         steerQueued: (item: QueueItem) =>
-          queueEdit((id) => unwrap(queuePromote({ client: api.client, path: { id }, body: item }))),
+          item.editingBlocked
+            ? Promise.resolve(false)
+            : item.stable
+              ? trackedQueueEdit({ kind: 'promote', target: item.stable })
+              : queueEdit((id) => unwrap(queuePromote({ client: api.client, path: { id }, body: queueTarget(item) }))),
         removeQueued: (item: QueueItem) =>
-          queueEdit((id) => unwrap(queueRemove({ client: api.client, path: { id }, body: item }))),
+          item.editingBlocked
+            ? Promise.resolve(false)
+            : item.stable
+              ? trackedQueueEdit({ kind: 'remove', target: item.stable })
+              : queueEdit((id) => unwrap(queueRemove({ client: api.client, path: { id }, body: queueTarget(item) }))),
         /** Edit: out of the queue and back into the composer (below what is already typed there). */
         async editQueued(item: QueueItem): Promise<void> {
-          const done = await queueEdit((id) => unwrap(queueRemove({ client: api.client, path: { id }, body: item })));
+          if (item.stable || item.editingBlocked) return;
+          const done = await queueEdit((id) =>
+            unwrap(queueRemove({ client: api.client, path: { id }, body: queueTarget(item) })),
+          );
           if (!done) return;
           const typed = store.draft();
           const next = typed.trim() ? `${typed.replace(/\s+$/, '')}\n\n${item.text}` : item.text;
           setDraft(next, next.length);
           bus.focusComposer();
         },
-        mergeQueued: () => queueEdit((id) => unwrap(queueMerge({ client: api.client, path: { id } }))),
-        clearQueued: () => queueEdit((id) => unwrap(queueClear({ client: api.client, path: { id } }))),
+        saveQueueEdit: (target: StableQueueTarget, text: string) =>
+          target.threadRef.threadId === store.threadId() && (!queueOwner || target.threadRef.instanceId === queueOwner)
+            ? trackedQueueEdit({ kind: 'replace', target, text })
+            : Promise.resolve(false),
+        mergeQueued: () => bulkQueueEdit('merge'),
+        clearQueued: () => bulkQueueEdit('clear'),
         /** Regenerate: navigate to the parent turn (the leaf moves above the user message) and prompt the same text again as its sibling. */
         async regenerate(userMessageId: string): Promise<void> {
           const threadId = store.threadId();

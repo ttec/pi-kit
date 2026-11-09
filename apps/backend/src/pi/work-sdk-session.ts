@@ -9,6 +9,9 @@ import type { AgentContext, AgentEvent, AgentMessage, AgentRequestUpdate } from 
 };
 import type { QueueKind } from '@pi-kit/protocol';
 import type { PiModule } from './load-pi';
+import { SdkQueueStorage } from './sdk-queue-storage';
+import { QueueStaleError } from './session-queue';
+import { WorkSdkQueue, type PiQueueChange, type PiQueueEditor, type PiQueueIdentity } from './work-sdk-queue';
 
 export interface PiSavedUserEntry {
   messageId: string;
@@ -21,6 +24,7 @@ export interface PiSavedUserEntry {
 /** All authority stays in the host closures. The SDK sees only its ordinary prompt arguments. */
 export interface PiWorkInvocation {
   queueEntryId: string;
+  queueIdentity?: PiQueueIdentity;
   signal: AbortSignal;
   enterSdk(): void;
   assertSdkCurrent(): void;
@@ -90,6 +94,7 @@ interface Attempt {
   message?: UserMessage;
   open: boolean;
   submitted?: boolean;
+  accepted?: boolean;
   appended?: boolean;
 }
 
@@ -196,6 +201,8 @@ export class WorkSdkSession {
   private readonly steer: AgentSession['steer'];
   private readonly followUp: AgentSession['followUp'];
   private readonly emitQueueUpdate: () => void;
+  private readonly queueEdits?: WorkSdkQueue;
+  private readonly untrackedAnnouncement = new AsyncLocalStorage<{ deferred: boolean }>();
   private retired = false;
 
   static attach(pi: PiModule, session: AgentSession, threadId: string): WorkSdkSession | undefined {
@@ -265,12 +272,46 @@ export class WorkSdkSession {
     this.followUp = session.followUp.bind(session);
     this.emitQueueUpdate = this.internals._emitQueueUpdate.bind(session);
 
+    const storage = hasMethods(this.agent, ['peekQueuedMessages']) && SdkQueueStorage.attach(session);
+    if (storage) {
+      this.queueEdits = new WorkSdkQueue(
+        storage,
+        (message) => {
+          const attempt = this.bindings.get(message as UserMessage);
+          return (
+            attempt && {
+              identity: attempt.invocation.queueIdentity,
+              accepted: attempt.accepted,
+              signal: attempt.invocation.signal,
+            }
+          );
+        },
+        (message) => {
+          const attempt = this.bindings.get(message as UserMessage);
+          if (attempt) this.finish(attempt);
+        },
+        () => {
+          try {
+            this.assertLive();
+          } catch {
+            throw new QueueStaleError();
+          }
+        },
+      );
+      const peek = this.agent.peekQueuedMessages.bind(this.agent);
+      this.install(this.agent, 'peekQueuedMessages', () => {
+        const messages = peek();
+        this.queueEdits?.preview(messages);
+        return messages;
+      });
+    }
+
     this.mask(session, 'prompt');
     this.mask(session, 'steer');
     this.mask(session, 'followUp');
     this.mask(session, 'sendCustomMessage');
     this.install(this.internals, '_emitQueueUpdate', () => {
-      const announcement = this.context.getStore()?.queueAnnouncement;
+      const announcement = this.context.getStore()?.queueAnnouncement ?? this.untrackedAnnouncement.getStore();
       if (announcement) announcement.deferred = true;
       else this.emitQueueUpdate();
     });
@@ -339,6 +380,8 @@ export class WorkSdkSession {
     });
     const processEvents = agent.processEvents.bind(this.agent);
     this.install(agent, 'processEvents', (event) => {
+      if (event.type === 'message_start' || event.type === 'message_end')
+        this.queueEdits?.assertNotExcluded(event.message);
       const run = this.effects.getStore();
       if (event.type === 'tool_execution_start') this.assertEffects();
       if (run && (event.type === 'message_start' || event.type === 'message_end')) {
@@ -554,6 +597,27 @@ export class WorkSdkSession {
     return [...this.pending].some((attempt) => attempt.queue !== undefined);
   }
 
+  queueMetadata() {
+    return this.queueEdits?.metadata();
+  }
+
+  queueInputs() {
+    return this.queueEdits?.inputs();
+  }
+
+  editQueue(change: PiQueueChange, editor: PiQueueEditor): boolean {
+    if (!this.queueEdits) throw new QueueStaleError();
+    return this.queueEdits.edit(change, editor);
+  }
+
+  announceQueueEdit(): void {
+    try {
+      this.emitQueueUpdate();
+    } catch {
+      // The durable operation has committed. A failed observer can read the current queue again.
+    }
+  }
+
   retire(): void {
     this.retired = true;
     // A bound object can already be inside the SDK's message_end await. Keep the weak
@@ -665,7 +729,11 @@ export class WorkSdkSession {
       const scope = this.context.getStore();
       if (!scope || scope.masked) {
         this.assertEffects();
-        return original(text, images);
+        if (!this.queueEdits) return original(text, images);
+        const announcement = { deferred: false };
+        const result = this.untrackedAnnouncement.run(announcement, () => original(text, images));
+        if (announcement.deferred) this.emitQueueUpdate();
+        return result;
       }
       this.assertLive();
       scope.attempt.invocation.signal.throwIfAborted();
@@ -720,11 +788,15 @@ export class WorkSdkSession {
       throw error;
     }
     if (method === 'prompt') attempt.invocation.submitted();
-    else attempt.invocation.accepted();
+    else {
+      attempt.invocation.accepted();
+      attempt.accepted = true;
+    }
     return result;
   }
 
   private append(message: SavedMessage, write: (message: SavedMessage) => string): string {
+    this.queueEdits?.assertNotExcluded(message);
     const attempt = this.bindings.get(message as UserMessage);
     if (!attempt) {
       this.assertEffects();

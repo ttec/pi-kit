@@ -40,7 +40,7 @@ import { PiPluginService } from './pi-plugin.service';
 import { discoverSessionCommands, type PiDiscoveredCommand, sessionChipResources } from './session-resources';
 import { SessionLifecycle, type OpenTarget, type OpenThread, type PiThreadInfo } from './session-lifecycle';
 import { SessionModels, type SessionModelChange } from './session-models';
-import type { PiImage } from './session-queue';
+import { QueueStaleError, type PiImage } from './session-queue';
 import type { McpCommandOptions, McpCommandResult } from './session-mcp';
 import { type ScanResult, SessionIndex, type SessionSummary } from './session-index';
 import { type ContextMessage, type ContextTool, buildContextItems, groupContextItems } from './context-items';
@@ -49,9 +49,11 @@ import { TrustService } from './trust.service';
 import type { DialogAnswer } from './ui-bridge';
 import type { SessionUiHooks } from './session-ui';
 import type { PiWorkInvocation } from './work-sdk-session';
+import type { PiQueueChange, PiQueueEditor } from './work-sdk-queue';
 
 export { loadPi };
 export type { PiWorkInvocation } from './work-sdk-session';
+export type { PiQueueChange, PiQueueEditor, PiQueueIdentity } from './work-sdk-queue';
 export type { PiThreadInfo } from './session-lifecycle';
 export type { PiDiscoveredCommand } from './session-resources';
 export { QueueStaleError, type PiImage } from './session-queue';
@@ -63,7 +65,7 @@ export interface DialogAnswered {
   answer: DialogAnswer;
 }
 /** An event delivered by `session.subscribe()`. */
-export type PiSessionEvent = AgentSessionEvent;
+export type PiSessionEvent = AgentSessionEvent & Pick<QueueSnapshot, 'tracked' | 'trackedRows' | 'editingBlocked'>;
 
 export interface BashRun {
   output: string;
@@ -770,6 +772,12 @@ export class PiSessionService implements OnModuleDestroy {
     return this.lifecycle.get(threadId).queue.clear();
   }
 
+  editTrackedQueue(threadId: string, change: PiQueueChange, editor: PiQueueEditor): Promise<QueueSnapshot> {
+    const thread = this.lifecycle.threads.get(threadId);
+    if (!thread || change.target.threadRef.threadId !== threadId) return Promise.reject(new QueueStaleError());
+    return thread.queue.editTracked(change, editor);
+  }
+
   /**
    * An assistant turn that ended in a question and nothing is running: the thread is "waiting" for the user the same way
    * it is while a dialog is open. Only a thread whose session is open can say; the list shows the others as they were.
@@ -1117,7 +1125,15 @@ export class PiSessionService implements OnModuleDestroy {
 
   /** Subscribes to the session's events; returns the unsubscribe function. */
   subscribe(threadId: string, listener: (event: PiSessionEvent) => void): () => void {
-    return this.lifecycle.get(threadId).session.subscribe(listener);
+    const thread = this.lifecycle.get(threadId);
+    return thread.session.subscribe((event) => {
+      if (event.type !== 'queue_update') return listener(event);
+      const { tracked, trackedRows, editingBlocked } = thread.queue.snapshot();
+      listener({
+        ...event,
+        ...(editingBlocked ? { editingBlocked } : tracked && trackedRows ? { tracked, trackedRows } : {}),
+      });
+    });
   }
 
   dispose(threadId: string): void {

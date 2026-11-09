@@ -40,7 +40,10 @@ export function projectWorkDelivery(input: WorkDeliveryRecord): DeliveryResult {
         ...base,
         status: 'failed',
         reason: record.reason,
-        retry: record.reason === 'SUPERSEDED' ? 'notNeeded' : 'sameIdAfterConfirmation',
+        retry:
+          record.reason === 'SUPERSEDED' || record.nonacceptance.state === 'excludedFromSdkQueue'
+            ? 'notNeeded'
+            : 'sameIdAfterConfirmation',
       };
       break;
     default:
