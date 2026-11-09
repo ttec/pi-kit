@@ -1,4 +1,13 @@
-import type { ChangeSource, ThreadSuggestion, ThreadSummary } from '@pi-kit/protocol';
+import type { Signal } from '@angular/core';
+import type {
+  ChangeSource,
+  OpenWorkbenchRequest,
+  ProjectRef,
+  ThreadSuggestion,
+  ThreadSummary,
+  VoiceChatRef,
+  VoiceSavedChatStatus,
+} from '@pi-kit/protocol';
 
 /**
  * What the threads domain needs from code that imports it. A domain library may not import the app, and may not import a domain that imports it back
@@ -34,4 +43,26 @@ export abstract class WorktreeReview {
   abstract setSource(source: ChangeSource): void;
   abstract open(file?: string): void;
   abstract refresh(source?: ChangeSource): Promise<void>;
+}
+
+export interface VoiceSidebarEntry {
+  readonly voiceChatRef: VoiceChatRef;
+  readonly projectRef: ProjectRef;
+  readonly title: string;
+  readonly profileLabel: string;
+  readonly status: VoiceSavedChatStatus['state'];
+  readonly available: boolean;
+}
+
+/** A read-only view supplied by the shell. The sidebar continues to use ThreadsStore for work chats. */
+export abstract class VoiceSidebarCatalog {
+  abstract readonly entries: Signal<readonly VoiceSidebarEntry[]>;
+  abstract readonly selectedVoiceChat: Signal<VoiceChatRef | undefined>;
+  /** Select the saved view and load authorized history. Starting audio is a separate user action. */
+  abstract openVoiceChat(ref: VoiceChatRef): void;
+}
+
+/** The native host validates the ref and opens a separate authenticated workbench without changing this surface. */
+export abstract class OpenWorkbench {
+  abstract open(ref: OpenWorkbenchRequest): Promise<void>;
 }

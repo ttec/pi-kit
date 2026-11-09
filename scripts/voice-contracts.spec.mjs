@@ -26,7 +26,7 @@ test('exports deterministic schemas, normalized conformance vectors and content-
   const manifest = JSON.parse(first['manifest.json']);
   assert.deepEqual(
     manifest.contracts.map((contract) => contract.name),
-    ['C-0', 'C-H', 'C-P', 'C-L', 'C-D', 'C-A'],
+    ['C-0', 'C-H', 'C-P', 'C-L', 'C-D', 'C-A', 'C-W'],
   );
   for (const [file, hash] of Object.entries(manifest.files))
     assert.equal(createHash('sha256').update(first[file]).digest('hex'), hash);
