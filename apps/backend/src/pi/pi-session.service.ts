@@ -1,9 +1,10 @@
 import { spawnSync } from 'node:child_process';
-import { closeSync, existsSync, fstatSync, openSync, readFileSync, unlinkSync } from 'node:fs';
+import { type BigIntStats, existsSync, statSync, unlinkSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
+import { Inject, Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import type { PendingDialog, PiSessionEntry, PiUiEvent } from '@pi-kit/pi-adapter';
 import {
+  CHAT_HISTORY_LIMITS,
   type CompleteResponse,
   type ComposerRegistration,
   type Cycle,
@@ -23,13 +24,18 @@ import {
 } from '@pi-kit/protocol';
 // Type-only imports are erased at build time; the runtime import goes through `loadPi()` below.
 // Runtime SDK access stays behind the pi/ adapter’s loadPi() entry point.
-import type { AgentSessionEvent } from '@earendil-works/pi-coding-agent' with { 'resolution-mode': 'import' };
+import type { AgentSession, AgentSessionEvent } from '@earendil-works/pi-coding-agent' with {
+  'resolution-mode': 'import',
+};
+import { HistoryMetadataRepository } from '../db/history-metadata.repository';
 import { LiteLlmService } from '../setup/litellm.service';
 import type { ChipResources } from '../agui/chip-expansion';
 import type { CoordinationHook } from './coordination-extension';
 import type { AgentsHook } from '../bg-agents/agent-tools';
 import type { BrowserHook } from './browser-extension';
 import { loadPi } from './load-pi';
+import { PiHistoryFileError, readHistoryFile } from './history-file-reader';
+import { matchesPersistedHistory } from './history-persistence';
 import { PiPluginService } from './pi-plugin.service';
 import { discoverSessionCommands, type PiDiscoveredCommand, sessionChipResources } from './session-resources';
 import { SessionLifecycle, type OpenTarget, type OpenThread, type PiThreadInfo } from './session-lifecycle';
@@ -84,6 +90,8 @@ export interface PiTreeSource {
   leafId: string | null;
   path: string | undefined;
   sessionId?: string;
+  fileIdentity?: string;
+  verifyPersistedPrefix?(entries: readonly PiSessionEntry[], signal: AbortSignal, check: () => void): Promise<void>;
 }
 
 export class PiSessionCorruptError extends Error {
@@ -92,24 +100,13 @@ export class PiSessionCorruptError extends Error {
   }
 }
 
-/** Read the same file that supplies the mtime, even if its path is replaced during the read. */
-function readHistoryFile(path: string): { text: string; mtime: number | undefined } | undefined {
-  let fd: number;
-  try {
-    fd = openSync(path, 'r');
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
-    throw error;
-  }
-  try {
-    const before = fstatSync(fd);
-    const text = readFileSync(fd, 'utf8');
-    const after = fstatSync(fd);
-    const stable = before.mtimeMs === after.mtimeMs && before.size === after.size;
-    return { text, mtime: stable ? Math.floor(after.mtimeMs) : undefined };
-  } finally {
-    closeSync(fd);
-  }
+function identityOfFile(stats: BigIntStats): string {
+  return `${stats.dev}:${stats.ino}:${stats.birthtimeNs}`;
+}
+
+export function historyFileIdentity(path: string): string | undefined {
+  const stats = statSync(path, { bigint: true, throwIfNoEntry: false });
+  return stats && identityOfFile(stats);
 }
 
 export interface PiNavigateResult {
@@ -145,6 +142,7 @@ export class PiSessionService implements OnModuleDestroy {
   private readonly logger = new Logger(PiSessionService.name);
   private readonly lifecycle: SessionLifecycle;
   private readonly treeListeners = new Set<(threadId: string) => void>();
+  private readonly navigatingTrees = new Set<string>();
   private readonly unattachedUiListeners = new Set<(threadId: string, event: PiUiEvent) => void>();
   private readonly toolStartListeners = new Set<(start: ToolStart) => void>();
   private readonly dialogsChangedListeners = new Set<(threadId: string) => void>();
@@ -161,6 +159,7 @@ export class PiSessionService implements OnModuleDestroy {
     trust: TrustService,
     private readonly plugins: PiPluginService,
     liteLlm: LiteLlmService,
+    @Inject(HistoryMetadataRepository) private readonly historyMetadata?: HistoryMetadataRepository,
   ) {
     this.sessionModels = new SessionModels(liteLlm);
     this.lifecycle = new SessionLifecycle(trust, plugins, {
@@ -311,14 +310,14 @@ export class PiSessionService implements OnModuleDestroy {
 
   /**
    * Every entry of the session and its leaf: from the open session if there is one (it knows the leaf the app moved
-   * to), else from the file, with `leafHint` standing in for the leaf the app last moved to. A session without a file
-   * (a draft) is empty.
+   * to), else from the file, with `leafHint` standing in for the leaf the app last moved to. The read-only file reader
+   * returns only the selected branch. A session without a file (a draft) is empty.
    */
   async treeSource(
     threadId: string,
     sessionPath: string,
     leafHint?: string,
-    options: { readOnly?: boolean; leafMtime?: number } = {},
+    options: { readOnly?: boolean; leafMtime?: number; signal?: AbortSignal } = {},
   ): Promise<PiTreeSource> {
     const open = this.openTreeSource(threadId, options.readOnly);
     if (open) return open;
@@ -327,53 +326,65 @@ export class PiSessionService implements OnModuleDestroy {
     if (options.readOnly) {
       const newlyOpen = this.openTreeSource(threadId, true);
       if (newlyOpen) return newlyOpen;
+      const signal = options.signal ?? AbortSignal.timeout(CHAT_HISTORY_LIMITS.scanMilliseconds);
+      try {
+        const file = await readHistoryFile(sessionPath, { signal, leafHint, leafMtime: options.leafMtime });
+        const live = this.openTreeSource(threadId, true);
+        if (live) return live;
+        if (!file) return { entries: [], leafId: null, path: undefined };
+        const { entries, leafId, sessionId, fileIdentity } = file;
+        return { entries, leafId, path: sessionPath, fileIdentity, ...(sessionId !== undefined ? { sessionId } : {}) };
+      } catch (error) {
+        if (error instanceof PiHistoryFileError && error.reason === 'corrupt') {
+          const live = this.openTreeSource(threadId, true);
+          if (live) return live;
+          throw new PiSessionCorruptError();
+        }
+        throw error;
+      }
     }
-    // Opening a persistent manager can rewrite older files or initialize an empty one.
-    // Keep that behavior for the existing tree UI, whose navigation needs the persisted IDs.
-    const file = options.readOnly ? readHistoryFile(sessionPath) : undefined;
-    if (options.readOnly && !file?.text) {
-      return { entries: [], leafId: null, path: file ? sessionPath : undefined };
-    }
-    const parsed = file ? pi.parseSessionEntries(file.text).filter(Boolean) : undefined;
-    const first = parsed?.[0];
-    const header = first?.type === 'session' && typeof first.id === 'string' ? first : undefined;
-    if (file && !header) throw new PiSessionCorruptError();
-    const legacy = header && (header.version ?? 1) < 2;
-    const manager = parsed
-      ? pi.SessionManager.inMemory(undefined, undefined, parsed)
-      : pi.SessionManager.open(sessionPath);
-    const hint = !file || (file.mtime !== undefined && file.mtime === options.leafMtime) ? leafHint : undefined;
-    const leafId = hint && manager.getEntry(hint) ? hint : manager.getLeafId();
+    // The graph still needs the SDK's persisted IDs for navigation.
+    const manager = pi.SessionManager.open(sessionPath);
+    const leafId = leafHint && manager.getEntry(leafHint) ? leafHint : manager.getLeafId();
     const entries = manager.getEntries() as unknown as PiSessionEntry[];
-    const identity = { path: sessionPath, ...(header ? { sessionId: manager.getSessionId() } : {}) };
-    if (!legacy) return { ...identity, entries, leafId };
-
-    // Pi assigns fresh random IDs to v1's linear entries during migration. Use stable read-only
-    // IDs until the file is migrated by a regular session open and has persisted IDs of its own.
-    const ids = new Map(entries.map((entry, index) => [entry.id, `legacy-${index + 1}`]));
-    return {
-      ...identity,
-      leafId: leafId ? (ids.get(leafId) ?? leafId) : null,
-      entries: entries.map((entry) => ({
-        ...entry,
-        id: ids.get(entry.id) ?? entry.id,
-        parentId: entry.parentId ? (ids.get(entry.parentId) ?? entry.parentId) : null,
-        ...(typeof entry['firstKeptEntryId'] === 'string'
-          ? { firstKeptEntryId: ids.get(entry['firstKeptEntryId']) ?? entry['firstKeptEntryId'] }
-          : {}),
-      })),
-    };
+    return { entries, leafId, path: sessionPath };
   }
 
   private openTreeSource(threadId: string, includeIdentity?: boolean): PiTreeSource | undefined {
     const open = this.lifecycle.threads.get(threadId);
     if (!open) return undefined;
     const manager = open.session.sessionManager;
+    const path = open.session.sessionFile;
+    const fileIdentity = includeIdentity && path ? historyFileIdentity(path) : undefined;
+    const sessionId = includeIdentity ? manager.getSessionId() : undefined;
+    const verifyPersistedPrefix =
+      path && fileIdentity && sessionId !== undefined
+        ? async (entries: readonly PiSessionEntry[], signal: AbortSignal, check: () => void) => {
+            const anchor = entries.at(-1)?.id;
+            if (anchor === undefined) return;
+            const file = await readHistoryFile(path, { signal, anchor }).catch((error: unknown) => {
+              if (error instanceof PiHistoryFileError && error.reason === 'corrupt')
+                throw new PiHistoryFileError('changed');
+              throw error;
+            });
+            if (file?.fileIdentity !== fileIdentity || file.sessionId !== sessionId) {
+              throw new PiHistoryFileError('changed');
+            }
+            try {
+              if (!matchesPersistedHistory(entries, file.entries, check)) throw new PiHistoryFileError('changed');
+            } catch (error) {
+              if (error instanceof RangeError) throw new PiHistoryFileError('limit');
+              throw error;
+            }
+          }
+        : undefined;
     return {
       entries: manager.getEntries() as unknown as PiSessionEntry[],
       leafId: manager.getLeafId(),
-      path: open.session.sessionFile,
-      ...(includeIdentity ? { sessionId: manager.getSessionId() } : {}),
+      path,
+      ...(sessionId !== undefined ? { sessionId } : {}),
+      ...(fileIdentity !== undefined ? { fileIdentity } : {}),
+      ...(verifyPersistedPrefix ? { verifyPersistedPrefix } : {}),
     };
   }
 
@@ -407,18 +418,42 @@ export class PiSessionService implements OnModuleDestroy {
     options: { summarize?: boolean; instructions?: string } = {},
   ): Promise<PiNavigateResult> {
     const { session } = this.lifecycle.get(threadId);
-    const result = await session.navigateTree(targetId, {
+    const result = await this.navigateSessionTree(threadId, session, targetId, {
       ...(options.summarize ? { summarize: true } : {}),
       ...(options.instructions ? { customInstructions: options.instructions } : {}),
     });
     const leafId = session.sessionManager.getLeafId();
-    if (!result.cancelled) this.emitTreeChanged(threadId);
     return {
       cancelled: result.cancelled,
       leafId,
       ...(result.editorText !== undefined ? { editorText: result.editorText } : {}),
       ...(result.summaryEntry ? { summaryId: result.summaryEntry.id } : {}),
     };
+  }
+
+  isNavigatingTree(threadId: string): boolean {
+    return this.navigatingTrees.has(threadId);
+  }
+
+  private async navigateSessionTree(
+    threadId: string,
+    session: AgentSession,
+    targetId: string,
+    options: Parameters<AgentSession['navigateTree']>[1],
+  ): ReturnType<AgentSession['navigateTree']> {
+    if (this.isNavigatingTree(threadId)) throw new Error('Wait for the current tree navigation to finish.');
+    if (!this.historyMetadata) throw new Error('Tree navigation storage is unavailable.');
+    // Record the intent before the SDK can change the leaf, even if an extension subsequently cancels.
+    // A failed write must stop navigation; a best-effort UI notification cannot provide this guarantee.
+    this.historyMetadata.bumpGeneration(threadId);
+    this.navigatingTrees.add(threadId);
+    try {
+      const result = await session.navigateTree(targetId, options);
+      if (!result.cancelled) this.emitTreeChanged(threadId);
+      return result;
+    } finally {
+      this.navigatingTrees.delete(threadId);
+    }
   }
 
   /** Sets or clears a label on an entry (appends a `label` entry at the leaf, as `/tree` does). */
@@ -1019,7 +1054,7 @@ export class PiSessionService implements OnModuleDestroy {
           }
         }
       },
-      treeChanged: () => this.emitTreeChanged(threadId),
+      navigateTree: (session, targetId, options) => this.navigateSessionTree(threadId, session, targetId, options),
       toolStarting: (toolName, args) => {
         const start: ToolStart = { threadId, cwd, toolName, args };
         for (const listener of this.toolStartListeners) {

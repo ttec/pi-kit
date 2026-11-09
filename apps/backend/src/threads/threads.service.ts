@@ -467,32 +467,35 @@ export class ThreadsService implements OnApplicationBootstrap, OnModuleDestroy {
   /** The session's entries and leaf for the graph; the thread's open session if there is one, else its file. */
   async treeSource(id: string): Promise<PiTreeSource> {
     const row = this.require(id);
-    const source = await this.readTreeSource(row, false);
+    const valid = row.leafId !== null && row.leafMtime !== null && sessionMtime(row.sessionPath) === row.leafMtime;
+    const source = await this.sessions.treeSource(
+      row.id,
+      row.sessionPath,
+      valid ? (row.leafId ?? undefined) : undefined,
+    );
     const tree = buildSessionTree(source.entries, source.leafId);
     this.threads.setForkCount(id, tree.forks, sessionMtime(row.sessionPath));
     return source;
   }
 
   /** The selected stored branch, without opening the thread or updating its metadata. */
-  async readSelectedBranch(id: string): Promise<SelectedBranch & Pick<PiTreeSource, 'path' | 'sessionId'>> {
+  async readSelectedBranch(
+    id: string,
+    check?: (entryCount?: number) => void,
+    signal?: AbortSignal,
+  ): Promise<SelectedBranch & Omit<PiTreeSource, 'entries' | 'leafId'>> {
     try {
-      const { path, sessionId, ...source } = await this.readTreeSource(this.require(id), true);
-      return { ...selectBranch(source), path, ...(sessionId !== undefined ? { sessionId } : {}) };
+      const row = this.require(id);
+      const source = await this.sessions.treeSource(row.id, row.sessionPath, row.leafId ?? undefined, {
+        readOnly: true,
+        leafMtime: row.leafMtime ?? undefined,
+        signal,
+      });
+      return { ...source, ...selectBranch(source, check) };
     } catch (error) {
       if (error instanceof PiSessionCorruptError) throw new HistoryCorruptError();
       throw error;
     }
-  }
-
-  private readTreeSource(row: ThreadRow, readOnly: boolean): Promise<PiTreeSource> {
-    if (readOnly) {
-      return this.sessions.treeSource(row.id, row.sessionPath, row.leafId ?? undefined, {
-        readOnly: true,
-        leafMtime: row.leafMtime ?? undefined,
-      });
-    }
-    const valid = row.leafId !== null && row.leafMtime !== null && sessionMtime(row.sessionPath) === row.leafMtime;
-    return this.sessions.treeSource(row.id, row.sessionPath, valid ? (row.leafId ?? undefined) : undefined);
   }
 
   // ---- runs

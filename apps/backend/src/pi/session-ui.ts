@@ -12,7 +12,11 @@ const logger = new Logger('SessionUi');
 export interface SessionUiHooks {
   dialogsChanged(): void;
   unattached(event: PiUiEvent): void;
-  treeChanged(): void;
+  navigateTree(
+    session: AgentSession,
+    targetId: string,
+    options: Parameters<AgentSession['navigateTree']>[1],
+  ): ReturnType<AgentSession['navigateTree']>;
   toolStarting(name: string, args: Record<string, unknown>): void;
 }
 
@@ -63,8 +67,7 @@ export function createSessionUi(pi: Pick<PiModule, 'createEventBus'>, threadId: 
           newSession: async () => ({ cancelled: true }),
           fork: async () => ({ cancelled: true }),
           navigateTree: async (targetId, options) => {
-            const result = await session.navigateTree(targetId, options);
-            if (!result.cancelled) hooks.treeChanged();
+            const result = await hooks.navigateTree(session, targetId, options);
             return { cancelled: result.cancelled };
           },
           switchSession: async () => ({ cancelled: true }),

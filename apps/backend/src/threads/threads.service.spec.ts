@@ -1,17 +1,34 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DatabaseService } from '../db/database.service';
+import { HistoryMetadataRepository } from '../db/history-metadata.repository';
 import { MetaRepository } from '../db/meta.repository';
 import { ThreadsRepository } from '../db/threads.repository';
 import { PiSessionService } from '../pi/pi-session.service';
+import { ChatHistoryService } from './chat-history.service';
+import { HistoryBudget } from './history-budget';
+import { HistoryCursorStore } from './history-cursors';
+import { HistorySnapshots } from './history-snapshots';
 import { sessionMtime } from './session-files';
 import { ThreadsService } from './threads.service';
+import { WorkHistorySource } from './work-history-source.service';
 
-vi.mock('../pi/load-pi', async () => {
+vi.mock('../pi/load-pi', async (original) => {
   const pi = await import('@earendil-works/pi-coding-agent');
-  return { loadPi: () => Promise.resolve(pi) };
+  return { ...(await original<typeof import('../pi/load-pi')>()), loadPi: () => Promise.resolve(pi) };
 });
 
 let base: string;
@@ -22,6 +39,38 @@ let rows: ThreadsRepository;
 let meta: MetaRepository;
 let sessions: PiSessionService;
 let service: ThreadsService;
+
+function historyRequest(id: string) {
+  const metadata = new HistoryMetadataRepository(db);
+  const history = new ChatHistoryService(
+    new HistorySnapshots(new HistoryCursorStore(metadata.cursorSigningKey()), () => ({
+      identity: 'policy',
+      patterns: [],
+    })),
+    new WorkHistorySource(service, sessions, metadata),
+  );
+  const instanceId = '7fc915e5-177b-497f-9d7b-2d2e9c6e0093';
+  const access = {
+    authorize: () => ({ principalId: 'principal', connectionId: 'local', ownerInstanceId: instanceId }),
+  };
+  return (cursor?: string) =>
+    history.get(access, {
+      v: 1,
+      callId: '3c71b48d-5ca7-4c3e-a9eb-9b3bb48c2bc9',
+      op: 'getChatHistory',
+      params: { chatRef: { type: 'work', instanceId, threadId: id }, selection: { kind: 'all' }, cursor },
+    });
+}
+
+function writeAbandonedMedia(path: string, id: string, mebibytes: number): void {
+  const chunk = 'A'.repeat(1024 * 1024);
+  appendFileSync(
+    path,
+    `\n{"type":"message","id":"${id}","parentId":"root","message":{"role":"user","content":[{"type":"image","data":"`,
+  );
+  for (let index = 0; index < mebibytes; index++) appendFileSync(path, chunk);
+  appendFileSync(path, '","mimeType":"image/png"}]}}');
+}
 
 beforeEach(() => {
   base = realpathSync(mkdtempSync(join(tmpdir(), 'pk-threads-')));
@@ -93,6 +142,7 @@ describe('readSelectedBranch', () => {
       leafId: 'left',
       path: sessionPath,
       sessionId: 'imported',
+      fileIdentity: expect.any(String),
     });
     expect(rows.get('imported')).toEqual(before);
     expect(readFileSync(sessionPath, 'utf8')).toBe(file);
@@ -127,6 +177,103 @@ describe('readSelectedBranch', () => {
   it('reports a malformed persisted session as HISTORY_CORRUPT', async () => {
     await expect(service.readSelectedBranch('plain')).rejects.toMatchObject({ code: 'HISTORY_CORRUPT' });
   });
+
+  it('pages a real work branch across an append and invalidates after an identical file replacement', async () => {
+    const id = 'history';
+    const path = join(base, 'history.jsonl');
+    const record = (index: number) => ({
+      type: 'message',
+      id: String(index),
+      parentId: index === 1 ? null : String(index - 1),
+      message: { role: 'user', content: `message ${index}` },
+    });
+    const fixture = [
+      { type: 'session', version: 3, id, cwd: project },
+      ...Array.from({ length: 55 }, (_, index) => record(index + 1)),
+    ]
+      .map((entry) => JSON.stringify(entry))
+      .join('\n');
+    writeFileSync(path, fixture);
+    rows.insertDraft({ id, sessionPath: path, cwd: project, baseCommit: null });
+    const get = historyRequest(id);
+    const { nextCursor } = await get();
+    expect(nextCursor).toBeDefined();
+    appendFileSync(path, '\n' + JSON.stringify(record(56)));
+    expect((await get(nextCursor)).items.map((item) => item.id)).toEqual(['51', '52', '53', '54', '55']);
+    const replacement = join(base, 'replacement.jsonl');
+    writeFileSync(replacement, readFileSync(path));
+    renameSync(replacement, path);
+    await expect(get(nextCursor)).rejects.toMatchObject({ code: 'HISTORY_CHANGED' });
+    expect(sessions.has(id)).toBe(false);
+  }, 30_000);
+
+  it('rechecks the persisted prefix of the open SDK branch after a same-inode edit', async () => {
+    const id = 'live-history';
+    const path = join(base, `${id}.jsonl`);
+    const fixture =
+      [
+        { type: 'session', version: 3, id, cwd: project },
+        ...Array.from({ length: 55 }, (_, index) => ({
+          type: 'message',
+          id: String(index + 1),
+          parentId: index === 0 ? null : String(index),
+          message: { role: 'user', content: `message ${index + 1}` },
+        })),
+      ]
+        .map((entry) => JSON.stringify(entry))
+        .join('\n') + '\n';
+    writeFileSync(path, fixture);
+    rows.insertDraft({ id, sessionPath: path, cwd: project, baseCommit: null });
+    const { SessionManager } = await import('@earendil-works/pi-coding-agent');
+    const sessionManager = SessionManager.open(path);
+    const noteId = sessionManager.appendCustomMessageEntry('fixture', 'Extension note without details', true);
+    expect(Object.hasOwn(sessionManager.getEntry(noteId) ?? {}, 'details')).toBe(true);
+    const nestedId = sessionManager.appendCustomMessageEntry(
+      'fixture',
+      'Extension note with JSON-normalized details',
+      true,
+      {
+        optional: undefined,
+        values: [undefined, Infinity, -0, new Date(0)],
+      },
+    );
+    vi.spyOn(sessions['lifecycle'], 'threads', 'get').mockReturnValue(
+      new Map([[id, { session: { sessionManager, sessionFile: path } }]]) as never,
+    );
+    const get = historyRequest(id);
+    const { nextCursor } = await get();
+    expect(nextCursor).toBeDefined();
+    sessionManager.appendMessage({ role: 'user', content: 'ordinary appended descendant', timestamp: 0 });
+    expect((await get(nextCursor)).items.map(({ id }) => id)).toEqual(['51', '52', '53', '54', '55', noteId, nestedId]);
+    const inode = statSync(path, { bigint: true }).ino;
+    writeFileSync(path, readFileSync(path, 'utf8').replace('message 52', 'deleted 52'));
+    expect(statSync(path, { bigint: true }).ino).toBe(inode);
+    await expect(get(nextCursor)).rejects.toMatchObject({ code: 'HISTORY_CHANGED', recovery: 'restartHistory' });
+  }, 30_000);
+
+  it('reads large off-branch media without blocking or transferring it into the selected branch', async () => {
+    const id = 'media-history';
+    const path = join(base, `${id}.jsonl`);
+    const root = { type: 'message', id: 'root', parentId: null, message: { role: 'user', content: 'root' } };
+    writeFileSync(
+      path,
+      `${JSON.stringify({ type: 'session', version: 3, id, cwd: project })}\n${JSON.stringify(root)}`,
+    );
+    writeAbandonedMedia(path, 'abandoned-first', 65);
+    writeAbandonedMedia(path, 'abandoned-second', 34);
+    appendFileSync(path, '\n' + JSON.stringify({ ...root, id: 'leaf', parentId: 'root' }));
+    rows.insertDraft({ id, sessionPath: path, cwd: project, baseCommit: null });
+    const reading = historyRequest(id)();
+    const heartbeat = new Promise((resolve) => setImmediate(() => resolve('responsive')));
+    await expect(Promise.race([reading, heartbeat])).resolves.toBe('responsive');
+    expect((await reading).items.map(({ id }) => id)).toEqual(['root', 'leaf']);
+
+    const source = new WorkHistorySource(service, sessions, new HistoryMetadataRepository(db));
+    const shortBudget = new HistoryBudget(10);
+    await expect(source.read({ type: 'work', instanceId: 'fixture', threadId: id }, shortBudget)).rejects.toMatchObject(
+      { code: 'HISTORY_LIMIT_EXCEEDED' },
+    );
+  }, 30_000);
 });
 
 afterEach(() => {

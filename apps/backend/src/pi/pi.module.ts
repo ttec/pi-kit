@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { DbModule } from '../db/db.module';
 import { LiteLlmService } from '../setup/litellm.service';
 import { PiConfigService } from './pi-config.service';
 import { PiUpdateService } from './pi-update.service';
@@ -12,6 +13,7 @@ import { TrustService } from './trust.service';
  * picker needs.
  */
 @Module({
+  imports: [DbModule],
   providers: [
     LiteLlmService,
     PiPluginService,

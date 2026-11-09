@@ -5,9 +5,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PiSessionCorruptError, PiSessionService } from './pi-session.service';
 
 const { beforeLoad } = vi.hoisted(() => ({ beforeLoad: vi.fn(async () => undefined) }));
-vi.mock('./load-pi', async () => {
+vi.mock('./load-pi', async (original) => {
   const pi = await import('@earendil-works/pi-coding-agent');
   return {
+    ...(await original<typeof import('./load-pi')>()),
     loadPi: async () => {
       await beforeLoad();
       return pi;
@@ -65,7 +66,14 @@ describe('read-only session source', () => {
     const reading = service.treeSource('live', path, 'closed', { readOnly: true });
     open.mockReturnValue(new Map([['live', { session: { sessionManager: manager, sessionFile: path } }]]) as never);
     resume();
-    await expect(reading).resolves.toEqual({ path, leafId: 'live', sessionId: 'session', entries });
+    await expect(reading).resolves.toEqual({
+      path,
+      leafId: 'live',
+      sessionId: 'session',
+      entries,
+      fileIdentity: expect.any(String),
+      verifyPersistedPrefix: expect.any(Function),
+    });
   });
 
   it('compares a saved hint to the file read after a delayed SDK load', async () => {
@@ -110,6 +118,7 @@ describe('read-only session source', () => {
       entries: [],
       leafId: null,
       path,
+      fileIdentity: expect.any(String),
     });
     expect(statSync(path).size).toBe(0);
   });
@@ -122,6 +131,7 @@ describe('read-only session source', () => {
     await expect(service.treeSource('closed', path, undefined, { readOnly: true })).resolves.toEqual({
       ...graph,
       sessionId: '',
+      fileIdentity: expect.any(String),
     });
     expect(readFileSync(path, 'utf8')).toBe(text);
   });
@@ -154,6 +164,7 @@ describe('read-only session source', () => {
     await expect(service.treeSource('legacy', path, undefined, { readOnly: true })).resolves.toEqual({
       ...graph,
       sessionId: 'legacy',
+      fileIdentity: expect.any(String),
     });
   }, 30_000);
 });

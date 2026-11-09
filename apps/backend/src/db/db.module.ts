@@ -9,6 +9,7 @@ import { ChangesRepository } from './changes.repository';
 import { DatabaseService } from './database.service';
 import { EventLogRepository } from './event-log.repository';
 import { FeedbackRepository } from './feedback.repository';
+import { HistoryMetadataRepository } from './history-metadata.repository';
 import { LeasesRepository } from './leases.repository';
 import { MetaRepository } from './meta.repository';
 import { InstanceRepository } from './instance.repository';
@@ -37,6 +38,7 @@ import { VoiceChatsRepository } from './voice-chats.repository';
         DatabaseService.create(config, store, encryptionEnabled(config.dataDir, store)),
     },
     ThreadsRepository,
+    HistoryMetadataRepository,
     VoiceChatsRepository,
     EventLogRepository,
     MetaRepository,
@@ -58,6 +60,7 @@ import { VoiceChatsRepository } from './voice-chats.repository';
   exports: [
     DatabaseService,
     ThreadsRepository,
+    HistoryMetadataRepository,
     VoiceChatsRepository,
     EventLogRepository,
     MetaRepository,

@@ -6,24 +6,24 @@ import {
   VoiceDateTimeOutputSchema,
   VoiceDateTimeSchema,
 } from '@pi-kit/protocol';
+import { HistoryError } from './history-errors';
 
 export interface SelectedBranch {
   entries: readonly PiSessionEntry[];
   leafId: string | null;
 }
 
-export class HistoryCorruptError extends Error {
-  readonly code = 'HISTORY_CORRUPT';
-
+export class HistoryCorruptError extends HistoryError {
   constructor() {
-    super('The selected conversation history is corrupt.');
+    super('HISTORY_CORRUPT');
   }
 }
 
 /** Select the root-to-leaf path without resolving abandoned branches into conversation turns. */
-export function selectBranch(source: SelectedBranch): SelectedBranch {
+export function selectBranch(source: SelectedBranch, check?: (entryCount?: number) => void): SelectedBranch {
   const byId = new Map<string, PiSessionEntry>();
   for (const entry of source.entries) {
+    check?.();
     if (typeof entry.id !== 'string' || !entry.id || byId.has(entry.id)) throw new HistoryCorruptError();
     byId.set(entry.id, entry);
   }
@@ -32,6 +32,7 @@ export function selectBranch(source: SelectedBranch): SelectedBranch {
   const visited = new Set<string>();
   let id = source.leafId;
   while (id !== null) {
+    check?.(entries.length + 1);
     const entry = byId.get(id);
     if (!entry || visited.has(id)) throw new HistoryCorruptError();
     if (entry.parentId !== null && typeof entry.parentId !== 'string') throw new HistoryCorruptError();
@@ -45,6 +46,37 @@ export function selectBranch(source: SelectedBranch): SelectedBranch {
 interface StoredBlock {
   type?: string;
   text?: string;
+}
+
+interface StoredToolResult {
+  role?: string;
+  content?: unknown;
+  toolCallId?: unknown;
+  toolName?: unknown;
+  isError?: unknown;
+  details?: { truncation?: { truncated?: unknown } };
+}
+
+function attachToolResult(
+  entry: PiSessionEntry,
+  result: StoredToolResult,
+  calls: ReadonlyMap<string, HistoryItem>,
+  patterns: readonly RedactionPattern[],
+): void {
+  if (typeof result.toolCallId !== 'string' || typeof result.toolName !== 'string' || !result.toolName) return;
+  const owner = calls.get(result.toolCallId);
+  if (!owner) return;
+  const storedText =
+    typeof result.content === 'string' ||
+    (Array.isArray(result.content) &&
+      (result.content as StoredBlock[]).some((block) => block?.type === 'text' && typeof block.text === 'string'));
+  if (!storedText) return;
+  (owner.toolOutputs ??= []).push({
+    entryId: entry.id,
+    toolName: redactText(result.toolName, patterns).text,
+    isError: result.isError === true,
+    storedTruncated: result.details?.truncation?.truncated === true,
+  });
 }
 
 function timestampOf(entry: PiSessionEntry, messageTimestamp: unknown): string | undefined {
@@ -64,12 +96,20 @@ const mediaTypes = new Set(['image', 'audio', 'video', 'file', 'document', 'bina
 export function projectVisibleHistory(
   branch: readonly PiSessionEntry[],
   patterns: readonly RedactionPattern[],
+  check?: (textBytes: number) => void,
 ): HistoryItem[] {
   const history: HistoryItem[] = [];
+  const calls = new Map<string, HistoryItem>();
+  let textBytes = 0;
   sessionToMessages(branch, {
     onEntryMessages: (entry, messages) => {
+      check?.(textBytes);
       const custom = entry.type === 'custom_message';
       const stored = entry['message'] as { content?: unknown; timestamp?: number; role?: string } | undefined;
+      if (stored?.role === 'toolResult') {
+        attachToolResult(entry, stored, calls, patterns);
+        return;
+      }
       if (!custom && stored?.role !== 'user' && stored?.role !== 'assistant') return;
       const content = custom ? entry['content'] : stored?.content;
       const blocks = Array.isArray(content) ? (content as StoredBlock[]) : [];
@@ -98,7 +138,7 @@ export function projectVisibleHistory(
                   : {}),
               }
             : undefined;
-        history.push({
+        const item: HistoryItem = {
           ...identity,
           id: message.id,
           role: message.role,
@@ -106,7 +146,13 @@ export function projectVisibleHistory(
           text: redactText(text, patterns).text,
           ...(hasMedia && first === history.length ? { hasNonText: true } : {}),
           ...(agent ? { agent } : {}),
-        });
+        };
+        textBytes += Buffer.byteLength(item.text);
+        check?.(textBytes);
+        history.push(item);
+        if (message.role === 'assistant') {
+          for (const call of message.toolCalls ?? []) calls.set(call.id, item);
+        }
       }
 
       // The UI adapter emits no assistant text message for media it does not render.

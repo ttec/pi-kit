@@ -1,5 +1,7 @@
+import { createHash } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import {
+  BUILTIN_PATTERNS,
   DEFAULT_REDACTION,
   type RedactionConfig,
   RedactionConfigSchema,
@@ -24,6 +26,8 @@ export class RedactionService {
   private config: RedactionConfig;
   private extra: RedactionPattern[] = [];
   private errors: string[] = [];
+  private historyPolicyHash = '';
+  private historyPolicyRevision = 0;
   private readonly cwdOfThread = new Map<string, string>();
 
   constructor(
@@ -41,6 +45,23 @@ export class RedactionService {
 
   private compile(): void {
     const { compiled, errors } = compileUserPatterns(this.config.patterns);
+    const hash = createHash('sha256')
+      .update(
+        JSON.stringify(
+          [...BUILTIN_PATTERNS, ...compiled].map(({ kind, pattern, hints, noTail }) => [
+            kind,
+            pattern.source,
+            pattern.flags,
+            hints,
+            noTail,
+          ]),
+        ),
+      )
+      .digest('hex');
+    if (hash !== this.historyPolicyHash) {
+      this.historyPolicyHash = hash;
+      this.historyPolicyRevision++;
+    }
     this.extra = compiled;
     this.errors = errors;
   }
@@ -63,6 +84,11 @@ export class RedactionService {
    */
   extraPatterns(): readonly RedactionPattern[] {
     return this.extra;
+  }
+
+  /** Model-bound history ignores screen exceptions, but changes to effective patterns invalidate its cursors. */
+  historyPolicy(): { patterns: readonly RedactionPattern[]; identity: string } {
+    return { patterns: this.extraPatterns(), identity: `${this.historyPolicyRevision}:${this.historyPolicyHash}` };
   }
 
   /** Whether the pass runs for a folder (every folder unless the person switched it off for that one). */

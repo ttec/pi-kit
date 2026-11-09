@@ -59,14 +59,21 @@ describe('visible history', () => {
       {
         type: 'message',
         id: 'result',
-        message: { role: 'toolResult', toolCallId: 'call', content: [block('private result')] },
+        message: { role: 'toolResult', toolCallId: 'call', toolName: 'shell', content: [block('private result')] },
       },
       message('pending', 'assistant', [{ ...call, id: 'unanswered' }]),
       message('tool-only', 'assistant', [{ ...call, id: 'stored' }]),
       {
         type: 'message',
         id: 'stored-result',
-        message: { role: 'toolResult', toolCallId: 'stored', content: [block('private stored output')] },
+        message: {
+          role: 'toolResult',
+          toolCallId: 'stored',
+          toolName: 'shell',
+          content: [block('private stored output')],
+          isError: true,
+          details: { truncation: { truncated: true } },
+        },
       },
       message('reasoning-only', 'assistant', [{ type: 'thinking', thinking: 'private' }]),
       { type: 'custom_message', id: 'hidden', display: false, content: 'private' },
@@ -102,6 +109,7 @@ describe('visible history', () => {
         role: 'assistant',
         text: 'first',
         timestamp: '1970-01-01T00:00:00.042Z',
+        toolOutputs: [{ entryId: 'result', toolName: 'shell', isError: false, storedTruncated: false }],
       },
       {
         id: 'a:b:3',
@@ -112,7 +120,14 @@ describe('visible history', () => {
         timestamp: '1970-01-01T00:00:00.042Z',
       },
       { id: 'pending', sourceEntryId: 'pending', type: 'message', role: 'assistant', text: '' },
-      { id: 'tool-only', sourceEntryId: 'tool-only', type: 'message', role: 'assistant', text: '' },
+      {
+        id: 'tool-only',
+        sourceEntryId: 'tool-only',
+        type: 'message',
+        role: 'assistant',
+        text: '',
+        toolOutputs: [{ entryId: 'stored-result', toolName: 'shell', isError: true, storedTruncated: true }],
+      },
       { id: 'note', sourceEntryId: 'note', type: 'visible_note', role: 'user', text: 'note' },
       {
         id: 'report',
@@ -169,5 +184,26 @@ describe('visible history', () => {
         agent: { id: 'agent', name: '[redacted fixture]' },
       },
     ]);
+  });
+
+  it('binds the ordered model-bound policy and invalidates it even if the old policy is restored', () => {
+    const patterns = [
+      { name: 'alpha', regex: 'PIN-123' },
+      { name: 'beta', regex: 'PIN' },
+    ];
+    const redaction = new RedactionService(
+      { getSetting: () => ({ patterns }), setSetting: () => undefined } as never,
+      {} as never,
+    );
+    const initial = redaction.historyPolicy();
+    redaction.save({ offFor: ['/project'], patterns });
+    expect(redaction.historyPolicy()).toEqual(initial);
+    redaction.save({ offFor: [], patterns: [...patterns].reverse() });
+    expect(redaction.historyPolicy().identity).not.toBe(initial.identity);
+    expect(projectVisibleHistory([message('one', 'user', 'PIN-123')], redaction.historyPolicy().patterns)[0].text).toBe(
+      '[redacted beta]-123',
+    );
+    redaction.save({ offFor: [], patterns });
+    expect(redaction.historyPolicy().identity).not.toBe(initial.identity);
   });
 });
