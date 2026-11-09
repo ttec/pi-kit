@@ -48,6 +48,13 @@ export interface RemoteAccessGateway {
   status(): Pick<RemoteAccessStatus, 'pairing' | 'requests' | 'devices'>;
 }
 
+/** The authenticated local gateway, shared by publication and integration hosts. */
+export function createRemoteAccessGateway(
+  options: RemoteAccessOptions & { publicOrigin: string },
+): RemoteAccessGateway {
+  return new RemoteGateway(options);
+}
+
 class Cancelled extends Error {}
 
 /** Explicit opt-in Tailscale publication of an authenticated, loopback-only gateway. */
@@ -118,7 +125,7 @@ export class RemoteAccess {
       shutdownTimeoutMs: 1500,
       restoreRetryMs: 10_000,
       restoreAttempts: 30,
-      gatewayFactory: (options) => new RemoteGateway(options),
+      gatewayFactory: createRemoteAccessGateway,
       ...dependencies,
     };
   }

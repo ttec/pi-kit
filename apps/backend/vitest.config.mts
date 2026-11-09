@@ -31,6 +31,10 @@ export default defineConfig(async () => {
         '@pi-kit/protocol': lib('protocol'),
         '@pi-kit/pi-adapter': lib('pi-adapter'),
         '@pi-kit/secret-store': lib('secret-store'),
+        '@pi-kit/service-host': lib('service-host'),
+        '@pi-kit/api/generated': fileURLToPath(
+          new URL('../../libs/shared/api/src/generated/index.ts', import.meta.url),
+        ),
       },
     },
     test: { include: ['src/**/*.spec.ts'], environment: 'node' },

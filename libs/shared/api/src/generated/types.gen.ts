@@ -247,6 +247,8 @@ export type ChangesList = {
     note?: string;
 };
 
+export type ChatRef = WorkChatRef | SavedVoiceChatRef;
+
 export type CliInstallResult = {
     path: string;
     dir: string;
@@ -462,6 +464,8 @@ export type DeleteSkill = {
     mtime: number;
 };
 
+export type DeliveryStatus = 'queued' | 'visible' | 'failed' | 'unknown';
+
 export type Diagnostics = {
     backend: {
         host: string;
@@ -617,6 +621,77 @@ export type FsRename = {
     to: string;
 };
 
+export type GetChatCapabilitiesCall = {
+    v: 1;
+    callId: string;
+    op: 'getChatCapabilities';
+    params: {
+        [key: string]: never;
+    };
+};
+
+export type GetChatCapabilitiesReply = {
+    v: 1;
+    callId: string;
+    ok: true;
+    result: VoiceCapabilities;
+} | {
+    v: 1;
+    callId: string;
+    ok: false;
+    error: VoiceContextFreeError;
+};
+
+export type GetChatHistoryCall = {
+    v: 1;
+    callId: string;
+    op: 'getChatHistory';
+    params: GetHistoryParams;
+};
+
+export type GetChatHistoryReply = {
+    v: 1;
+    callId: string;
+    ok: true;
+    result: HistoryPage;
+} | {
+    v: 1;
+    callId: string;
+    ok: false;
+    error: VoiceContextFreeError;
+};
+
+export type GetHistoryParams = {
+    chatRef: ChatRef;
+    selection: HistorySelection;
+    cursor?: VoiceCursor;
+};
+
+export type GetStoredToolOutputCall = {
+    v: 1;
+    callId: string;
+    op: 'getStoredToolOutput';
+    params: GetToolOutputParams;
+};
+
+export type GetStoredToolOutputReply = {
+    v: 1;
+    callId: string;
+    ok: true;
+    result: ToolOutputPage;
+} | {
+    v: 1;
+    callId: string;
+    ok: false;
+    error: VoiceContextFreeError;
+};
+
+export type GetToolOutputParams = {
+    chatRef: ChatRef;
+    entryId: VoiceId;
+    cursor?: VoiceCursor;
+};
+
 export type GitInitResult = {
     git: boolean;
 };
@@ -630,6 +705,58 @@ export type Health = {
         enabled: boolean;
         reason?: string;
     };
+};
+
+export type HistoryItem = {
+    id: VoiceId;
+    sourceEntryId: VoiceId;
+    type: 'message' | 'agent_report' | 'visible_note' | 'handoff';
+    role: 'user' | 'assistant' | 'system';
+    text: string;
+    timestamp?: VoiceDateTimeOutput;
+    hasNonText?: true;
+    agent?: {
+        id: VoiceId;
+        name?: string;
+    };
+    handoff?: {
+        requestId: string;
+        threadRef: VoiceThreadRef;
+        status: DeliveryStatus;
+    };
+    toolOutputs?: Array<{
+        entryId: VoiceId;
+        toolName: string;
+        isError: boolean;
+        storedTruncated: boolean;
+    }>;
+};
+
+export type HistoryPage = {
+    chatRef: ChatRef;
+    snapshotId: VoiceId;
+    nextCursor?: VoiceCursor;
+    items: Array<HistoryItem>;
+};
+
+export type HistoryRange = {
+    kind: 'time';
+    from?: VoiceDateTimeInput;
+    to?: VoiceDateTimeInput;
+} | {
+    kind: 'messages';
+    from?: VoiceId;
+    to?: VoiceId;
+};
+
+export type HistorySelection = {
+    kind: 'all';
+} | {
+    kind: 'latest';
+    count: number;
+} | {
+    kind: 'range';
+    range: HistoryRange;
 };
 
 export type HunkLabelEntry = {
@@ -1994,6 +2121,12 @@ export type RevokeTrustResult = {
     running: number;
 };
 
+export type SavedVoiceChatRef = {
+    instanceId: string;
+    voiceChatId: string;
+    type: 'voice';
+};
+
 export type SaveLearnedSkill = {
     text: string;
 };
@@ -2018,6 +2151,46 @@ export type ScoreRequestResult = {
 
 export type ScratchFolder = {
     path: string;
+};
+
+export type SearchChatHistoryCall = {
+    v: 1;
+    callId: string;
+    op: 'searchChatHistory';
+    params: SearchHistoryParams;
+};
+
+export type SearchChatHistoryReply = {
+    v: 1;
+    callId: string;
+    ok: true;
+    result: SearchPage;
+} | {
+    v: 1;
+    callId: string;
+    ok: false;
+    error: VoiceContextFreeError;
+};
+
+export type SearchHistoryParams = {
+    chatRef: ChatRef;
+    query: string;
+    range?: HistoryRange;
+    before?: number;
+    after?: number;
+    cursor?: VoiceCursor;
+};
+
+export type SearchPage = {
+    chatRef: ChatRef;
+    snapshotId: VoiceId;
+    nextCursor?: VoiceCursor;
+    items: Array<HistoryItem>;
+    hits: Array<{
+        id: VoiceId;
+        beforeIds: Array<VoiceId>;
+        afterIds: Array<VoiceId>;
+    }>;
 };
 
 export type SecretsProtection = {
@@ -2573,6 +2746,20 @@ export type ToggleResource = {
     cwd?: string;
 };
 
+export type ToolOutputPage = {
+    chatRef: ChatRef;
+    snapshotId: VoiceId;
+    nextCursor?: VoiceCursor;
+    entryId: VoiceId;
+    toolName: string;
+    isError: boolean;
+    storedTruncated: boolean;
+    text: string;
+    offset: number;
+    nextOffset: number;
+    complete: boolean;
+};
+
 export type TranscribeResult = {
     text: string;
     language: '' | 'en' | 'de' | 'fr' | 'es' | 'it' | 'nl' | 'pl';
@@ -2783,6 +2970,20 @@ export type VerifyPlan = {
     busy: boolean;
 };
 
+export type VoiceCapabilities = {
+    ownerInstanceId: string;
+    contracts: Array<{
+        name: 'C-0' | 'C-H' | 'C-P' | 'C-L' | 'C-D' | 'C-A' | 'C-W';
+        version: number;
+        sha256: string;
+    }>;
+    operations: Array<{
+        op: 'getChatCapabilities' | 'listInstances' | 'findInstances' | 'findProjects' | 'findChats' | 'listWorkingChats' | 'setCurrentChat' | 'getChatStatus' | 'getChatHistory' | 'searchChatHistory' | 'getStoredToolOutput' | 'listWorkModels' | 'createWorkChat' | 'sendChatMessage' | 'getDeliveryStatus' | 'startSession' | 'submitText' | 'savePluginState' | 'endSession' | 'finishSession';
+        versions: Array<number>;
+    }>;
+    historySources: Array<'work' | 'voice'>;
+};
+
 export type VoiceChatRef = {
     instanceId: string;
     voiceChatId: string;
@@ -2914,6 +3115,32 @@ export type VoiceConfigSaved = {
     voiceChatRef?: VoiceChatRef;
 };
 
+export type VoiceContextFreeError = {
+    message: string;
+    recovery: 'none' | 'retryRead' | 'restartHistory' | 'refreshSession' | 'checkDelivery';
+    fieldErrors?: Array<{
+        path: string;
+        code: string;
+        message: string;
+    }>;
+    code: 'UNSUPPORTED_VERSION' | 'INVALID_ARGUMENT' | 'ACCESS_DENIED' | 'NOT_FOUND' | 'WRONG_CHAT_TYPE' | 'UNSUPPORTED_OPTION' | 'ID_CONFLICT' | 'INSTANCE_UNAVAILABLE' | 'PLUGIN_UNAVAILABLE' | 'STORAGE_FAILED' | 'SESSION_STALE' | 'SESSION_CONFLICT' | 'REVISION_CONFLICT' | 'STATE_INCOMPATIBLE' | 'INVALID_RANGE' | 'HISTORY_CORRUPT' | 'HISTORY_LIMIT_EXCEEDED' | 'TOOL_OUTPUT_NOT_AVAILABLE' | 'INVALID_CURSOR' | 'CURSOR_EXPIRED' | 'CURSOR_MISMATCH';
+} | {
+    message: string;
+    recovery: 'restartHistory';
+    fieldErrors?: Array<{
+        path: string;
+        code: string;
+        message: string;
+    }>;
+    code: 'HISTORY_CHANGED';
+};
+
+export type VoiceCursor = string;
+
+export type VoiceDateTimeInput = string;
+
+export type VoiceDateTimeOutput = string;
+
 export type VoiceId = string;
 
 export type VoicePluginConfigCandidate = {
@@ -2950,6 +3177,11 @@ export type VoicePluginSecretStatus = {
     [key in VoiceId]?: 'present' | 'missing';
 };
 
+export type VoiceThreadRef = {
+    instanceId: string;
+    threadId: VoiceId;
+};
+
 export type WatchEvent = {
     type: 'ready';
 } | {
@@ -2960,6 +3192,12 @@ export type WatchEvent = {
     at: number;
 } | {
     type: 'ping';
+};
+
+export type WorkChatRef = {
+    instanceId: string;
+    threadId: VoiceId;
+    type: 'work';
 };
 
 export type Workspace = {
@@ -4804,6 +5042,122 @@ export type OutcomesGetResponses = {
 
 export type OutcomesGetResponse = OutcomesGetResponses[keyof OutcomesGetResponses];
 
+export type HistoryCapabilitiesData = {
+    body: GetChatCapabilitiesCall;
+    path?: never;
+    query?: never;
+    url: '/api/chat-history/capabilities';
+};
+
+export type HistoryCapabilitiesErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type HistoryCapabilitiesError = HistoryCapabilitiesErrors[keyof HistoryCapabilitiesErrors];
+
+export type HistoryCapabilitiesResponses = {
+    /**
+     * OK
+     */
+    200: GetChatCapabilitiesReply;
+};
+
+export type HistoryCapabilitiesResponse = HistoryCapabilitiesResponses[keyof HistoryCapabilitiesResponses];
+
+export type HistoryReadData = {
+    body: GetChatHistoryCall;
+    path?: never;
+    query?: never;
+    url: '/api/chat-history/read';
+};
+
+export type HistoryReadErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type HistoryReadError = HistoryReadErrors[keyof HistoryReadErrors];
+
+export type HistoryReadResponses = {
+    /**
+     * OK
+     */
+    200: GetChatHistoryReply;
+};
+
+export type HistoryReadResponse = HistoryReadResponses[keyof HistoryReadResponses];
+
+export type HistorySearchData = {
+    body: SearchChatHistoryCall;
+    path?: never;
+    query?: never;
+    url: '/api/chat-history/search';
+};
+
+export type HistorySearchErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type HistorySearchError = HistorySearchErrors[keyof HistorySearchErrors];
+
+export type HistorySearchResponses = {
+    /**
+     * OK
+     */
+    200: SearchChatHistoryReply;
+};
+
+export type HistorySearchResponse = HistorySearchResponses[keyof HistorySearchResponses];
+
+export type HistoryToolOutputData = {
+    body: GetStoredToolOutputCall;
+    path?: never;
+    query?: never;
+    url: '/api/chat-history/tool-output';
+};
+
+export type HistoryToolOutputErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type HistoryToolOutputError = HistoryToolOutputErrors[keyof HistoryToolOutputErrors];
+
+export type HistoryToolOutputResponses = {
+    /**
+     * OK
+     */
+    200: GetStoredToolOutputReply;
+};
+
+export type HistoryToolOutputResponse = HistoryToolOutputResponses[keyof HistoryToolOutputResponses];
+
 export type TerminalKillData = {
     body?: never;
     path: {
@@ -4985,6 +5339,259 @@ export type TerminalResizeResponses = {
 };
 
 export type TerminalResizeResponse = TerminalResizeResponses[keyof TerminalResizeResponses];
+
+export type PeersListData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/instances';
+};
+
+export type PeersListErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type PeersListError = PeersListErrors[keyof PeersListErrors];
+
+export type PeersListResponses = {
+    /**
+     * OK
+     */
+    200: PeerManager;
+};
+
+export type PeersListResponse = PeersListResponses[keyof PeersListResponses];
+
+export type PeersInviteData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/instances/invitations';
+};
+
+export type PeersInviteErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type PeersInviteError = PeersInviteErrors[keyof PeersInviteErrors];
+
+export type PeersInviteResponses = {
+    /**
+     * Created
+     */
+    201: PeerInvitationResult;
+};
+
+export type PeersInviteResponse = PeersInviteResponses[keyof PeersInviteResponses];
+
+export type PeersConnectData = {
+    body: PeerConnectWritable;
+    path?: never;
+    query?: never;
+    url: '/api/instances/connect';
+};
+
+export type PeersConnectErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type PeersConnectError = PeersConnectErrors[keyof PeersConnectErrors];
+
+export type PeersConnectResponses = {
+    /**
+     * OK
+     */
+    200: PeerManager;
+};
+
+export type PeersConnectResponse = PeersConnectResponses[keyof PeersConnectResponses];
+
+export type PeersApproveData = {
+    body: PeerConsent;
+    path: {
+        pairId: string;
+    };
+    query?: never;
+    url: '/api/instances/requests/{pairId}/approve';
+};
+
+export type PeersApproveErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type PeersApproveError = PeersApproveErrors[keyof PeersApproveErrors];
+
+export type PeersApproveResponses = {
+    /**
+     * OK
+     */
+    200: PeerManager;
+};
+
+export type PeersApproveResponse = PeersApproveResponses[keyof PeersApproveResponses];
+
+export type PeersRejectData = {
+    body?: never;
+    path: {
+        pairId: string;
+    };
+    query?: never;
+    url: '/api/instances/requests/{pairId}';
+};
+
+export type PeersRejectErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type PeersRejectError = PeersRejectErrors[keyof PeersRejectErrors];
+
+export type PeersRejectResponses = {
+    /**
+     * OK
+     */
+    200: PeerManager;
+};
+
+export type PeersRejectResponse = PeersRejectResponses[keyof PeersRejectResponses];
+
+export type PeersUnpairData = {
+    body?: never;
+    path: {
+        peerId: string;
+    };
+    query?: never;
+    url: '/api/instances/{peerId}';
+};
+
+export type PeersUnpairErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type PeersUnpairError = PeersUnpairErrors[keyof PeersUnpairErrors];
+
+export type PeersUnpairResponses = {
+    /**
+     * OK
+     */
+    200: PeerManager;
+};
+
+export type PeersUnpairResponse = PeersUnpairResponses[keyof PeersUnpairResponses];
+
+export type PeersRenameData = {
+    body: RenameEnvironment;
+    path: {
+        peerId: string;
+    };
+    query?: never;
+    url: '/api/instances/{peerId}';
+};
+
+export type PeersRenameErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type PeersRenameError = PeersRenameErrors[keyof PeersRenameErrors];
+
+export type PeersRenameResponses = {
+    /**
+     * OK
+     */
+    200: PeerManager;
+};
+
+export type PeersRenameResponse = PeersRenameResponses[keyof PeersRenameResponses];
+
+export type PeersProjectsData = {
+    body?: never;
+    path: {
+        peerId: string;
+    };
+    query?: never;
+    url: '/api/instances/{peerId}/projects';
+};
+
+export type PeersProjectsErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type PeersProjectsError = PeersProjectsErrors[keyof PeersProjectsErrors];
+
+export type PeersProjectsResponses = {
+    /**
+     * OK
+     */
+    200: Array<Workspace>;
+};
+
+export type PeersProjectsResponse = PeersProjectsResponses[keyof PeersProjectsResponses];
+
+export type ProjectFoldersListData = {
+    body?: never;
+    path?: never;
+    query?: {
+        directory?: string;
+    };
+    url: '/api/project-folders';
+};
+
+export type ProjectFoldersListErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type ProjectFoldersListError = ProjectFoldersListErrors[keyof ProjectFoldersListErrors];
+
+export type ProjectFoldersListResponses = {
+    /**
+     * OK
+     */
+    200: ProjectFolders;
+};
+
+export type ProjectFoldersListResponse = ProjectFoldersListResponses[keyof ProjectFoldersListResponses];
 
 export type SessionListCommandsData = {
     body?: never;
@@ -11792,256 +12399,3 @@ export type UsageGetResponses = {
 };
 
 export type UsageGetResponse = UsageGetResponses[keyof UsageGetResponses];
-
-export type PeersListData = {
-    body?: never;
-    path?: never;
-    query?: never;
-    url: '/api/instances';
-};
-
-export type PeersListErrors = {
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-};
-
-export type PeersListError = PeersListErrors[keyof PeersListErrors];
-
-export type PeersListResponses = {
-    /**
-     * OK
-     */
-    200: PeerManager;
-};
-
-export type PeersListResponse = PeersListResponses[keyof PeersListResponses];
-
-export type PeersInviteData = {
-    body?: never;
-    path?: never;
-    query?: never;
-    url: '/api/instances/invitations';
-};
-
-export type PeersInviteErrors = {
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-};
-
-export type PeersInviteError = PeersInviteErrors[keyof PeersInviteErrors];
-
-export type PeersInviteResponses = {
-    /**
-     * Created
-     */
-    201: PeerInvitationResult;
-};
-
-export type PeersInviteResponse = PeersInviteResponses[keyof PeersInviteResponses];
-
-export type PeersConnectData = {
-    body: PeerConnectWritable;
-    path?: never;
-    query?: never;
-    url: '/api/instances/connect';
-};
-
-export type PeersConnectErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-};
-
-export type PeersConnectError = PeersConnectErrors[keyof PeersConnectErrors];
-
-export type PeersConnectResponses = {
-    /**
-     * OK
-     */
-    200: PeerManager;
-};
-
-export type PeersConnectResponse = PeersConnectResponses[keyof PeersConnectResponses];
-
-export type PeersApproveData = {
-    body: PeerConsent;
-    path: {
-        pairId: string;
-    };
-    query?: never;
-    url: '/api/instances/requests/{pairId}/approve';
-};
-
-export type PeersApproveErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-};
-
-export type PeersApproveError = PeersApproveErrors[keyof PeersApproveErrors];
-
-export type PeersApproveResponses = {
-    /**
-     * OK
-     */
-    200: PeerManager;
-};
-
-export type PeersApproveResponse = PeersApproveResponses[keyof PeersApproveResponses];
-
-export type PeersRejectData = {
-    body?: never;
-    path: {
-        pairId: string;
-    };
-    query?: never;
-    url: '/api/instances/requests/{pairId}';
-};
-
-export type PeersRejectErrors = {
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-};
-
-export type PeersRejectError = PeersRejectErrors[keyof PeersRejectErrors];
-
-export type PeersRejectResponses = {
-    /**
-     * OK
-     */
-    200: PeerManager;
-};
-
-export type PeersRejectResponse = PeersRejectResponses[keyof PeersRejectResponses];
-
-export type PeersUnpairData = {
-    body?: never;
-    path: {
-        peerId: string;
-    };
-    query?: never;
-    url: '/api/instances/{peerId}';
-};
-
-export type PeersUnpairErrors = {
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-};
-
-export type PeersUnpairError = PeersUnpairErrors[keyof PeersUnpairErrors];
-
-export type PeersUnpairResponses = {
-    /**
-     * OK
-     */
-    200: PeerManager;
-};
-
-export type PeersUnpairResponse = PeersUnpairResponses[keyof PeersUnpairResponses];
-
-export type PeersRenameData = {
-    body: RenameEnvironment;
-    path: {
-        peerId: string;
-    };
-    query?: never;
-    url: '/api/instances/{peerId}';
-};
-
-export type PeersRenameErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-};
-
-export type PeersRenameError = PeersRenameErrors[keyof PeersRenameErrors];
-
-export type PeersRenameResponses = {
-    /**
-     * OK
-     */
-    200: PeerManager;
-};
-
-export type PeersRenameResponse = PeersRenameResponses[keyof PeersRenameResponses];
-
-export type PeersProjectsData = {
-    body?: never;
-    path: {
-        peerId: string;
-    };
-    query?: never;
-    url: '/api/instances/{peerId}/projects';
-};
-
-export type PeersProjectsErrors = {
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-};
-
-export type PeersProjectsError = PeersProjectsErrors[keyof PeersProjectsErrors];
-
-export type PeersProjectsResponses = {
-    /**
-     * OK
-     */
-    200: Array<Workspace>;
-};
-
-export type PeersProjectsResponse = PeersProjectsResponses[keyof PeersProjectsResponses];
-
-export type ProjectFoldersListData = {
-    body?: never;
-    path?: never;
-    query?: {
-        directory?: string;
-    };
-    url: '/api/project-folders';
-};
-
-export type ProjectFoldersListErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-};
-
-export type ProjectFoldersListError = ProjectFoldersListErrors[keyof ProjectFoldersListErrors];
-
-export type ProjectFoldersListResponses = {
-    /**
-     * OK
-     */
-    200: ProjectFolders;
-};
-
-export type ProjectFoldersListResponse = ProjectFoldersListResponses[keyof ProjectFoldersListResponses];

@@ -16,8 +16,13 @@ import { z } from 'zod';
 import type { BackendConfig } from '../app/config';
 import { CONFIG } from '../app/config.token';
 import { PeerSessions } from './peer-sessions';
-import { PeerHttp } from './peer-http';
+import { PeerHttp, PeerHttpError } from './peer-http';
 import type { PeerRecord } from '../db/peers.repository';
+import {
+  authenticatedRequest,
+  forwardAuthenticatedRequest,
+  type AuthenticatedRequest,
+} from '../app/authenticated-request';
 
 /** Streaming data plane. Every request captures its target and is checked again by the executing instance. */
 @Injectable()
@@ -93,14 +98,41 @@ export class PeerProxy {
       res.status(401).json({ error: 'Peer session renewal required' });
       return;
     }
-    await this.local(path, req, res, peerId);
+    const authority = path.startsWith('/api/chat-history/') ? authenticatedRequest(req) : undefined;
+    await this.local(
+      path,
+      req,
+      res,
+      peerId,
+      authority && {
+        identity: { kind: 'peer', token },
+        signal: authority.signal,
+        assertCurrent: () => {
+          authority.assertCurrent();
+          this.peers.authorize(token);
+        },
+      },
+    );
   }
 
   async self(path: string, req: Request, res: Response): Promise<void> {
     PeerProxy.checked(path, req.method);
-    await this.local(path, req, res);
+    await this.local(
+      path,
+      req,
+      res,
+      undefined,
+      path.startsWith('/api/chat-history/') ? authenticatedRequest(req) : undefined,
+    );
   }
-  private async local(path: string, req: Request, res: Response, peerId?: string): Promise<void> {
+  private async local(
+    path: string,
+    req: Request,
+    res: Response,
+    peerId?: string,
+    authority?: AuthenticatedRequest,
+  ): Promise<void> {
+    const forwarding = authority && forwardAuthenticatedRequest(authority, req.method, path);
     const controller = new AbortController(),
       abort = () => controller.abort();
     res.once('close', abort);
@@ -118,6 +150,7 @@ export class PeerProxy {
             headers: {
               ...PeerProxy.requestHeaders(req.headers),
               authorization: `Bearer ${this.config.token}`,
+              ...forwarding?.headers,
               ...(body ? { 'content-length': body.length } : {}),
             },
           },
@@ -129,6 +162,7 @@ export class PeerProxy {
       });
       await this.response(upstream, res);
     } finally {
+      forwarding?.release();
       res.off('close', abort);
       untrack();
     }
@@ -164,6 +198,59 @@ export class PeerProxy {
       return workspaces;
     } finally {
       response.destroy();
+    }
+  }
+  /** Bounded read-only history transport. Callers parse the operation's exact reply before consuming it. */
+  async history(
+    peerId: string,
+    deviceId: string | undefined,
+    operation: 'capabilities' | 'read' | 'search' | 'tool-output',
+    value: unknown,
+    assertCurrent: () => void,
+    signal?: AbortSignal,
+  ): Promise<{ status: number; value: unknown }> {
+    const path = '/api/chat-history/' + operation;
+    PeerProxy.checked(path, 'POST');
+    assertCurrent();
+    const peer = this.peers.target(peerId, deviceId);
+    const controller = new AbortController();
+    const untrack = this.peers.track(peerId, () => controller.abort());
+    let response: IncomingMessage | undefined;
+    try {
+      response = await this.fetch(peer, deviceId, {
+        path,
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: Buffer.from(JSON.stringify(value)),
+        replayable: true,
+        signal: signal ? AbortSignal.any([signal, controller.signal]) : controller.signal,
+      });
+      assertCurrent();
+      this.assertTarget(peer, deviceId);
+      const buffers: Buffer[] = [];
+      let bytes = 0;
+      for await (const part of response) {
+        assertCurrent();
+        this.assertTarget(peer, deviceId);
+        const buffer = Buffer.from(part as Uint8Array);
+        bytes += buffer.length;
+        if (bytes > 1024 * 1024) throw new ServiceUnavailableException('History reply exceeds its limit.');
+        buffers.push(buffer);
+      }
+      assertCurrent();
+      this.assertTarget(peer, deviceId);
+      const status = response.statusCode ?? 502;
+      if (status !== 200) return { status, value: undefined };
+      if (!/^application\/(?:json|[^;\s]+\+json)(?:;|$)/i.test(String(response.headers['content-type'])))
+        throw new ServiceUnavailableException('History reply is not JSON.');
+      return { status, value: JSON.parse(Buffer.concat(buffers).toString('utf8')) as unknown };
+    } catch (error) {
+      if (error instanceof PeerHttpError && (error.status === 401 || error.status === 403))
+        throw new ForbiddenException('The peer denied history access.');
+      throw error;
+    } finally {
+      response?.destroy();
+      untrack();
     }
   }
   /** One call to the peer with a session that is renewed once when the peer asks for it. */

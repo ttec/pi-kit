@@ -8,7 +8,7 @@ import {
   type RemoteAccessRequest,
   type StoredDeviceGrant,
 } from '@pi-kit/protocol';
-import { randomBytes, randomInt } from 'node:crypto';
+import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { RemoteAccessGateway, RemoteAccessOptions } from './remote-access';
 import { RemoteAccessStores } from './remote-access-store';
@@ -44,6 +44,7 @@ export class RemoteGateway implements RemoteAccessGateway {
   private readonly peers: PeerTransport;
   private readonly files: RendererFiles;
   private timer?: ReturnType<typeof setInterval>;
+  private epoch = randomUUID();
 
   constructor(
     private readonly options: Pick<RemoteAccessOptions, 'rendererRoot' | 'backend' | 'grants' | 'cookieScope'> & {
@@ -90,6 +91,7 @@ export class RemoteGateway implements RemoteAccessGateway {
       this.pairCookie = `__Host-pi-kit-${id}-pair`;
     }
     if (this.server) throw new Error('Gateway already listening');
+    this.epoch = randomUUID();
     this.devices.clear();
     for (const grant of grants) this.devices.set(grant.id, { ...grant, streams: new Set() });
     const server = createServer((req, res) => {
@@ -214,7 +216,11 @@ export class RemoteGateway implements RemoteAccessGateway {
         Http.setCookie(res, this.deviceCookie, Http.cookie(req, this.deviceCookie), COOKIE_SECONDS);
         device.cookieRenewedAt = Date.now();
       }
-      return this.proxy.forward(req, res, { deviceId: device.id, streams: device.streams });
+      return this.proxy.forward(req, res, {
+        deviceId: device.id,
+        deviceContext: { grantHash: device.cookieHash, gatewayEpoch: this.epoch },
+        streams: device.streams,
+      });
     }
     if (!['GET', 'HEAD'].includes(req.method ?? '')) return Http.json(res, 405, { error: 'Method not allowed' });
     if (path === '/phone' || (path === '/' && !device)) return this.files.pairingPage(res, req.method === 'HEAD');

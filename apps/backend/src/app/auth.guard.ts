@@ -1,4 +1,4 @@
-import { timingSafeEqual } from 'node:crypto';
+import { randomUUID, timingSafeEqual } from 'node:crypto';
 import {
   applyDecorators,
   CanActivate,
@@ -12,6 +12,7 @@ import { Reflector } from '@nestjs/core';
 import { ApiExtension } from '@nestjs/swagger';
 import { CONFIG } from './config.token';
 import type { BackendConfig } from './config';
+import { authenticateRequest } from './authenticated-request';
 
 export const IS_PUBLIC = 'pi-kit:public';
 /** Marks a route as exempt from the bearer token. Use sparingly. */
@@ -21,6 +22,7 @@ export const Public = () => applyDecorators(SetMetadata(IS_PUBLIC, true), ApiExt
 @Injectable()
 export class BearerTokenGuard implements CanActivate {
   private readonly expected: Buffer;
+  private readonly epoch = randomUUID();
 
   constructor(
     private readonly reflector: Reflector,
@@ -40,6 +42,12 @@ export class BearerTokenGuard implements CanActivate {
     if (given.length !== this.expected.length || !timingSafeEqual(given, this.expected)) {
       throw new UnauthorizedException();
     }
+    authenticateRequest(
+      context.switchToHttp().getRequest(),
+      context.switchToHttp().getResponse(),
+      this.expected.toString(),
+      this.epoch,
+    );
     return true;
   }
 }

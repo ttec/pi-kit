@@ -20,20 +20,31 @@ import { ThreadsService } from './threads.service';
 import { WorkspacesController } from './workspaces.controller';
 import { WorktreeController } from './worktree.controller';
 import { WorkHistorySource } from './work-history-source.service';
+import { PeersModule } from '../peers/peers.module';
+import { HistoryController } from './history.controller';
+import { HistoryReaderService } from './history-reader.service';
 
 /**
  * Threads and what hangs off them: the sidebar's list and status stream, the projects, the app's own settings,
  * worktrees, outcomes.
  */
 @Module({
-  imports: [DbModule, PiModule, TerminalModule, FolderChangesModule, SnapshotsModule],
-  controllers: [ThreadsController, WorkspacesController, AppSettingsController, WorktreeController, OutcomesController],
+  imports: [DbModule, PiModule, TerminalModule, FolderChangesModule, SnapshotsModule, PeersModule],
+  controllers: [
+    ThreadsController,
+    WorkspacesController,
+    AppSettingsController,
+    WorktreeController,
+    OutcomesController,
+    HistoryController,
+  ],
   providers: [
     ThreadsService,
     ThreadStatusService,
     WorktreeService,
     OutcomesService,
     WorkHistorySource,
+    HistoryReaderService,
     {
       provide: HistorySnapshots,
       inject: [HistoryMetadataRepository, RedactionService],
@@ -59,6 +70,7 @@ import { WorkHistorySource } from './work-history-source.service';
     OutcomesService,
     ChatHistoryService,
     StoredToolOutputService,
+    HistoryReaderService,
   ],
 })
 export class ThreadsModule {}
