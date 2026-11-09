@@ -1,5 +1,5 @@
 import { Language } from '@pi-kit/i18n';
-import { computed, inject } from '@angular/core';
+import { computed, inject, type Signal } from '@angular/core';
 import type { CopilotChatAudioRecorder } from '@copilotkit/angular';
 import { patchState, signalStore, withComputed, withHooks, withMethods, withProps, withState } from '@ngrx/signals';
 import { rxMethod } from '@ngrx/signals/rxjs-interop';
@@ -34,6 +34,7 @@ import {
   type TranscribeStatus,
   TranscribeStreamEventSchema,
   type TranscriptSoFar,
+  type VoiceSurfaceCaptureClaim,
   emptyTranscript,
   mergePartial,
   transcriptText,
@@ -43,9 +44,26 @@ import { fromEvent, merge, tap } from 'rxjs';
 import { ChatStore } from './chat.store';
 
 import { type PcmTap, VoiceCapture } from './voice-capture';
+import { VoiceSurfaceCapture } from './voice-chat/voice-surface-capture';
+import { bounded, VoiceDeadline } from './voice-chat/voice-control-requests';
 import { VOICE_POLICY } from './voice-policy';
 
 export type PttMode = 'hold' | 'toggle';
+const dictationAbortMs = 5000;
+
+interface DictationRecorderHost {
+  readonly recorderWanted: Signal<boolean>;
+  attachRecorder(recorder: CopilotChatAudioRecorder | undefined): void;
+  detach(): void;
+  retireRecorder(recorder: CopilotChatAudioRecorder): void;
+  waitForUnmount(signal: AbortSignal): Promise<void> | undefined;
+}
+
+interface DictationAttempt {
+  readonly claim: VoiceSurfaceCaptureClaim;
+  readonly controller: AbortController;
+  readonly host: DictationRecorderHost;
+}
 
 interface VoiceState {
   // ---- the user's choices (pi-kit's database, Settings › Voice)
@@ -182,17 +200,19 @@ export const VoiceStore = signalStore(
     const dialogs = inject(DialogStore);
     const toasts = inject(ToastStore);
     const capture = inject(VoiceCapture);
+    const surfaceCapture = inject(VoiceSurfaceCapture);
 
     /** Everything that is not state: the recorder, the live session, the timers. */
     const run = {
+      host: undefined as DictationRecorderHost | undefined,
       recorder: undefined as CopilotChatAudioRecorder | undefined,
+      attempt: undefined as DictationAttempt | undefined,
       /** What the recorder's `error` output said since it was mounted (CopilotKit's own start() may fail before the store looks). */
       recorderError: undefined as Error | undefined,
       recorderErrors: undefined as { unsubscribe(): void } | undefined,
-      waiters: [] as ((r: CopilotChatAudioRecorder) => void)[],
+      provideRecorder: undefined as ((r: CopilotChatAudioRecorder) => void) | undefined,
       startedAt: 0,
       stopRequested: false,
-      cancelRequested: false,
       pttDown: undefined as { code: string; key: string } | undefined,
       liveId: undefined as string | undefined,
       liveFailed: undefined as string | undefined,
@@ -263,8 +283,24 @@ export const VoiceStore = signalStore(
       }, store._policy.errorMs);
     }
 
-    function finish(): void {
+    function current(attempt: DictationAttempt): boolean {
+      return run.attempt === attempt && !attempt.controller.signal.aborted;
+    }
+
+    function release(attempt: DictationAttempt): void {
+      if (run.attempt !== attempt) return;
+      run.attempt = undefined;
+      run.pttDown = undefined;
+      attempt.controller.abort();
+      attempt.claim.release();
+    }
+
+    function finish(attempt: DictationAttempt): void {
+      if (run.attempt !== attempt) return;
+      const recorder = forgetRecorder();
+      if (recorder) attempt.host.retireRecorder(recorder);
       patchState(store, { phase: 'idle', recorderWanted: false, partial: '', byKey: false });
+      release(attempt);
     }
 
     function friendly(error: unknown): string {
@@ -275,49 +311,135 @@ export const VoiceStore = signalStore(
       return text;
     }
 
-    /** The input container tells us here which recorder CopilotKit mounted (one while `recorderWanted` is set, none otherwise). */
-    function attachRecorder(recorder: CopilotChatAudioRecorder | undefined): void {
+    function forgetRecorder(): CopilotChatAudioRecorder | undefined {
+      const recorder = run.recorder;
       run.recorderErrors?.unsubscribe();
-      run.recorder = recorder;
+      run.recorderErrors = undefined;
+      run.recorder = undefined;
       run.recorderError = undefined;
+      return recorder;
+    }
+
+    /** Bind the root attempt to the whole composer, including permission before the recorder exists. */
+    function connectRecorderHost(): Pick<DictationRecorderHost, 'recorderWanted' | 'attachRecorder' | 'detach'> {
+      run.host?.detach();
+      const retired = new WeakSet<CopilotChatAudioRecorder>();
+      let mounted: CopilotChatAudioRecorder | undefined;
+      let unmount: { observed: Promise<void>; resolve(): void } | undefined;
+      const host: DictationRecorderHost = {
+        recorderWanted: computed(() => store.recorderWanted() && run.attempt?.host === host),
+        attachRecorder(recorder) {
+          if (run.host !== host || (recorder && retired.has(recorder))) return;
+          mounted = recorder;
+          if (!recorder) {
+            const previous = unmount;
+            unmount = undefined;
+            previous?.resolve();
+          }
+          const attempt = run.attempt;
+          if (recorder === run.recorder) return;
+          if (run.recorder && attempt?.host === host && host.recorderWanted() && store.phase() !== 'transcribing') {
+            retireAttempt(attempt);
+          }
+          if (
+            recorder &&
+            attempt?.host === host &&
+            current(attempt) &&
+            host.recorderWanted() &&
+            store.phase() !== 'transcribing'
+          )
+            bindRecorder(recorder);
+          else if (recorder) host.retireRecorder(recorder);
+        },
+        detach() {
+          if (run.host !== host) return;
+          run.host = undefined;
+          const attempt = run.attempt;
+          if (attempt?.host === host) retireAttempt(attempt);
+        },
+        retireRecorder(recorder) {
+          retired.add(recorder);
+          // Keep recorder mode off until the host sees its old child unmount. A rapid restart can
+          // otherwise coalesce the mode changes and leave the permanently disposed child mounted.
+          if (mounted === recorder && !unmount) {
+            let resolve!: () => void;
+            const observed = new Promise<void>((complete) => {
+              resolve = complete;
+            });
+            unmount = { observed, resolve };
+          }
+          recorder.dispose();
+        },
+        waitForUnmount(signal) {
+          const previous = unmount;
+          return previous && bounded(() => previous.observed, store._policy.readyWaitMs, signal);
+        },
+      };
+      run.host = host;
+      return host;
+    }
+
+    function bindRecorder(recorder: CopilotChatAudioRecorder): void {
+      forgetRecorder();
+      run.recorder = recorder;
       // Listen from the first moment: the reason (permission denied, no microphone) comes out of the recorder's `error` output, and
       // CopilotKit's input starts the recorder as soon as it is mounted, so the failure can be out before the store asks.
-      run.recorderErrors = recorder?.error.subscribe((error) => {
+      run.recorderErrors = recorder.error.subscribe((error) => {
+        if (run.recorder !== recorder) return;
         run.recorderError = error;
       });
-      if (recorder) for (const wake of run.waiters.splice(0)) wake(recorder);
+      run.provideRecorder?.(recorder);
     }
 
     /** Resolves once the recorder has its stream; rejects when it gave up (permission denied, no microphone) or nothing happened in time. */
-    function recording(recorder: CopilotChatAudioRecorder): Promise<void> {
+    function recording(recorder: CopilotChatAudioRecorder, signal: AbortSignal): Promise<void> {
       return new Promise((resolve, reject) => {
         const started = Date.now();
-        const look = (): void => {
-          if (run.recorderError) return reject(run.recorderError);
-          if (recorder.getState() === 'recording') return resolve();
-          if (Date.now() - started > store._policy.readyWaitMs)
-            return reject(new Error(translate('chat.voiceStore.theMicrophoneDidNotStart')));
-          setTimeout(look, 25);
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const done = (error?: Error) => {
+          clearTimeout(timer);
+          signal.removeEventListener('abort', abort);
+          if (error) reject(error);
+          else resolve();
         };
+        const abort = () => done(signal.reason);
+        const look = (): void => {
+          if (run.recorderError) return done(run.recorderError);
+          if (recorder.getState() === 'recording') return done();
+          if (Date.now() - started > store._policy.readyWaitMs)
+            return done(new Error(translate('chat.voiceStore.theMicrophoneDidNotStart')));
+          timer = setTimeout(look, 25);
+        };
+        signal.addEventListener('abort', abort, { once: true });
         look();
       });
     }
 
-    function recorderReady(): Promise<CopilotChatAudioRecorder> {
+    function recorderReady(signal: AbortSignal): Promise<CopilotChatAudioRecorder> {
       if (run.recorder) return Promise.resolve(run.recorder);
       return new Promise((resolve, reject) => {
-        const timer = setTimeout(
-          () => reject(new Error(translate('chat.voiceStore.theRecorderDidNotStart'))),
-          store._policy.readyWaitMs,
-        );
-        run.waiters.push((recorder) => {
+        const cleanup = () => {
           clearTimeout(timer);
+          signal.removeEventListener('abort', abort);
+          run.provideRecorder = undefined;
+        };
+        const abort = () => {
+          cleanup();
+          reject(signal.reason);
+        };
+        const timer = setTimeout(() => {
+          cleanup();
+          reject(new Error(translate('chat.voiceStore.theRecorderDidNotStart')));
+        }, store._policy.readyWaitMs);
+        signal.addEventListener('abort', abort, { once: true });
+        run.provideRecorder = (recorder) => {
+          cleanup();
           resolve(recorder);
-        });
+        };
       });
     }
 
-    async function openLive(): Promise<void> {
+    async function openLive(attempt: DictationAttempt): Promise<void> {
       run.liveId = undefined;
       run.liveFailed = undefined;
       run.transcript = emptyTranscript();
@@ -325,6 +447,10 @@ export const VoiceStore = signalStore(
         const id = await unwrap(
           transcribeStartLive({ client: api.client, query: { language: store.forcedLanguage() }, signal: undefined }),
         ).then(({ id }) => id);
+        if (!current(attempt)) {
+          abortLive(id);
+          return;
+        }
         const watch = new AbortController();
         run.liveId = id;
         run.watch = watch;
@@ -337,6 +463,7 @@ export const VoiceStore = signalStore(
             sseMaxRetryAttempts: 1,
           });
           for await (const data of stream) {
+            if (!current(attempt) || run.liveId !== id) break;
             const parsed = TranscribeStreamEventSchema.safeParse(data);
             if (!parsed.success) continue;
             const event = parsed.data;
@@ -347,73 +474,131 @@ export const VoiceStore = signalStore(
             } else if (event.type === 'error') run.liveFailed = event.message;
           }
         })().catch(() => undefined);
-        run.tap = await capture.openTap((chunk) => {
+        const tap = await capture.openTap((chunk) => {
+          if (!current(attempt) || run.liveId !== id) return;
           // One request at a time, in order: the engine reads the chunks as a stream.
           run.sends = run.sends
-            .then(() =>
-              unwrap(
+            .then(() => {
+              if (!current(attempt) || run.liveId !== id) return;
+              return unwrap(
                 transcribeChunk({
                   client: api.client,
                   path: { id },
+                  signal: attempt.controller.signal,
                   body: new Blob([new Uint8Array(floatToPcm16Bytes(chunk))], { type: 'application/octet-stream' }),
                 }),
-              ),
-            )
-            .catch((error) => void (run.liveFailed ??= errorMessage(error)));
-        });
+              );
+            })
+            .catch((error) => {
+              if (current(attempt) && run.liveId === id) run.liveFailed ??= errorMessage(error);
+            });
+        }, attempt.controller.signal);
+        if (current(attempt) && run.liveId === id) run.tap = tap;
+        else await tap.stop();
       } catch (error) {
+        if (!current(attempt)) return;
         // Live is a nicety: the recorder's own recording is uploaded when the user is done.
         run.liveFailed = errorMessage(error);
         await dropLive();
       }
     }
 
-    async function dropLive(): Promise<void> {
+    function abortLive(id: string): void {
+      // This exact server session has its own cleanup deadline and cannot hold the local capture claim.
+      // If the request cannot reach the server, the server's idle expiry still retires it.
+      void bounded(
+        (signal) => unwrap(transcribeAbort({ client: api.client, path: { id }, signal })),
+        dictationAbortMs,
+      ).catch(() => undefined);
+    }
+
+    function dropLive(): Promise<void> {
       const id = run.liveId;
-      run.liveId = undefined;
-      run.watch?.abort();
-      run.watch = undefined;
       const tap = run.tap;
+      const watch = run.watch;
+      run.liveId = undefined;
+      run.watch = undefined;
       run.tap = undefined;
-      await tap?.stop().catch(() => undefined);
-      if (id) await unwrap(transcribeAbort({ client: api.client, path: { id } })).catch(() => undefined);
+      run.sends = Promise.resolve();
+      watch?.abort();
+      if (id) abortLive(id);
+      return tap?.stop() ?? Promise.resolve();
+    }
+
+    function retireAttempt(attempt: DictationAttempt, failure?: { error: unknown }): void {
+      if (run.attempt !== attempt) return;
+      const recorder = forgetRecorder();
+      // Aborting the tap stops its tracks immediately. The context may finish closing separately.
+      attempt.controller.abort();
+      void dropLive().catch(() => console.warn('Dictation audio cleanup failed.'));
+      try {
+        if (recorder) attempt.host.retireRecorder(recorder);
+      } catch (error) {
+        failure ??= { error };
+      }
+      if (failure) {
+        fail(failure.error);
+        release(attempt);
+      } else {
+        finish(attempt);
+      }
     }
 
     async function start(byKey: boolean): Promise<void> {
-      if (store.active() || !chat.threadId()) return;
+      const host = run.host;
+      if (!host || run.attempt || store.active() || !chat.threadId()) return;
+      const claim = surfaceCapture.acquire('dictation');
+      if (!claim) {
+        run.pttDown = undefined;
+        toasts.show('info', translate('chat.voiceConversation.endVoiceChatFirst'));
+        return;
+      }
+      const attempt = (run.attempt = { claim, controller: new AbortController(), host });
+      const { signal } = attempt.controller;
       clearTimeout(run.errorTimer);
       run.stopRequested = false;
-      run.cancelRequested = false;
       // "Starting" from the first instant: a key let go while the status is still being asked for must still end the recording.
       patchState(store, { error: undefined, partial: '', byKey, phase: 'starting' });
       if (!store.status()) await loadStatus();
+      if (!current(attempt)) return;
       if (store.status()?.model.state !== 'ready') {
         // The first use: ask before anything is downloaded. The hint row has the button.
         patchState(store, { phase: 'setup', recorderWanted: false });
         if (store.status()?.model.state === 'downloading')
           run.poll = setTimeout(() => void loadStatus(), store._policy.statusPollMs);
+        release(attempt);
         return;
       }
-      patchState(store, { recorderWanted: true });
       try {
         const access = await window.piKit?.requestMicrophone?.();
+        if (!current(attempt)) return;
         if (access && !access.granted)
           throw new Error(access.message ?? translate('chat.voiceStore.microphoneAccessIsOffForPiKit'));
-        const recorder = await recorderReady();
+        const unmount = host.waitForUnmount(signal);
+        if (unmount) await unmount;
+        if (!current(attempt)) return;
+        patchState(store, { recorderWanted: true });
+        const recorder = await recorderReady(signal);
+        if (!current(attempt)) return;
         // CopilotKit's input starts the recorder itself when its mode flips to transcribe; this start() then returns at once while that
         // one is still asking for the microphone, so wait until the recorder says it is recording (stop() rejects before that).
         await recorder.start();
-        await recording(recorder);
+        if (!current(attempt)) return;
+        await recording(recorder, signal);
+        if (!current(attempt)) return;
         run.startedAt = Date.now();
-        if (store.live()) await openLive();
-        if (run.cancelRequested) return void (await cancel());
+        if (store.live()) await openLive(attempt);
+        if (!current(attempt)) return;
         patchState(store, { phase: 'listening' });
         // The key was let go (or the button pressed again) while the microphone was starting.
         if (run.stopRequested) await stop();
       } catch (error) {
-        await dropLive();
-        if (run.recorder) await run.recorder.stop().catch(() => undefined);
-        fail(error);
+        if (current(attempt)) {
+          retireAttempt(attempt, {
+            error:
+              error instanceof VoiceDeadline ? new Error(translate('chat.voiceStore.theRecorderDidNotStart')) : error,
+          });
+        }
       }
     }
 
@@ -430,6 +615,8 @@ export const VoiceStore = signalStore(
 
     /** Finishes the recording: the transcript goes into the composer. */
     async function stop(): Promise<void> {
+      const attempt = run.attempt;
+      if (!attempt || !current(attempt)) return;
       if (store.phase() === 'starting') {
         run.stopRequested = true;
         return;
@@ -441,9 +628,11 @@ export const VoiceStore = signalStore(
         const recorder = run.recorder;
         if (!recorder) throw new Error(translate('chat.voiceStore.theRecorderIsGone'));
         const blob = await recorder.stop();
+        if (!current(attempt)) return;
         if (spoke < MIN_SPEECH_MS) {
           await dropLive();
-          finish();
+          if (!current(attempt)) return;
+          finish(attempt);
           toasts.show(
             'info',
             store.pttMode() === 'hold'
@@ -455,38 +644,44 @@ export const VoiceStore = signalStore(
         let text: string;
         const id = run.liveId;
         if (id && !run.liveFailed) {
-          await run.tap?.stop();
+          const tap = run.tap;
           run.tap = undefined;
+          await tap?.stop();
+          if (!current(attempt)) return;
           await run.sends;
+          if (!current(attempt)) return;
           text = run.liveFailed
-            ? await uploaded(blob)
-            : (await unwrap(transcribeEnd({ client: api.client, path: { id } }))).text;
+            ? await uploaded(blob, attempt)
+            : (await unwrap(transcribeEnd({ client: api.client, path: { id }, signal: attempt.controller.signal })))
+                .text;
+          if (!current(attempt)) return;
           run.liveId = undefined;
           run.watch?.abort();
+          run.watch = undefined;
         } else {
-          await dropLive();
-          text = await uploaded(blob);
+          text = await uploaded(blob, attempt);
         }
-        if (run.cancelRequested) return finish();
-        finish();
+        if (!current(attempt)) return;
+        finish(attempt);
         await deliver(text);
       } catch (error) {
-        await dropLive();
-        fail(error);
+        if (current(attempt)) retireAttempt(attempt, { error });
       }
     }
 
     /** The fallback: the recorder's blob, decoded by the browser, as a WAV. */
-    async function uploaded(blob: Blob): Promise<string> {
+    async function uploaded(blob: Blob, attempt: DictationAttempt): Promise<string> {
       await dropLive();
+      if (!current(attempt)) return '';
       const { samples, sampleRate } = await capture.decode(blob);
+      if (!current(attempt)) return '';
       return (
         await unwrap(
           transcribeRecording({
             client: api.client,
             body: new Blob([new Uint8Array(encodeWav16(samples, sampleRate))], { type: 'audio/wav' }),
             query: { language: store.forcedLanguage() },
-            signal: undefined,
+            signal: attempt.controller.signal,
           }),
         )
       ).text;
@@ -499,17 +694,12 @@ export const VoiceStore = signalStore(
       if (store.sendWhenDone()) await chat.submit();
     }
 
-    /** Esc while listening: the recording is thrown away. */
-    async function cancel(): Promise<void> {
-      if (store.phase() === 'starting') {
-        run.cancelRequested = true;
-        return;
-      }
-      if (store.phase() !== 'listening') return;
-      run.cancelRequested = true;
-      await dropLive();
-      await run.recorder?.stop().catch(() => undefined);
-      finish();
+    /** Esc cancels both permission/startup and an ongoing recording. */
+    function cancel(): Promise<void> {
+      const attempt = run.attempt;
+      const phase = store.phase();
+      if (attempt && current(attempt) && (phase === 'starting' || phase === 'listening')) retireAttempt(attempt);
+      return Promise.resolve();
     }
 
     /** The microphone button: start, or finish. */
@@ -523,6 +713,7 @@ export const VoiceStore = signalStore(
 
     /** Voice is for the composer: not behind a dialog, the settings or the command palette, and not in the terminal. */
     const allowed = (event: KeyboardEvent): boolean =>
+      !!run.host &&
       !!chat.threadId() &&
       !ui.settings() &&
       !ui.palette() &&
@@ -530,7 +721,8 @@ export const VoiceStore = signalStore(
       !(event.target as HTMLElement | null)?.closest?.('.xterm');
 
     function onKeyDown(event: KeyboardEvent): void {
-      if (event.key === 'Escape' && store.phase() === 'listening') return void cancel();
+      if (event.key === 'Escape' && (store.phase() === 'starting' || store.phase() === 'listening'))
+        return void cancel();
       if (!eventMatches(store.combo(), event) || !allowed(event)) return;
       // ⌥Space would type a no-break space into the textarea.
       event.preventDefault();
@@ -580,7 +772,7 @@ export const VoiceStore = signalStore(
       acceptDownload,
       dismissSetup,
       removeModel,
-      attachRecorder,
+      connectRecorderHost,
       start,
       stop,
       cancel,
@@ -591,12 +783,20 @@ export const VoiceStore = signalStore(
       },
       _bindKeys: () =>
         bindKeys(merge(fromEvent(document, 'keydown'), fromEvent(document, 'keyup'), fromEvent(window, 'blur'))),
+      _destroyCapture() {
+        run.host?.detach();
+        clearTimeout(run.poll);
+        clearTimeout(run.errorTimer);
+      },
     };
   }),
   withHooks({
     onInit(store) {
       void store.loadPersisted();
       store._bindKeys();
+    },
+    onDestroy(store) {
+      store._destroyCapture();
     },
   }),
 );

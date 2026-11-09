@@ -10,7 +10,7 @@ overrides:
 patchedDependencies:
   '@a2ui/web_core@0.10.4': 8dd26328e1c61cce157d450f6076121bc8696061f7d3c0e8a69e242ec86dca0e
   '@ag-ui/client@1.0.2': 6bc522a940d6bae16e09e97f32c1d7c29e1ae13dae30b3311ce83bab7705846f
-  '@copilotkit/angular@0.6.0': 226f72acf646d5c0e341b2f4998fd9b43f4a781c0ee4922df3b40e2c00cb2fbe
+  '@copilotkit/angular@0.6.0': cb28f89eb6d198e4646a7c4491ad1f84d520e8b38350b84ab615990ef1f81ecf
   '@copilotkit/core@1.79.1': e6cd8152c9719783cfbecb2d02128659cc0c22aa74208ce877587f8242e61c56
   zod-to-json-schema@3.25.2: cd2ce6230b359650273558f02a8d8421fa374506bca463b3c3056a5010264a25
 
@@ -50,7 +50,7 @@ importers:
         version: 22.2.3(@angular/common@22.2.3(@angular/core@22.2.3(@angular/compiler@22.2.3)(rxjs@7.8.1)(zone.js@0.16.3))(rxjs@7.8.1))(@angular/core@22.2.3(@angular/compiler@22.2.3)(rxjs@7.8.1)(zone.js@0.16.3))(@angular/platform-browser@22.2.3(@angular/common@22.2.3(@angular/core@22.2.3(@angular/compiler@22.2.3)(rxjs@7.8.1)(zone.js@0.16.3))(rxjs@7.8.1))(@angular/core@22.2.3(@angular/compiler@22.2.3)(rxjs@7.8.1)(zone.js@0.16.3)))(rxjs@7.8.1)
       '@copilotkit/angular':
         specifier: 0.6.0
-        version: 0.6.0(patch_hash=226f72acf646d5c0e341b2f4998fd9b43f4a781c0ee4922df3b40e2c00cb2fbe)(9a21d114eb24efcd0b5db08e3ef0a1a5)
+        version: 0.6.0(patch_hash=cb28f89eb6d198e4646a7c4491ad1f84d520e8b38350b84ab615990ef1f81ecf)(9a21d114eb24efcd0b5db08e3ef0a1a5)
       '@copilotkit/core':
         specifier: 1.79.1
         version: 1.79.1(patch_hash=e6cd8152c9719783cfbecb2d02128659cc0c22aa74208ce877587f8242e61c56)(@ag-ui/core@1.0.2(zod@4.6.7))(zod@4.6.7)
@@ -13223,7 +13223,7 @@ snapshots:
 
   '@colordx/core@5.8.0': {}
 
-  '@copilotkit/angular@0.6.0(patch_hash=226f72acf646d5c0e341b2f4998fd9b43f4a781c0ee4922df3b40e2c00cb2fbe)(9a21d114eb24efcd0b5db08e3ef0a1a5)':
+  '@copilotkit/angular@0.6.0(patch_hash=cb28f89eb6d198e4646a7c4491ad1f84d520e8b38350b84ab615990ef1f81ecf)(9a21d114eb24efcd0b5db08e3ef0a1a5)':
     dependencies:
       '@a2ui/web_core': 0.10.4(patch_hash=8dd26328e1c61cce157d450f6076121bc8696061f7d3c0e8a69e242ec86dca0e)
       '@ag-ui/client': 1.0.2(patch_hash=6bc522a940d6bae16e09e97f32c1d7c29e1ae13dae30b3311ce83bab7705846f)

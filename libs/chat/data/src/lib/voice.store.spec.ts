@@ -1,5 +1,6 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { CopilotChatAudioRecorder } from '@copilotkit/angular';
 import {
   appSettingsSetSetting,
   appSettingsSettings,
@@ -18,9 +19,25 @@ import type { TranscribeStatus } from '@pi-kit/protocol';
 import { ChatStore } from './chat.store';
 
 import { VoiceCapture } from './voice-capture';
+import {
+  VoiceConversationAudio,
+  VoiceConversationControl,
+  VoiceConversationHistory,
+} from './voice-chat/voice-conversation-ports';
+import { VoiceConversationStore } from './voice-chat/voice-conversation.store';
+import { VoiceSurfaceCapture } from './voice-chat/voice-surface-capture';
 import { VoiceStore } from './voice.store';
 
 const tapStop = vi.fn(async () => undefined);
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((complete, fail) => {
+    resolve = complete;
+    reject = fail;
+  });
+  return { promise, resolve, reject };
+}
 let tapOnChunk: ((pcm: Float32Array) => void) | undefined;
 const capture = {
   openTap: vi.fn(async (onChunk: (pcm: Float32Array) => void) => {
@@ -51,6 +68,124 @@ const status = (
   python: { available: null },
   languages: ['en', 'de'],
   loaded: false,
+});
+
+describe('CopilotKit recorder cleanup', () => {
+  it('stops a stream that resolves after its recorder has been destroyed', async () => {
+    const pending = deferred<MediaStream>();
+    const stop = vi.fn();
+    const stream = { getTracks: () => [{ stop }] } as unknown as MediaStream;
+    const descriptor = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices');
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia: () => pending.promise },
+    });
+    const context = vi.fn(function () {
+      throw new Error('The retired recorder must not allocate audio resources.');
+    });
+    vi.stubGlobal('AudioContext', context);
+    try {
+      const fixture = TestBed.createComponent(CopilotChatAudioRecorder);
+      const started = fixture.componentInstance.start();
+      fixture.destroy();
+      pending.resolve(stream);
+      await expect(started).resolves.toBeUndefined();
+      expect(context).not.toHaveBeenCalled();
+      expect(stop).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+      if (descriptor) Object.defineProperty(navigator, 'mediaDevices', descriptor);
+      else Reflect.deleteProperty(navigator, 'mediaDevices');
+    }
+  });
+
+  it('ignores a late permission denial after repeated disposal', async () => {
+    const pending = deferred<MediaStream>();
+    const request = vi.fn(() => pending.promise);
+    const descriptor = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices');
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia: request },
+    });
+    try {
+      const fixture = TestBed.createComponent(CopilotChatAudioRecorder);
+      const recorder = fixture.componentInstance;
+      const errors = vi.fn();
+      recorder.error.subscribe(errors);
+      const started = recorder.start();
+      recorder.dispose();
+      recorder.dispose();
+      pending.reject(new DOMException('Permission denied', 'NotAllowedError'));
+      await expect(started).resolves.toBeUndefined();
+      await recorder.start();
+      expect(request).toHaveBeenCalledTimes(1);
+      expect(errors).not.toHaveBeenCalled();
+      fixture.destroy();
+    } finally {
+      if (descriptor) Object.defineProperty(navigator, 'mediaDevices', descriptor);
+      else Reflect.deleteProperty(navigator, 'mediaDevices');
+    }
+  });
+
+  it('retains ordinary start, stop and recording output on a live recorder', async () => {
+    const track = { stop: vi.fn() };
+    const descriptor = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices');
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia: async () => ({ getTracks: () => [track] }) },
+    });
+    const close = vi.fn(async () => undefined);
+    vi.stubGlobal(
+      'AudioContext',
+      class {
+        state = 'running';
+        close = close;
+        createMediaStreamSource() {
+          return { connect: vi.fn() };
+        }
+        createAnalyser() {
+          return { fftSize: 0 };
+        }
+      },
+    );
+    vi.stubGlobal(
+      'MediaRecorder',
+      class {
+        static isTypeSupported() {
+          return true;
+        }
+        state = 'inactive';
+        mimeType = 'audio/webm';
+        ondataavailable?: (event: { data: Blob }) => void;
+        onstop?: () => void;
+        start() {
+          this.state = 'recording';
+          this.ondataavailable?.({ data: new Blob(['test']) });
+        }
+        stop() {
+          this.state = 'inactive';
+          this.onstop?.();
+        }
+      },
+    );
+    try {
+      const fixture = TestBed.createComponent(CopilotChatAudioRecorder);
+      const recorder = fixture.componentInstance;
+      await recorder.start();
+      expect(recorder.getState()).toBe('recording');
+      const audio = await recorder.stop();
+      expect(audio.size).toBe(4);
+      expect(audio.type).toBe('audio/webm');
+      expect(recorder.getState()).toBe('idle');
+      fixture.destroy();
+      expect(track.stop).toHaveBeenCalledTimes(1);
+      expect(close).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+      if (descriptor) Object.defineProperty(navigator, 'mediaDevices', descriptor);
+      else Reflect.deleteProperty(navigator, 'mediaDevices');
+    }
+  });
 });
 
 describe('VoiceStore', () => {
@@ -92,6 +227,7 @@ describe('VoiceStore', () => {
       recorderState.value = 'idle';
       return new Blob(['x'], { type: 'audio/webm' });
     }),
+    dispose: vi.fn(),
     getState: () => recorderState.value,
     error: {
       subscribe: (listener: (error: Error) => void) => {
@@ -101,15 +237,64 @@ describe('VoiceStore', () => {
     },
   };
   const prefs = { combos: () => ({ 'push-to-talk': 'alt+space' }) };
+  let abortSignal: AbortSignal | undefined;
+  const voiceChatRef = {
+    instanceId: '10000000-0000-4000-8000-000000000001',
+    voiceChatId: '20000000-0000-4000-8000-000000000001',
+  };
 
+  function liveVoicePorts() {
+    const read = vi.fn<VoiceConversationHistory['read']>(async (ref) => ({
+      history: { chatRef: { type: 'voice', ...ref }, snapshotId: 'history', items: [] },
+    }));
+    const start = vi.fn<VoiceConversationControl['start']>(async ({ startId, voiceChatRef }) => ({
+      v: 1,
+      ok: true,
+      callId: crypto.randomUUID(),
+      result: {
+        kind: 'assigned',
+        startId,
+        status: {
+          state: 'connected',
+          statusRevision: 1,
+          session: { voiceChatRef, generation: 1, sessionId: crypto.randomUUID() },
+        },
+      },
+    }));
+    const create = vi.fn<VoiceConversationAudio['create']>((port, publish) => {
+      const claim = port.acquire('liveVoice');
+      return {
+        start: async () => publish({ phase: 'active' }),
+        reconnect: async () => undefined,
+        flushCapture: async () => true,
+        close: () => claim?.release(),
+      };
+    });
+    const heartbeat: VoiceConversationControl['heartbeat'] = async (session) => ({
+      session,
+      state: 'connected',
+      statusRevision: 1,
+    });
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: VoiceConversationHistory, useValue: { read } },
+        { provide: VoiceConversationControl, useValue: { start, heartbeat, observe: () => () => undefined } },
+        { provide: VoiceConversationAudio, useValue: { create } },
+      ],
+    });
+    return { read, start, create };
+  }
+
+  const recorderHosts = new WeakMap<VoiceStore, ReturnType<VoiceStore['connectRecorderHost']>>();
   const make = async () => {
     const voice = TestBed.inject(VoiceStore);
+    if (!recorderHosts.has(voice)) recorderHosts.set(voice, voice.connectRecorderHost());
     TestBed.tick();
     await vi.advanceTimersByTimeAsync(0);
     return voice;
   };
   /** The hint row mounts the recorder once a recording is wanted; the test plays that part. */
-  const mountRecorder = (voice: InstanceType<typeof VoiceStore>) => voice.attachRecorder(recorder as never);
+  const mountRecorder = (voice: VoiceStore) => recorderHosts.get(voice)?.attachRecorder(recorder as never);
   const key = (type: 'keydown' | 'keyup', init: KeyboardEventInit = {}) => {
     const event = new KeyboardEvent(type, {
       key: ' ',
@@ -129,6 +314,7 @@ describe('VoiceStore', () => {
       ...Object.values(api),
       recorder.start,
       recorder.stop,
+      recorder.dispose,
       chat.insertText,
       chat.submit,
       chat.focusComposer,
@@ -141,6 +327,7 @@ describe('VoiceStore', () => {
     errorListeners.clear();
     chat.threadId.set('t1');
     tapOnChunk = undefined;
+    abortSignal = undefined;
     TestBed.resetTestingModule();
     TestBed.configureTestingModule({
       providers: [
@@ -171,7 +358,14 @@ describe('VoiceStore', () => {
               async (o) => [o.path?.['id'], new Uint8Array(await (o.body as unknown as Blob).arrayBuffer())],
             ],
             [transcribeEnd, api.endLive, (o) => [o.path?.['id']]],
-            [transcribeAbort, api.abortLive, (o) => [o.path?.['id']]],
+            [
+              transcribeAbort,
+              api.abortLive,
+              (o) => {
+                abortSignal = o.signal;
+                return [o.path?.['id']];
+              },
+            ],
             [appSettingsSettings, { all: async () => ({}), set: async () => undefined }.all, () => []],
             [
               appSettingsSetSetting,
@@ -363,6 +557,29 @@ describe('VoiceStore', () => {
     }
   });
 
+  it('cancels during desktop permission without mounting a recorder or using a late grant', async () => {
+    const permission = deferred<{ granted: boolean }>();
+    const requestMicrophone = vi.fn(() => permission.promise);
+    const desktop = window as unknown as { piKit?: unknown };
+    desktop.piKit = { requestMicrophone };
+    try {
+      const voice = await make();
+      const starting = voice.start(false);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(requestMicrophone).toHaveBeenCalledTimes(1);
+      expect(voice.recorderWanted()).toBe(false);
+      await voice.cancel();
+      expect(voice.phase()).toBe('idle');
+      permission.resolve({ granted: true });
+      await starting;
+      expect(voice.recorderWanted()).toBe(false);
+      expect(recorder.start).not.toHaveBeenCalled();
+      expect(api.startLive).not.toHaveBeenCalled();
+    } finally {
+      delete desktop.piKit;
+    }
+  });
+
   it('Esc while listening throws the recording away', async () => {
     const voice = await make();
     await voice.set('live', false);
@@ -375,6 +592,135 @@ describe('VoiceStore', () => {
     expect(voice.phase()).toBe('idle');
     expect(api.transcribe).not.toHaveBeenCalled();
     expect(chat.insertText).not.toHaveBeenCalled();
+  });
+
+  it('an overlapping stop cannot transcribe a recording that is already being cancelled', async () => {
+    const voice = await make();
+    await voice.set('live', false);
+    const started = voice.start(false);
+    await vi.advanceTimersByTimeAsync(0);
+    mountRecorder(voice);
+    await started;
+    await vi.advanceTimersByTimeAsync(1500);
+    const cancelled = voice.cancel();
+    const stopping = voice.stop();
+    await Promise.all([cancelled, stopping]);
+    expect(recorder.dispose).toHaveBeenCalledTimes(1);
+    expect(recorder.stop).not.toHaveBeenCalled();
+    expect(api.transcribe).not.toHaveBeenCalled();
+    expect(chat.insertText).not.toHaveBeenCalled();
+  });
+
+  it('retires local dictation while its exact server abort is stalled', async () => {
+    const ports = liveVoicePorts();
+    const voice = await make();
+    const capture = TestBed.inject(VoiceSurfaceCapture);
+    const conversation = TestBed.inject(VoiceConversationStore);
+    const starting = voice.start(false);
+    await vi.advanceTimersByTimeAsync(0);
+    mountRecorder(voice);
+    await starting;
+    const retiring = deferred<undefined>();
+    api.abortLive.mockReturnValueOnce(retiring.promise);
+    const cancelling = voice.cancel();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(api.abortLive).toHaveBeenCalledWith('live-1');
+    expect(tapStop).toHaveBeenCalledTimes(1);
+    expect(voice.phase()).toBe('idle');
+    await conversation.start(voiceChatRef);
+    expect(ports.create).toHaveBeenCalledTimes(1);
+    const next = conversation.active()?.session;
+    expect(next).toBeDefined();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(abortSignal?.aborted).toBe(true);
+    retiring.resolve(undefined);
+    await cancelling;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(conversation.active()?.session).toEqual(next);
+    expect(capture.acquire('dictation')).toBeUndefined();
+  });
+
+  it('blocks both public dictation starts while a live start holds this surface', async () => {
+    const ports = liveVoicePorts();
+    const reading = deferred<Awaited<ReturnType<VoiceConversationHistory['read']>>>();
+    ports.read.mockReturnValueOnce(reading.promise);
+    const dictation = await make();
+    const conversation = TestBed.inject(VoiceConversationStore);
+    const desktop = window as unknown as { piKit?: unknown };
+    const requestMicrophone = vi.fn(async () => ({ granted: true }));
+    desktop.piKit = { requestMicrophone };
+    try {
+      const starting = conversation.start(voiceChatRef);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(ports.read).toHaveBeenCalledTimes(1);
+      await dictation.start(false);
+      key('keydown');
+      key('keyup', { altKey: false });
+      expect(dictation.recorderWanted()).toBe(false);
+      expect(requestMicrophone).not.toHaveBeenCalled();
+      expect(recorder.start).not.toHaveBeenCalled();
+      expect(toasts.show).toHaveBeenCalledWith('info', 'End the voice conversation before starting dictation.');
+      conversation.cancelStart();
+      await starting;
+      const next = dictation.start(false);
+      await vi.advanceTimersByTimeAsync(0);
+      mountRecorder(dictation);
+      await next;
+      expect(requestMicrophone).toHaveBeenCalledTimes(1);
+      expect(dictation.phase()).toBe('listening');
+      expect(ports.start).not.toHaveBeenCalled();
+      expect(ports.create).not.toHaveBeenCalled();
+      await dictation.cancel();
+    } finally {
+      delete desktop.piKit;
+    }
+  });
+
+  it('blocks live admission while keyboard dictation is waiting for permission', async () => {
+    const ports = liveVoicePorts();
+    const dictation = await make();
+    const conversation = TestBed.inject(VoiceConversationStore);
+    const desktop = window as unknown as { piKit?: unknown };
+    const permission = deferred<{ granted: boolean }>();
+    desktop.piKit = { requestMicrophone: () => permission.promise };
+    try {
+      key('keydown');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(dictation.phase()).toBe('starting');
+      await conversation.start(voiceChatRef);
+      expect(conversation.captureConflictHint()).toBe('Finish dictation before starting a voice conversation.');
+      expect(ports.read).not.toHaveBeenCalled();
+      expect(ports.start).not.toHaveBeenCalled();
+      expect(ports.create).not.toHaveBeenCalled();
+      permission.resolve({ granted: true });
+      await vi.advanceTimersByTimeAsync(0);
+      mountRecorder(dictation);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(dictation.phase()).toBe('listening');
+      await dictation.cancel();
+      await conversation.start(voiceChatRef);
+      expect(conversation.active()?.session.voiceChatRef).toEqual(voiceChatRef);
+      expect(ports.create).toHaveBeenCalledTimes(1);
+    } finally {
+      delete desktop.piKit;
+    }
+  });
+
+  it('releases its mode after a recorder mount timeout without starting transcription', async () => {
+    const dictation = await make();
+    const capture = TestBed.inject(VoiceSurfaceCapture);
+    const starting = dictation.start(false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(dictation.recorderWanted()).toBe(true);
+    expect(capture.reserveLive()).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(3001);
+    await starting;
+    expect(dictation.phase()).toBe('error');
+    expect(dictation.recorderWanted()).toBe(false);
+    expect(api.startLive).not.toHaveBeenCalled();
+    const next = capture.reserveLive();
+    expect(next).toBeDefined();
+    next?.release();
   });
 
   describe('the push-to-talk key (⌥Space)', () => {

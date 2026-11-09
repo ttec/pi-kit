@@ -13,6 +13,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import audioContract from '../../../../../../../doc/voice/contracts/v1/c-a.schemas.json';
 // eslint-disable-next-line @nx/enforce-module-boundaries -- The published connection fixture is generated JSON outside Nx projects.
 import fixtures from '../../../../../../../doc/voice/contracts/v1/fixtures.json';
+import { VoiceSurfaceCapture } from '../voice-surface-capture';
 import { BrowserVoiceAudio, type VoiceAudioTransport, type VoiceAudioTransportEvents } from './voice-audio-adapter';
 
 const initial = VoiceAudioConnectionSchema.parse(
@@ -184,6 +185,95 @@ function setup(available = true) {
 }
 
 describe('browser voice audio lifecycle', () => {
+  it('borrows one live reservation across real adapter reconnect and retires only its own claim', async () => {
+    const browser = webAudio();
+    const surface = new VoiceSurfaceCapture();
+    const reservation = surface.reserveLive()!;
+    const scope = reservation.prepareAudio()!;
+    const initialLink = transport();
+    const replacement = transport(crypto.randomUUID());
+    const connect = vi.fn().mockResolvedValueOnce(initialLink.link).mockResolvedValueOnce(replacement.link);
+    const state = vi.fn();
+    const adapter = new BrowserVoiceAudio({ capturePort: scope, connect, state });
+    restorers.push(() => adapter.close());
+
+    await adapter.start(session);
+    expect(browser.getUserMedia).toHaveBeenCalledTimes(1);
+    expect(surface.acquire('dictation')).toBeUndefined();
+    expect(scope.acquire('liveVoice')).toBeUndefined();
+    initialLink.close();
+    expect(browser.streams[0].track.stop).toHaveBeenCalledTimes(1);
+    expect(surface.acquire('dictation')).toBeUndefined();
+
+    await adapter.reconnect();
+    expect(connect).toHaveBeenCalledTimes(2);
+    expect(browser.getUserMedia).toHaveBeenCalledTimes(2);
+    expect(state).toHaveBeenLastCalledWith(expect.objectContaining({ phase: 'active' }));
+    scope.release();
+    expect(reservation.prepareAudio()).toBeUndefined();
+    adapter.close();
+    expect(browser.streams[1].track.stop).toHaveBeenCalledTimes(1);
+    expect(surface.acquire('dictation')).toBeUndefined();
+    reservation.release();
+    const successor = surface.reserveLive()!;
+    const successorScope = successor.prepareAudio()!;
+    const successorLoan = successorScope.acquire('liveVoice');
+    expect(successorLoan).toBeDefined();
+    reservation.release();
+    expect(scope.acquire('liveVoice')).toBeUndefined();
+    expect(surface.acquire('dictation')).toBeUndefined();
+    successorLoan?.release();
+    successor.release();
+    expect(surface.acquire('dictation')).toBeDefined();
+  });
+
+  it('isolates the next conversation from a late grant under the same outer reservation', async () => {
+    const browser = webAudio();
+    const surface = new VoiceSurfaceCapture();
+    const reservation = surface.reserveLive()!;
+    const oldScope = reservation.prepareAudio()!;
+    const permission = hold<MediaStream>();
+    const oldMicrophone = microphone(44_100);
+    browser.getUserMedia.mockReturnValueOnce(permission.promise);
+    const oldAdapter = new BrowserVoiceAudio({
+      capturePort: oldScope,
+      connect: async () => transport().link,
+      state: vi.fn(),
+    });
+    restorers.push(() => oldAdapter.close());
+    const opening = oldAdapter.start(session);
+    await vi.waitFor(() => expect(browser.getUserMedia).toHaveBeenCalledTimes(1));
+
+    oldScope.release();
+    expect(oldScope.acquire('liveVoice')).toBeUndefined();
+    expect(reservation.prepareAudio()).toBeUndefined();
+    oldAdapter.close();
+    await opening;
+    expect(oldScope.acquire('liveVoice')).toBeUndefined();
+    expect(surface.acquire('dictation')).toBeUndefined();
+    const nextScope = reservation.prepareAudio()!;
+    const nextSession = { ...session, sessionId: crypto.randomUUID(), generation: session.generation + 1 };
+    const nextAdapter = new BrowserVoiceAudio({
+      capturePort: nextScope,
+      connect: async () => transport(crypto.randomUUID(), nextSession).link,
+      state: vi.fn(),
+    });
+    restorers.push(() => nextAdapter.close());
+    await nextAdapter.start(nextSession);
+    oldScope.release();
+    permission.resolve(oldMicrophone.stream);
+    await vi.waitFor(() => expect(oldMicrophone.track.stop).toHaveBeenCalledTimes(1));
+    expect(browser.streams[0].track.stop).not.toHaveBeenCalled();
+    expect(oldScope.acquire('liveVoice')).toBeUndefined();
+    expect(surface.acquire('dictation')).toBeUndefined();
+    nextScope.release();
+    nextAdapter.close();
+    reservation.release();
+    const dictation = surface.acquire('dictation');
+    expect(dictation).toBeDefined();
+    dictation?.release();
+  });
+
   it('acquires before device use and stops a late stream from the cancelled generation only', async () => {
     const fixture = setup();
     const pending = hold<MediaStream>();

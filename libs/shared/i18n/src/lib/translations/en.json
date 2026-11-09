@@ -1078,6 +1078,13 @@
       "inOutCacheCostAndTimeOf": "in, out, cache, cost and time of each turn",
       "app": "App"
     },
+    "voiceConversation": {
+      "endVoiceChatFirst": "End the voice conversation before starting dictation.",
+      "finishDictationFirst": "Finish dictation before starting a voice conversation.",
+      "inactivityQuestion": "Would you like to keep the conversation open?",
+      "keepOpen": "Keep open ({{seconds}} s)",
+      "endNow": "End now"
+    },
     "voiceStore": {
       "whistleIsReadyAndSpeak": "Whistle is ready. {{value1}} and speak.",
       "hold": "Hold {{value1}}",

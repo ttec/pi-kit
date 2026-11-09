@@ -39,62 +39,87 @@ export async function decodeRecording(blob: Blob): Promise<Decoded> {
  * waveform and the fallback recording) and an `AudioContext` pinned to 16 kHz, so the browser does the resampling. `stop()` hands over the tail.
  */
 export class PcmTap {
+  private stopping?: Promise<void>;
+
   private constructor(
-    private readonly stream: MediaStream,
-    private readonly context: AudioContext,
     private readonly chunker: Chunker,
     private readonly onChunk: (pcm: Float32Array) => void,
-    private readonly nodes: AudioNode[],
+    private readonly dispose: () => Promise<void>,
+    private readonly signal?: AbortSignal,
   ) {}
 
-  static async open(onChunk: (pcm: Float32Array) => void): Promise<PcmTap> {
+  static async open(onChunk: (pcm: Float32Array) => void, signal?: AbortSignal): Promise<PcmTap> {
+    signal?.throwIfAborted();
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
     });
-    const context = new AudioContext({ sampleRate: 16_000 });
+    let context: AudioContext | undefined;
+    let closing: Promise<void> | undefined;
+    const nodes: AudioNode[] = [];
+    const dispose = () => {
+      if (closing) return closing;
+      signal?.removeEventListener('abort', abort);
+      stream.getTracks().forEach((track) => track.stop());
+      for (const node of nodes) node.disconnect();
+      return (closing = context?.close().catch(() => undefined) ?? Promise.resolve());
+    };
+    const abort = () => {
+      void dispose();
+    };
+    signal?.addEventListener('abort', abort, { once: true });
     try {
+      signal?.throwIfAborted();
+      context = new AudioContext({ sampleRate: 16_000 });
       await context.resume();
+      signal?.throwIfAborted();
       const chunker = new Chunker(LIVE_CHUNK_SAMPLES);
       const source = context.createMediaStreamSource(stream);
       // Silent output: a graph that reaches no destination is not pulled by every browser.
       const mute = context.createGain();
+      nodes.push(source, mute);
       mute.gain.value = 0;
       mute.connect(context.destination);
       const feed = (block: Float32Array): void => {
+        if (closing || signal?.aborted) return;
         for (const chunk of chunker.push(block)) onChunk(chunk);
       };
-      const nodes: AudioNode[] = [source, mute];
       if (context.audioWorklet) {
         // A same-origin asset works under both desktop and phone CSP; blob: modules do not.
         await context.audioWorklet.addModule(new URL('audio/pcm-tap.js', document.baseURI).href);
+        signal?.throwIfAborted();
         const node = new AudioWorkletNode(context, 'pk-tap');
         node.port.onmessage = (event: MessageEvent<Float32Array>) => feed(event.data);
+        nodes.push(node);
         source.connect(node);
         node.connect(mute);
-        nodes.push(node);
       } else {
         // Older engines: the deprecated script processor does the same job.
         const node = context.createScriptProcessor(4096, 1, 1);
         node.onaudioprocess = (event) => feed(event.inputBuffer.getChannelData(0).slice(0));
+        nodes.push(node);
         source.connect(node);
         node.connect(mute);
-        nodes.push(node);
       }
-      return new PcmTap(stream, context, chunker, onChunk, nodes);
+      return new PcmTap(chunker, onChunk, dispose, signal);
     } catch (error) {
-      stream.getTracks().forEach((track) => track.stop());
-      void context.close();
+      await dispose();
+      signal?.throwIfAborted();
       throw error;
     }
   }
 
   /** Stops listening; the last, shorter piece is delivered first. */
-  async stop(): Promise<void> {
-    const tail = this.chunker.flush();
-    if (tail) this.onChunk(tail);
-    this.stream.getTracks().forEach((track) => track.stop());
-    for (const node of this.nodes) node.disconnect();
-    await this.context.close().catch(() => undefined);
+  stop(): Promise<void> {
+    return (this.stopping ??= this.finish());
+  }
+
+  private async finish(): Promise<void> {
+    try {
+      const tail = this.chunker.flush();
+      if (tail && !this.signal?.aborted) this.onChunk(tail);
+    } finally {
+      await this.dispose();
+    }
   }
 }
 
@@ -106,7 +131,7 @@ export class VoiceCapture {
   }
 
   /** Starts the 16 kHz tap; `onChunk` gets about a second of speech at a time. */
-  openTap(onChunk: (pcm: Float32Array) => void): Promise<Pick<PcmTap, 'stop'>> {
-    return PcmTap.open(onChunk);
+  openTap(onChunk: (pcm: Float32Array) => void, signal?: AbortSignal): Promise<Pick<PcmTap, 'stop'>> {
+    return PcmTap.open(onChunk, signal);
   }
 }
