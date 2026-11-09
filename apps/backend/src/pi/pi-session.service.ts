@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, unlinkSync } from 'node:fs';
+import { closeSync, existsSync, fstatSync, openSync, readFileSync, unlinkSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import type { PendingDialog, PiSessionEntry, PiUiEvent } from '@pi-kit/pi-adapter';
@@ -83,6 +83,33 @@ export interface PiTreeSource {
   entries: PiSessionEntry[];
   leafId: string | null;
   path: string | undefined;
+  sessionId?: string;
+}
+
+export class PiSessionCorruptError extends Error {
+  constructor() {
+    super('The pi session file has an invalid header.');
+  }
+}
+
+/** Read the same file that supplies the mtime, even if its path is replaced during the read. */
+function readHistoryFile(path: string): { text: string; mtime: number | undefined } | undefined {
+  let fd: number;
+  try {
+    fd = openSync(path, 'r');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    throw error;
+  }
+  try {
+    const before = fstatSync(fd);
+    const text = readFileSync(fd, 'utf8');
+    const after = fstatSync(fd);
+    const stable = before.mtimeMs === after.mtimeMs && before.size === after.size;
+    return { text, mtime: stable ? Math.floor(after.mtimeMs) : undefined };
+  } finally {
+    closeSync(fd);
+  }
 }
 
 export interface PiNavigateResult {
@@ -287,18 +314,67 @@ export class PiSessionService implements OnModuleDestroy {
    * to), else from the file, with `leafHint` standing in for the leaf the app last moved to. A session without a file
    * (a draft) is empty.
    */
-  async treeSource(threadId: string, sessionPath: string, leafHint?: string): Promise<PiTreeSource> {
-    const open = this.lifecycle.threads.get(threadId);
-    if (open)
-      return {
-        ...(this.openTree(threadId) as { entries: PiSessionEntry[]; leafId: string | null }),
-        path: open.session.sessionFile,
-      };
+  async treeSource(
+    threadId: string,
+    sessionPath: string,
+    leafHint?: string,
+    options: { readOnly?: boolean; leafMtime?: number } = {},
+  ): Promise<PiTreeSource> {
+    const open = this.openTreeSource(threadId, options.readOnly);
+    if (open) return open;
     if (!existsSync(sessionPath)) return { entries: [], leafId: null, path: undefined };
     const pi = await loadPi();
-    const manager = pi.SessionManager.open(sessionPath);
-    const leafId = leafHint && manager.getEntry(leafHint) ? leafHint : manager.getLeafId();
-    return { entries: manager.getEntries() as unknown as PiSessionEntry[], leafId, path: sessionPath };
+    if (options.readOnly) {
+      const newlyOpen = this.openTreeSource(threadId, true);
+      if (newlyOpen) return newlyOpen;
+    }
+    // Opening a persistent manager can rewrite older files or initialize an empty one.
+    // Keep that behavior for the existing tree UI, whose navigation needs the persisted IDs.
+    const file = options.readOnly ? readHistoryFile(sessionPath) : undefined;
+    if (options.readOnly && !file?.text) {
+      return { entries: [], leafId: null, path: file ? sessionPath : undefined };
+    }
+    const parsed = file ? pi.parseSessionEntries(file.text).filter(Boolean) : undefined;
+    const first = parsed?.[0];
+    const header = first?.type === 'session' && typeof first.id === 'string' ? first : undefined;
+    if (file && !header) throw new PiSessionCorruptError();
+    const legacy = header && (header.version ?? 1) < 2;
+    const manager = parsed
+      ? pi.SessionManager.inMemory(undefined, undefined, parsed)
+      : pi.SessionManager.open(sessionPath);
+    const hint = !file || (file.mtime !== undefined && file.mtime === options.leafMtime) ? leafHint : undefined;
+    const leafId = hint && manager.getEntry(hint) ? hint : manager.getLeafId();
+    const entries = manager.getEntries() as unknown as PiSessionEntry[];
+    const identity = { path: sessionPath, ...(header ? { sessionId: manager.getSessionId() } : {}) };
+    if (!legacy) return { ...identity, entries, leafId };
+
+    // Pi assigns fresh random IDs to v1's linear entries during migration. Use stable read-only
+    // IDs until the file is migrated by a regular session open and has persisted IDs of its own.
+    const ids = new Map(entries.map((entry, index) => [entry.id, `legacy-${index + 1}`]));
+    return {
+      ...identity,
+      leafId: leafId ? (ids.get(leafId) ?? leafId) : null,
+      entries: entries.map((entry) => ({
+        ...entry,
+        id: ids.get(entry.id) ?? entry.id,
+        parentId: entry.parentId ? (ids.get(entry.parentId) ?? entry.parentId) : null,
+        ...(typeof entry['firstKeptEntryId'] === 'string'
+          ? { firstKeptEntryId: ids.get(entry['firstKeptEntryId']) ?? entry['firstKeptEntryId'] }
+          : {}),
+      })),
+    };
+  }
+
+  private openTreeSource(threadId: string, includeIdentity?: boolean): PiTreeSource | undefined {
+    const open = this.lifecycle.threads.get(threadId);
+    if (!open) return undefined;
+    const manager = open.session.sessionManager;
+    return {
+      entries: manager.getEntries() as unknown as PiSessionEntry[],
+      leafId: manager.getLeafId(),
+      path: open.session.sessionFile,
+      ...(includeIdentity ? { sessionId: manager.getSessionId() } : {}),
+    };
   }
 
   /** Entries and leaf of the open session, synchronously; `undefined` if the thread is not open. */

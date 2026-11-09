@@ -82,6 +82,8 @@ interface KnownCall {
 }
 
 export interface SessionToMessagesOptions {
+  /** The conversation messages produced directly from an entry, before generated activities and tool stand-ins. */
+  onEntryMessages?: (entry: PiSessionEntry, messages: readonly Message[]) => void;
   /** The `ui://` resource an MCP tool links (see `MapContext.mcpApp`); without it MCP App surfaces are not rebuilt. */
   mcpApp?: (server: string, tool: string) => string | undefined;
 }
@@ -168,6 +170,7 @@ export function sessionToMessages(
         }
         if (m.role === 'tool') unanswered.delete(m.toolCallId);
       }
+      options.onEntryMessages?.(entry, produced);
       out.push(...produced);
       if (message.role === 'assistant' && message.usage)
         out.push(turnUsage(entry, message, byId.get(String(entry.parentId))));
@@ -191,14 +194,17 @@ export function sessionToMessages(
       const text = textOf(entry['content'] as string | PiContentBlock[] | undefined);
       const subagentRunId = subagentRunIdOf(entry['customType'] as string | undefined, entry['details']);
       const subagentName = subagentRunId ? (entry['details'] as { name?: string } | undefined)?.name : undefined;
-      if (text)
-        out.push({
+      if (text) {
+        const message: Message = {
           id: entry.id,
           role: 'user',
           content: text,
           ...(subagentRunId ? { subagentRunId } : {}),
           ...(subagentName ? { metadata: { piKitSubagentName: subagentName } } : {}),
-        });
+        };
+        options.onEntryMessages?.(entry, [message]);
+        out.push(message);
+      }
     }
   }
   return out;

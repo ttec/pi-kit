@@ -1,11 +1,18 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DatabaseService } from '../db/database.service';
 import { MetaRepository } from '../db/meta.repository';
 import { ThreadsRepository } from '../db/threads.repository';
+import { PiSessionService } from '../pi/pi-session.service';
+import { sessionMtime } from './session-files';
 import { ThreadsService } from './threads.service';
+
+vi.mock('../pi/load-pi', async () => {
+  const pi = await import('@earendil-works/pi-coding-agent');
+  return { loadPi: () => Promise.resolve(pi) };
+});
 
 let base: string;
 let project: string;
@@ -13,6 +20,7 @@ let scratch: string;
 let db: DatabaseService;
 let rows: ThreadsRepository;
 let meta: MetaRepository;
+let sessions: PiSessionService;
 let service: ThreadsService;
 
 beforeEach(() => {
@@ -42,16 +50,83 @@ beforeEach(() => {
     track: vi.fn(async () => undefined),
     headOf: vi.fn(async () => null),
   };
+  sessions = new PiSessionService({} as never, {} as never, {} as never);
   service = new ThreadsService(
     rows,
     {} as never,
     meta,
-    {} as never,
+    sessions,
     {} as never,
     {} as never,
     outcomes as never,
     { defaultCwd: project } as never,
   );
+});
+
+describe('readSelectedBranch', () => {
+  it('reads the selected imported branch, honoring only existing, fresh leaf hints', async () => {
+    const sessionPath = join(base, 'import.jsonl');
+    const fixture = [
+      { type: 'session', version: 3, id: 'imported', cwd: project },
+      { type: 'message', id: 'root', parentId: null, message: { role: 'user', content: 'root' } },
+      { type: 'message', id: 'left', parentId: 'root', message: { role: 'user', content: 'left' } },
+      { type: 'message', id: 'right', parentId: 'root', message: { role: 'user', content: 'right' } },
+    ];
+    const file = fixture.map((entry) => JSON.stringify(entry)).join('\n');
+    writeFileSync(sessionPath, file);
+    rows.upsertFromSession({
+      id: 'imported',
+      sessionPath,
+      cwd: project,
+      title: undefined,
+      preview: 'root',
+      parentSessionPath: undefined,
+      messageCount: 3,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    const mtime = sessionMtime(sessionPath)!;
+    rows.setLeaf('imported', 'left', mtime);
+    const before = rows.get('imported');
+    await expect(service.readSelectedBranch('imported')).resolves.toEqual({
+      entries: fixture.slice(1, 3),
+      leafId: 'left',
+      path: sessionPath,
+      sessionId: 'imported',
+    });
+    expect(rows.get('imported')).toEqual(before);
+    expect(readFileSync(sessionPath, 'utf8')).toBe(file);
+    expect(sessions.has('imported')).toBe(false);
+
+    rows.setLeaf('imported', 'left', mtime - 1);
+    await expect(service.readSelectedBranch('imported')).resolves.toMatchObject({ leafId: 'right' });
+    rows.setLeaf('imported', 'missing', mtime);
+    await expect(service.readSelectedBranch('imported')).resolves.toMatchObject({ leafId: 'right' });
+
+    await service.treeSource('imported');
+    expect(rows.get('imported')).toMatchObject({ forkCount: 1, forkCountAt: sessionMtime(sessionPath) });
+  }, 30_000);
+
+  it('returns an empty draft without touching a missing worktree or creating a session file', async () => {
+    const sessionPath = join(base, 'draft.jsonl');
+    rows.insertDraft({
+      id: 'draft',
+      sessionPath,
+      cwd: project,
+      baseCommit: null,
+      worktree: { path: join(base, 'missing'), branch: 'draft', projectCwd: project, base: 'a'.repeat(40) },
+    });
+    const before = rows.get('draft');
+    const open = vi.spyOn(sessions, 'open');
+    await expect(service.readSelectedBranch('draft')).resolves.toEqual({ entries: [], leafId: null, path: undefined });
+    expect(rows.get('draft')).toEqual(before);
+    expect(existsSync(sessionPath)).toBe(false);
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it('reports a malformed persisted session as HISTORY_CORRUPT', async () => {
+    await expect(service.readSelectedBranch('plain')).rejects.toMatchObject({ code: 'HISTORY_CORRUPT' });
+  });
 });
 
 afterEach(() => {

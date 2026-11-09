@@ -110,7 +110,7 @@ export const maskFor = (kind: string, match: string, noTail = false): string =>
 
 /** Masks every known key shape (and `extra` patterns) in a piece of text. Text without a match comes back as the same string. */
 export function redactText(text: string, extra: readonly RedactionPattern[] = []): RedactionResult {
-  if (text.length < 12) return { text, count: 0, kinds: [] };
+  if (text.length < 12 && extra.length === 0) return { text, count: 0, kinds: [] };
   let out = text;
   let count = 0;
   const kinds = new Set<string>();

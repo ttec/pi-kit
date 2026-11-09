@@ -27,12 +27,18 @@ import { CONFIG } from '../app/config.token';
 import { EventLogRepository } from '../db/event-log.repository';
 import { MetaRepository } from '../db/meta.repository';
 import { type ThreadRow, ThreadsRepository, type WorktreeFacts } from '../db/threads.repository';
-import type { PiSessionEntry } from '@pi-kit/pi-adapter';
-import { type NewPiSession, type PiThreadInfo, PiSessionService } from '../pi/pi-session.service';
+import {
+  type NewPiSession,
+  type PiThreadInfo,
+  type PiTreeSource,
+  PiSessionCorruptError,
+  PiSessionService,
+} from '../pi/pi-session.service';
 import { WorktreeService } from '../worktree/worktree.service';
 import { normalizePrefix } from '../worktree/worktree-paths';
 import { currentBranch } from './branch';
 import { OutcomesService } from './outcomes.service';
+import { HistoryCorruptError, type SelectedBranch, selectBranch } from './selected-branch';
 import { workFolderOf } from './work-folder';
 import { sessionMtime } from './session-files';
 import { contextPercent, lastAssistantLine, lastContext } from './thread-context';
@@ -459,15 +465,34 @@ export class ThreadsService implements OnApplicationBootstrap, OnModuleDestroy {
   // ---- the session tree
 
   /** The session's entries and leaf for the graph; the thread's open session if there is one, else its file. */
-  async treeSource(
-    id: string,
-  ): Promise<{ entries: PiSessionEntry[]; leafId: string | null; path: string | undefined }> {
+  async treeSource(id: string): Promise<PiTreeSource> {
     const row = this.require(id);
-    const valid = row.leafId !== null && row.leafMtime !== null && sessionMtime(row.sessionPath) === row.leafMtime;
-    const source = await this.sessions.treeSource(id, row.sessionPath, valid ? (row.leafId ?? undefined) : undefined);
+    const source = await this.readTreeSource(row, false);
     const tree = buildSessionTree(source.entries, source.leafId);
     this.threads.setForkCount(id, tree.forks, sessionMtime(row.sessionPath));
     return source;
+  }
+
+  /** The selected stored branch, without opening the thread or updating its metadata. */
+  async readSelectedBranch(id: string): Promise<SelectedBranch & Pick<PiTreeSource, 'path' | 'sessionId'>> {
+    try {
+      const { path, sessionId, ...source } = await this.readTreeSource(this.require(id), true);
+      return { ...selectBranch(source), path, ...(sessionId !== undefined ? { sessionId } : {}) };
+    } catch (error) {
+      if (error instanceof PiSessionCorruptError) throw new HistoryCorruptError();
+      throw error;
+    }
+  }
+
+  private readTreeSource(row: ThreadRow, readOnly: boolean): Promise<PiTreeSource> {
+    if (readOnly) {
+      return this.sessions.treeSource(row.id, row.sessionPath, row.leafId ?? undefined, {
+        readOnly: true,
+        leafMtime: row.leafMtime ?? undefined,
+      });
+    }
+    const valid = row.leafId !== null && row.leafMtime !== null && sessionMtime(row.sessionPath) === row.leafMtime;
+    return this.sessions.treeSource(row.id, row.sessionPath, valid ? (row.leafId ?? undefined) : undefined);
   }
 
   // ---- runs
