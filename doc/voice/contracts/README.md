@@ -1,6 +1,6 @@
 # Voice contract artifacts
 
-The published contracts cover **C-0** shared foundations, **C-H** bounded history, and **C-P** voice plugin configuration. The source of truth is the Zod schema in `libs/shared/protocol/src`; the files in `v1/` are generated and must not be edited by hand. This package adds no HTTP route, reader, permission, provider session or audio transport.
+The published contracts cover **C-0** shared foundations, **C-H** bounded history, **C-P** voice plugin configuration, and **C-L** live session lifecycle. The source of truth is the Zod schema in `libs/shared/protocol/src`; the files in `v1/` are generated and must not be edited by hand. This package adds no HTTP route, reader, permission, provider session or audio transport.
 
 `voice-contracts.ts` registers the owned boundaries. Each schema has an input and output JSON Schema (2020-12). The distinction matters for query defaults and normalization. Existing project and thread reference schemas are reused; history uses a byte-bounded extension of the existing thread reference. Labels, local filesystem paths and URLs are not history routing arguments.
 
@@ -11,6 +11,16 @@ C-P defines the generic registration manifest, candidate and canonical configura
 Provider packages contribute their owned Zod schemas and semantic fixtures together via `createVoiceContractArtifacts(profileRegistrations)`. Each registration supplies the installed plugin `manifest`, `schemas` keyed by component ID, and its own `fixtures`. Every profile/version in the manifest resolves both component IDs within the same registration. Wire those registrations into the CLI assembly when publishing a provider profile so generation and check mode consume the same catalog. Publish separate candidate and canonical IDs, including a valid vector for default resolution and a negative vector for a missing canonical field. The exporter test uses a sample registration to verify this path. Production Pipecat profile registration belongs to the profile package.
 
 The editor channel accepts replacement credentials only in the candidate secret-change field, marked with the shared secret metadata. Responses carry status only. Generic configuration records describe the JSON shape. At the trust boundary the host also applies the registered strict profile schema to allowlist provider data and binds slots, revisions, resources, and options to the active dialog. The configuration, secret maps, and settings schemas check for acyclic JSON before recursive parsing. They cap compact JSON at 128 KiB and container nesting at 64 levels including the root, and reject own `__proto__` properties. Transport still checks the active port and raw frame budget.
+
+## Session lifecycle
+
+C-L defines start and takeover, ordered live events, exact typed input, transcript updates, checkpoint writes and receipts, ending, and flush. Start reservations carry the outgoing session status. The owner binds the challenge to the observed session and status revision, requesting surface, start ID, and expiration. A replacement acquires its own generation after the outgoing session closes. Transport binds each event to an authenticated connection and checks the sequence for that direction.
+
+The internal write guard checks the same transaction that performs a mutation. New input, work, and adapter application acknowledgements require a connected owner. The ending generation can finish previously admitted utterances or in-flight checkpoint writes and acknowledge its bound end ID before the deadline. The transaction resolves the supplied IDs against server-owned admission records. An expired or replaced owner cannot write. Late application proof can leave an accepted input's adapter status unknown. Control heartbeat, audio frame health, and conversation activity use separate clocks.
+
+A checkpoint has independent format and commit revisions. Its through-history value covers a finalized prefix. The plugin tracks included contribution IDs beyond that prefix for safe resume. Flush reports committed revisions and sequences. A saved outcome requires matching acknowledgements and no unresolved event sequence gaps.
+
+Typed input and transcript text have a 64 KiB UTF-8 limit. Typed input must be nonblank by ECMAScript trim rules and keeps its exact text. Control frames have a 128 KiB limit, with a separate 4 MiB allowance for an opaque checkpoint JSON object. State JSON uses the shared 64-level container limit. The internal adapter bootstrap is a bounded assembly, not a single wire frame. Its metadata is at most 128 KiB, its C-H history page at most 1 MiB, its opaque state at most 4 MiB, and the combined assembly at most their sum. T14 and T23 preserve separate authorization and framing for history and checkpoint data without truncating either. The snapshot belongs to the session's voice chat, and the checkpoint watermark cannot exceed the history head.
 
 ## Generate and verify
 

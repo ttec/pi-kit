@@ -1,6 +1,5 @@
 import { z } from 'zod';
 import {
-  utf8Length,
   VOICE_CONTROL_MAX_BYTES,
   VOICE_PROTOCOL_VERSION,
   VoiceChatRefSchema,
@@ -11,10 +10,12 @@ import {
   VoiceRevisionSchema,
   voiceTextSchema,
 } from './voice-contract-core';
+import { boundedVoiceJson, VOICE_JSON_KEY_PATTERN, VOICE_JSON_MAX_DEPTH, voiceJsonValueSchema } from './voice-json';
 
 const registrationId = VoiceIdSchema.regex(/^[A-Za-z][A-Za-z0-9._-]*$/);
+export const VoicePluginIdSchema = registrationId;
 const pluginIdentity = {
-  pluginId: registrationId,
+  pluginId: VoicePluginIdSchema,
   profileId: registrationId,
 };
 
@@ -33,7 +34,7 @@ const profileRegistration = z
 /** The host resolves the settings resource ID against the installed bundle. */
 export const VoicePluginManifestSchema = z
   .strictObject({
-    pluginId: registrationId,
+    pluginId: VoicePluginIdSchema,
     pluginVersion: VoiceIdSchema,
     settingsResourceId: registrationId,
     profiles: z.array(profileRegistration).min(1).max(32),
@@ -47,86 +48,13 @@ export const VoicePluginManifestSchema = z
   .meta({ id: 'VoicePluginManifest' });
 export type VoicePluginManifest = z.infer<typeof VoicePluginManifestSchema>;
 
-export const VOICE_PLUGIN_JSON_MAX_DEPTH = 64;
-
-type JsonVisit = { value: unknown; depth: number } | { leave: object };
-
-/** Bound JSON before passing it to recursive schemas, including structured-clone messages. */
-function isBoundedVoicePluginJson(input: unknown): boolean {
-  const visits: JsonVisit[] = [{ value: input, depth: 0 }];
-  const ancestors = new Set<object>();
-  let remaining = VOICE_CONTROL_MAX_BYTES;
-  for (let visit = visits.pop(); visit; visit = visits.pop()) {
-    if ('leave' in visit) {
-      ancestors.delete(visit.leave);
-      continue;
-    }
-    const { value, depth } = visit;
-    if (
-      value === null ||
-      typeof value === 'boolean' ||
-      (typeof value === 'number' && Number.isFinite(value)) ||
-      typeof value === 'string'
-    ) {
-      if (typeof value === 'string' && value.length > remaining) return false;
-      remaining -= utf8Length(JSON.stringify(value));
-      if (remaining < 0) return false;
-      continue;
-    }
-    if (typeof value !== 'object' || depth >= VOICE_PLUGIN_JSON_MAX_DEPTH || ancestors.has(value)) return false;
-    const isArray = Array.isArray(value);
-    const prototype: unknown = Object.getPrototypeOf(value);
-    if ((!isArray && prototype !== Object.prototype && prototype !== null) || Object.hasOwn(value, '__proto__')) {
-      return false;
-    }
-    const keys = Object.keys(value);
-    if (isArray && keys.length !== value.length) return false;
-    // Brackets or braces, commas and object colons. Each pending value needs at least one byte.
-    remaining -= 2 + Math.max(0, keys.length - 1) + (isArray ? 0 : keys.length);
-    if (keys.length > remaining) return false;
-    ancestors.add(value);
-    visits.push({ leave: value });
-    for (const [index, key] of keys.entries()) {
-      if (isArray && key !== String(index)) return false;
-      if (!isArray) {
-        if (key.length > remaining) return false;
-        remaining -= utf8Length(JSON.stringify(key));
-        if (remaining < 0) return false;
-      }
-      const property = Object.getOwnPropertyDescriptor(value, key);
-      if (!property || !Object.hasOwn(property, 'value')) return false;
-      visits.push({ value: property.value, depth: depth + 1 });
-    }
-  }
-  return true;
-}
+export const VOICE_PLUGIN_JSON_MAX_DEPTH = VOICE_JSON_MAX_DEPTH;
 
 function boundedVoicePluginJson<Schema extends z.ZodType>(schema: Schema) {
-  // Zod projects a preprocess pipeline using the wrapped schema's input shape.
-  return z.preprocess((value, ctx) => {
-    try {
-      if (isBoundedVoicePluginJson(value)) return value;
-    } catch {
-      // Reflection can throw for invalid JavaScript objects.
-    }
-    ctx.addIssue({ code: 'custom', message: 'Use bounded, acyclic JSON without __proto__ properties.' });
-    return z.NEVER;
-  }, schema);
+  return boundedVoiceJson(schema, VOICE_CONTROL_MAX_BYTES);
 }
 
-// Match the exact reserved key in both JavaScript and Python regex engines.
-const jsonKey = /^(?!__proto__(?![\s\S]))/;
-const pluginJson: z.ZodType<z.core.util.JSONType> = z.lazy(() =>
-  z.union([
-    z.string(),
-    z.number(),
-    z.boolean(),
-    z.null(),
-    z.array(pluginJson),
-    z.record(z.string().regex(jsonKey), pluginJson),
-  ]),
-);
-const pluginConfig = z.record(VoiceIdSchema.regex(jsonKey), pluginJson);
+const pluginConfig = z.record(VoiceIdSchema.regex(VOICE_JSON_KEY_PATTERN), voiceJsonValueSchema);
 
 /** Shape at the generic boundary. The selected plugin supplies the strict field schema and defaults. */
 const candidateConfig = z.strictObject({
@@ -151,7 +79,7 @@ export type VoicePluginConfigValues = z.infer<typeof VoicePluginConfigValuesSche
 
 export const VoicePluginConfigSnapshotSchema = boundedVoicePluginJson(
   canonicalConfig.extend({
-    pluginId: registrationId,
+    pluginId: VoicePluginIdSchema,
     configSchemaVersion: VoiceGenerationSchema,
     configRevision: VoiceRevisionSchema,
     provenance: z.strictObject({ pluginVersion: VoiceIdSchema, templateId: VoiceIdSchema.optional() }),
@@ -223,7 +151,7 @@ export const VoicePluginSecretChangesSchema = boundedVoicePluginJson(
 export type VoicePluginSecretChanges = z.infer<typeof VoicePluginSecretChangesSchema>;
 
 const initFields = {
-  pluginId: registrationId,
+  pluginId: VoicePluginIdSchema,
   uiLanguage: z.enum(['en', 'de']),
   configSchemaVersion: VoiceGenerationSchema,
   immutablePaths: z.array(voiceTextSchema(4096).regex(/^\/(?:[^~]|~[01])*$/u)),

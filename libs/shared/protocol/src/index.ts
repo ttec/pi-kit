@@ -54,3 +54,4 @@ export * from './model-identity';
 export * from './voice-contract-core';
 export * from './chat-history';
 export * from './voice-plugin';
+export * from './voice-session';

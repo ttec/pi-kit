@@ -17,13 +17,20 @@
       "name": "C-P",
       "sha256": "764de049d93e0bbfb1702afd398ad8f7ed68852175e5a53c96ab07bb807922c8",
       "version": 1
+    },
+    {
+      "file": "c-l.schemas.json",
+      "name": "C-L",
+      "sha256": "6f49b3647d048e510f30f36d5e0fd0112dd43bd78074e106a0ac46d714514cab",
+      "version": 1
     }
   ],
   "files": {
     "c-0.schemas.json": "ae178391c3c006b283aa5f7f152c104c9a8b7e2ee713bf1c1637572fce0ce68f",
     "c-h.schemas.json": "6159b98bf375f7923dbfdc1f30e0d5c99090862367fc06c70324664c824d0f21",
+    "c-l.schemas.json": "e20164e06223d49f4c5d19885e3b3e26949aabd586c7195d10961ecbb25d50f1",
     "c-p.schemas.json": "e71c19592506827853babaa93bfc2194e95a4fd7900ce6d09ca6124c36ee194f",
-    "fixtures.json": "f0c5ea13c2572efefb646393440bf74c8beaf3ecd1f11de5bbe61f03d35ee893"
+    "fixtures.json": "50d44c5a032b33ad7e234e1ce19e793eeb754c4986e61341b9ad1d81b834a3e1"
   },
   "formatVersion": 1,
   "schemaDialect": "https://json-schema.org/draft/2020-12/schema"
