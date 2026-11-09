@@ -24,6 +24,7 @@ import { MaintenanceRepository } from './maintenance.repository';
 import { TerminalReplayRepository } from './terminal-replay.repository';
 import { ThreadsRepository } from './threads.repository';
 import { VoiceChatsRepository } from './voice-chats.repository';
+import { VOICE_SESSION_CLOCK, VoiceSessionWriteGuard } from './voice-session-write-guard';
 
 /**
  * The database: `DatabaseService`, opened from the config and the secret store, the repositories that each own a
@@ -40,6 +41,8 @@ import { VoiceChatsRepository } from './voice-chats.repository';
     ThreadsRepository,
     HistoryMetadataRepository,
     VoiceChatsRepository,
+    { provide: VOICE_SESSION_CLOCK, useValue: { now: () => Date.now() } },
+    VoiceSessionWriteGuard,
     EventLogRepository,
     MetaRepository,
     InstanceRepository,
@@ -62,6 +65,7 @@ import { VoiceChatsRepository } from './voice-chats.repository';
     ThreadsRepository,
     HistoryMetadataRepository,
     VoiceChatsRepository,
+    VoiceSessionWriteGuard,
     EventLogRepository,
     MetaRepository,
     InstanceRepository,
