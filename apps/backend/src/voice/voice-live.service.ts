@@ -142,7 +142,7 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
       session: Object.freeze({ ...current, voiceChatRef: Object.freeze({ ...current.voiceChatRef }) }),
       surfaceId: surface.surfaceId,
       principalId: surface.epoch,
-      assertCurrent: () => this.assertRuntime(runtime),
+      assertCurrent: () => this.assertAudioRuntime(runtime),
       onRevoke: (callback: () => void) => this.subscribeRevocation(runtime, callback),
     });
   }
@@ -565,6 +565,22 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
   }
 
   private assertRuntime(runtime: Runtime, ending = false): void {
+    this.assertRuntimeSurface(runtime, ending);
+    const config = this.localConfig(runtime.authority.session.voiceChatRef);
+    if (fixedVoiceConfigHash(config) !== runtime.authority.fixedConfigHash) throw new VoiceWriteRejected('stale');
+    this.sessions.assertCurrent(runtime.authority, ending);
+  }
+
+  private assertAudioRuntime(runtime: Runtime): void {
+    this.assertRuntimeSurface(runtime, false);
+    if (
+      runtime.authority.session.voiceChatRef.instanceId !== this.projects.instanceId ||
+      !this.sessions.assertCurrentAudio(runtime.authority)
+    )
+      throw new HistoryError('ACCESS_DENIED');
+  }
+
+  private assertRuntimeSurface(runtime: Runtime, ending: boolean): void {
     // This must remain before any repository access, including every continuation after an await.
     if (
       runtime.fenced ||
@@ -573,9 +589,6 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
     )
       throw new VoiceWriteRejected('stale');
     if (!ending) this.surfaces.assertCurrent(runtime.surface);
-    const config = this.localConfig(runtime.authority.session.voiceChatRef);
-    if (fixedVoiceConfigHash(config) !== runtime.authority.fixedConfigHash) throw new VoiceWriteRejected('stale');
-    this.sessions.assertCurrent(runtime.authority, ending);
   }
 
   private localConfig(ref: VoiceChatRef) {

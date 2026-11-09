@@ -2,9 +2,10 @@ import 'reflect-metadata';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createHmac, randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { once } from 'node:events';
+import { EventEmitter, once } from 'node:events';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
+import type { Request, Response } from 'express';
 import WebSocket, { WebSocketServer } from 'ws';
 import { Global, Module } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
@@ -35,6 +36,7 @@ import { DatabaseService } from '../db/database.service';
 import { SecretsService } from '../secrets/secrets.service';
 import { CONFIG } from '../app/config.token';
 import { BearerTokenGuard } from '../app/auth.guard';
+import { authenticateRequest } from '../app/authenticated-request';
 import { ContractModule, createContractDocument } from '../contract';
 import { VoiceLiveService } from './voice-live.service';
 import { VoiceLiveController } from './voice-live.controller';
@@ -44,7 +46,7 @@ import { VoiceLivePluginRegistry, type VoiceLiveHost, type VoiceLiveAdapter } fr
 import { ConversationRecordsService } from './conversation-records.service';
 import type { VoiceChatsService } from './voice-chats.service';
 import { VoiceHistoryRepository } from '../db/voice-history.repository';
-import { VoiceSessionWriteGuard } from '../db/voice-session-write-guard';
+import { VoiceSessionWriteGuard, VoiceWriteRejected } from '../db/voice-session-write-guard';
 import { AudioSessionController } from './audio-session.controller';
 import { AudioSessionService } from './audio-session.service';
 import { AudioSocket } from './audio-socket';
@@ -432,7 +434,7 @@ async function fixture(
       body: JSON.stringify(body),
     });
   const surface = async () => (await (await post('surface', {})).json()) as { handle: string; surfaceId: string };
-  const chat = () => {
+  const chat = (fixedConfig = {}) => {
     const result = f.voiceChats.create({
       createId: randomUUID(),
       projectRef: { instanceId: f.instances.instanceId, cwd: f.directory },
@@ -441,7 +443,7 @@ async function fixture(
         pluginId: 'dummy',
         profileId: 'dummy',
         configSchemaVersion: 1,
-        fixedConfig: {},
+        fixedConfig,
         mutableConfig: {},
         provenance: { pluginVersion: '1' },
       },
@@ -478,6 +480,12 @@ async function fixture(
         call: { v: 1, callId: randomUUID(), op: 'endSession', params: { endId: randomUUID(), reason: 'hangup' } },
       })
     ).json();
+  const audioLease = (owner: Awaited<ReturnType<typeof surface>>, session: SessionRef) => {
+    const authorization = `Bearer ${f.config.token}`;
+    const request = { headers: { authorization } } as Request;
+    authenticateRequest(request, new EventEmitter() as Response, f.config.token, guard.verifyBearer(authorization));
+    return live.leaseLocalRuntime(request, owner.handle, session);
+  };
   return {
     ...f,
     gatewayFixture: f,
@@ -499,6 +507,7 @@ async function fixture(
     start,
     connected,
     end,
+    audioLease,
     audioPost,
     desktopAvailable,
     audioEndpoint: `${url.replace(/^http:/, 'ws:')}/api/voice-audio/stream`,
@@ -967,6 +976,260 @@ it.runIf(!!python)('pairs a real echo process, admits one grant, orders playback
   expect((await f.audioPost('grant', params)).status).toBe(503);
 });
 
+it('runs one fresh read per audio assertion on each owning SQLite connection', async () => {
+  const owners = [];
+  for (const f of [await fixture(), await fixture()]) {
+    const surface = await f.surface();
+    const session = (await f.start(surface)).result.status.session as SessionRef;
+    await f.connected(session);
+    owners.push({ database: f.database.db, lease: f.audioLease(surface, session) });
+  }
+
+  const statements = owners.map(({ database, lease }) => {
+    const prepare = vi.spyOn(database, 'prepare');
+    try {
+      lease.assertCurrent();
+      expect(prepare).toHaveBeenCalledTimes(1);
+      const statement = prepare.mock.results[0].value;
+      const read = vi.spyOn(statement, 'get');
+      try {
+        lease.assertCurrent();
+        lease.assertCurrent();
+        expect(read).toHaveBeenCalledTimes(2);
+        expect(prepare).toHaveBeenCalledTimes(1);
+      } finally {
+        read.mockRestore();
+      }
+      return statement;
+    } finally {
+      prepare.mockRestore();
+    }
+  });
+  expect(statements[0]).not.toBe(statements[1]);
+});
+
+it('rechecks persisted project, identity, assignment, session and configuration through the same audio lease', async () => {
+  const f = await fixture();
+  const owner = await f.surface();
+  const other = await f.surface();
+  const ref = f.chat({ first: 1, second: 2 });
+  const session = (await f.start(owner, ref)).result.status.session as SessionRef;
+  await f.connected(session);
+  const lease = f.audioLease(owner, session);
+  expect(() => f.audioLease(other, session)).toThrow(VoiceWriteRejected);
+  expect(() => f.audioLease(owner, { ...session, sessionId: randomUUID() })).toThrow(VoiceWriteRejected);
+  expect(() => f.audioLease(owner, { ...session, generation: session.generation + 1 })).toThrow(VoiceWriteRejected);
+
+  const db = f.database.db;
+  const chatId = ref.voiceChatId;
+  const record = f.sessions.snapshot(session);
+  const identity = db.prepare('UPDATE instance_identity SET instance_id = ? WHERE singleton = 1');
+  const workspace = db.prepare('UPDATE voice_chats SET project_cwd = ? WHERE id = ?');
+  const assignment = db.prepare('UPDATE voice_session_owners SET generation = ?, session_id = ? WHERE chat_id = ?');
+  const sessionRecord = db.prepare('UPDATE voice_sessions SET record_json = ? WHERE session_id = ?');
+  const forget = db.prepare('UPDATE workspaces SET forgotten = ? WHERE cwd = ?');
+  const assertRevoked = (change: () => unknown, restore: () => unknown) => {
+    change();
+    try {
+      expect(() => lease.assertCurrent()).toThrow();
+    } finally {
+      restore();
+    }
+    expect(() => lease.assertCurrent()).not.toThrow();
+  };
+  const assertBadRecord = (json: string) =>
+    assertRevoked(
+      () => sessionRecord.run(json, session.sessionId),
+      () => sessionRecord.run(JSON.stringify(record), session.sessionId),
+    );
+
+  db.prepare("UPDATE workspaces SET hidden = 1, collapsed = 1, agents_off = 1, wt_scripts = '{' WHERE cwd = ?").run(
+    f.directory,
+  );
+  expect(() => lease.assertCurrent()).not.toThrow();
+  assertRevoked(
+    () => forget.run(1, f.directory),
+    () => forget.run(0, f.directory),
+  );
+  const differentCase =
+    f.directory.toLowerCase() === f.directory ? f.directory.toUpperCase() : f.directory.toLowerCase();
+  assertRevoked(
+    () => workspace.run(differentCase, chatId),
+    () => workspace.run(f.directory, chatId),
+  );
+  assertRevoked(
+    () => identity.run(randomUUID()),
+    () => identity.run(ref.instanceId),
+  );
+  assertRevoked(
+    () => assignment.run(session.generation + 1, session.sessionId, chatId),
+    () => assignment.run(session.generation, session.sessionId, chatId),
+  );
+  assertRevoked(
+    () => assignment.run(session.generation, randomUUID(), chatId),
+    () => assignment.run(session.generation, session.sessionId, chatId),
+  );
+  assertBadRecord('{');
+  assertBadRecord(JSON.stringify({ ...record, unexpected: true }));
+  assertBadRecord(JSON.stringify({ ...record, surfaceId: other.surfaceId }));
+  assertBadRecord(JSON.stringify({ ...record, fixedConfigHash: 'f'.repeat(64) }));
+  assertBadRecord(JSON.stringify({ ...record, config: { ...record.config, pluginId: 'other' } }));
+  assertBadRecord(JSON.stringify({ ...record, policy: { endingSeconds: 0 } }));
+  for (const voiceChatRef of [
+    { ...ref, voiceChatId: randomUUID() },
+    { ...ref, instanceId: randomUUID() },
+  ]) {
+    assertBadRecord(JSON.stringify({ ...record, status: { ...record.status, session: { ...session, voiceChatRef } } }));
+  }
+
+  const saveConfig = db.prepare(`UPDATE voice_chats SET plugin_id = @plugin, profile_id = @profile,
+    config_schema_version = @version, config_revision = @revision, fixed_config = @fixed,
+    mutable_config = @mutable, provenance = @provenance WHERE id = @chatId`);
+  const valid = {
+    chatId,
+    plugin: 'dummy',
+    profile: 'dummy',
+    version: 1,
+    revision: 1,
+    fixed: '{"second":2,"first":1}',
+    mutable: '{"newSetting":true}',
+    provenance: '{"pluginVersion":"1"}',
+  };
+  saveConfig.run(valid);
+  expect(() => lease.assertCurrent()).not.toThrow();
+  for (const patch of [
+    { plugin: 'other' },
+    { profile: 'other' },
+    { version: 2 },
+    { fixed: '{"second":2,"first":0}' },
+    { fixed: '{' },
+    { mutable: '{' },
+    { mutable: '[]' },
+    { provenance: '{' },
+    { provenance: '{}' },
+    { revision: 0.5 },
+  ]) {
+    assertRevoked(
+      () => saveConfig.run({ ...valid, ...patch }),
+      () => saveConfig.run(valid),
+    );
+  }
+
+  const expiry = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60_000);
+  try {
+    expect(() => lease.assertCurrent()).toThrow();
+  } finally {
+    expiry.mockRestore();
+  }
+});
+
+function storeBinaryWorkspacePath(f: Awaited<ReturnType<typeof fixture>>, session: SessionRef): () => void {
+  const db = f.database.db;
+  const path = Buffer.from(f.directory);
+  const updateWorkspace = db.prepare('UPDATE workspaces SET cwd = ? WHERE cwd = ?');
+  const updateChat = db.prepare('UPDATE voice_chats SET project_cwd = ? WHERE id = ?');
+  db.transaction(() => {
+    expect(updateWorkspace.run(path, f.directory).changes).toBe(1);
+    expect(updateChat.run(path, session.voiceChatRef.voiceChatId).changes).toBe(1);
+  })();
+  return db.transaction(() => {
+    updateWorkspace.run(f.directory, path);
+    updateChat.run(f.directory, session.voiceChatRef.voiceChatId);
+  });
+}
+
+it('rejects equal binary workspace paths through an already admitted audio lease', async () => {
+  const f = await fixture();
+  const owner = await f.surface();
+  const session = (await f.start(owner)).result.status.session as SessionRef;
+  await f.connected(session);
+  const lease = f.audioLease(owner, session);
+  expect(() => lease.assertCurrent()).not.toThrow();
+
+  const restore = storeBinaryWorkspacePath(f, session);
+  try {
+    const denied = expect.objectContaining({ code: 'ACCESS_DENIED' });
+    expect(() => f.audioLease(owner, session)).toThrow(denied);
+    expect(() => lease.assertCurrent()).toThrow(denied);
+  } finally {
+    restore();
+  }
+  expect(() => lease.assertCurrent()).not.toThrow();
+});
+
+it.each(['starting', 'connected'] as const)('fences an audio lease at its exact %s deadline', async (state) => {
+  const f = await fixture();
+  f.mode.ready = state === 'connected';
+  const owner = await f.surface();
+  const session = (await f.start(owner)).result.status.session as SessionRef;
+  if (state === 'connected') await f.connected(session);
+  const lease = f.audioLease(owner, session);
+  const record = f.sessions.snapshot(session);
+  expect(record.status.state).toBe(state);
+  const deadline = state === 'starting' ? record.startDeadline : record.leaseUntil;
+  const clock = vi.spyOn(f.voiceGuard, 'now').mockReturnValue(deadline - 1);
+  try {
+    expect(() => lease.assertCurrent()).not.toThrow();
+    clock.mockReturnValue(deadline);
+    expect(() => lease.assertCurrent()).toThrow(VoiceWriteRejected);
+
+    const endDeadline = deadline + 1;
+    const save = f.database.db.prepare('UPDATE voice_sessions SET record_json = ? WHERE session_id = ?');
+    save.run(
+      JSON.stringify({
+        ...record,
+        status: { ...record.status, state: 'ending' },
+        end: { endId: randomUUID(), reason: 'hangup', deadline: endDeadline },
+      }),
+      session.sessionId,
+    );
+    try {
+      const authority = f.sessions.binding(session);
+      expect(() => lease.assertCurrent()).toThrow(VoiceWriteRejected);
+      expect(() => f.sessions.assertCurrent(authority, true)).not.toThrow();
+      clock.mockReturnValue(endDeadline);
+      expect(() => f.sessions.assertCurrent(authority, true)).toThrow(VoiceWriteRejected);
+    } finally {
+      save.run(JSON.stringify(record), session.sessionId);
+    }
+  } finally {
+    clock.mockRestore();
+  }
+});
+
+it('denies an admitted audio lease when required authority rows disappear', async () => {
+  const f = await fixture();
+  f.mode.ready = false;
+  const owner = await f.surface();
+  const session = (await f.start(owner)).result.status.session as SessionRef;
+  const lease = f.audioLease(owner, session);
+  const db = f.database.db;
+  const { voiceChatId } = session.voiceChatRef;
+
+  db.exec('SAVEPOINT missing_authority');
+  try {
+    expect(() => lease.assertCurrent()).not.toThrow();
+    db.prepare('DELETE FROM instance_identity WHERE singleton = 1').run();
+    expect(() => lease.assertCurrent()).toThrow(VoiceWriteRejected);
+    db.exec('ROLLBACK TO missing_authority');
+
+    db.prepare('DELETE FROM voice_session_owners WHERE chat_id = ?').run(voiceChatId);
+    expect(() => lease.assertCurrent()).toThrow(VoiceWriteRejected);
+    db.exec('ROLLBACK TO missing_authority');
+
+    db.prepare('DELETE FROM voice_sessions WHERE session_id = ?').run(session.sessionId);
+    expect(() => lease.assertCurrent()).toThrow(VoiceWriteRejected);
+
+    db.prepare('DELETE FROM voice_session_starts WHERE chat_id = ?').run(voiceChatId);
+    db.prepare('DELETE FROM voice_session_owners WHERE chat_id = ?').run(voiceChatId);
+    db.prepare('DELETE FROM voice_chats WHERE id = ?').run(voiceChatId);
+    expect(() => lease.assertCurrent()).toThrow(expect.objectContaining({ code: 'ACCESS_DENIED' }));
+  } finally {
+    db.exec('ROLLBACK TO missing_authority; RELEASE missing_authority');
+  }
+  expect(() => lease.assertCurrent()).not.toThrow();
+});
+
 async function terminalFixture() {
   const f = await fixture();
   const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
@@ -1156,10 +1419,11 @@ it.each([
   }
 });
 
-it.each(['ordinary', 'desktop terminal', 'sidecar terminal'] as const)(
+it.each(['ordinary', 'desktop terminal', 'sidecar terminal', 'revoked workspace', 'binary workspace path'] as const)(
   'fences unsent capture PCM after a held final marker under %s',
   async (mode) => {
-    const { client, redeem, audio: currentAudio } = await terminalFixture();
+    const { f, session, client, redeem, audio: currentAudio } = await terminalFixture();
+    const deniedWorkspace = mode === 'revoked workspace' || mode === 'binary workspace path';
     const marker = JSON.stringify({
       kind: 'captureFinal',
       sequence: 0,
@@ -1177,8 +1441,12 @@ it.each(['ordinary', 'desktop terminal', 'sidecar terminal'] as const)(
     const captureSettled = gate();
     const terminalEntered = gate();
     const releaseTerminal = gate();
+    const terminalSettled = gate();
+    let restoreWorkspace: (() => void) | undefined;
     let isCaptureSocket: ((candidate: WebSocket) => boolean) | undefined;
     const pcmStarts = vi.fn();
+    const terminalStarts = vi.fn();
+    const captureFailed = vi.fn();
     const send = WebSocket.prototype.send;
     const sends = vi.spyOn(WebSocket.prototype, 'send').mockImplementation(function (this: WebSocket, ...args) {
       const [message, callback] = args;
@@ -1194,6 +1462,7 @@ it.each(['ordinary', 'desktop terminal', 'sidecar terminal'] as const)(
         ]);
       }
       if (isCaptureSocket?.(this) && message instanceof Uint8Array) pcmStarts();
+      if (message === JSON.stringify(report) && typeof callback === 'function') terminalStarts();
       return Reflect.apply(send, this, args);
     });
     const write = AudioSocket.prototype.write;
@@ -1208,8 +1477,12 @@ it.each(['ordinary', 'desktop terminal', 'sidecar terminal'] as const)(
       }
       try {
         await write.call(this, messages, current);
+      } catch (error) {
+        if (messages[0] === marker) captureFailed(error);
+        throw error;
       } finally {
         if (messages[0] === marker) captureSettled.resolve();
+        if (messages[0] === JSON.stringify(report)) terminalSettled.resolve();
       }
     });
     try {
@@ -1230,10 +1503,16 @@ it.each(['ordinary', 'desktop terminal', 'sidecar terminal'] as const)(
         await terminalEntered.promise;
         expect(audio.readyState).toBe(WebSocket.OPEN);
       }
+      if (deniedWorkspace) {
+        if (mode === 'binary workspace path') restoreWorkspace = storeBinaryWorkspacePath(f, session);
+        else expect(f.projects.forgetWorkspace(f.directory)).toBe(true);
+        expect(client.socket.readyState).toBe(WebSocket.OPEN);
+        expect(audio.readyState).toBe(WebSocket.OPEN);
+      }
       const receivedPcm = mode === 'ordinary' ? once(audio, 'message') : undefined;
       releaseMarker.resolve();
       await captureSettled.promise;
-      expect(pcmStarts).toHaveBeenCalledTimes(mode === 'sidecar terminal' ? 0 : 1);
+      expect(pcmStarts).toHaveBeenCalledTimes(mode === 'ordinary' || mode === 'desktop terminal' ? 1 : 0);
       if (audioClosed) {
         await audioClosed;
         expect(client.socket.readyState).toBe(WebSocket.OPEN);
@@ -1243,6 +1522,13 @@ it.each(['ordinary', 'desktop terminal', 'sidecar terminal'] as const)(
           direction: 'capture',
           sampleCount: 1,
         });
+      } else if (deniedWorkspace) {
+        expect(captureFailed).toHaveBeenCalledWith(expect.objectContaining({ code: 'ACCESS_DENIED' }));
+        releaseTerminal.resolve();
+        await terminalSettled.promise;
+        await client.closed;
+        expect(terminalStarts).not.toHaveBeenCalled();
+        expect(client.messages).toHaveLength(0);
       } else {
         releaseTerminal.resolve();
         expect(JSON.parse((await client.next()).raw.toString())).toEqual(report);
@@ -1252,6 +1538,7 @@ it.each(['ordinary', 'desktop terminal', 'sidecar terminal'] as const)(
     } finally {
       releaseMarker.resolve();
       releaseTerminal.resolve();
+      restoreWorkspace?.();
       sends.mockRestore();
       writes.mockRestore();
     }
