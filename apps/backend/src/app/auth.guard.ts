@@ -35,19 +35,20 @@ export class BearerTokenGuard implements CanActivate {
     if (this.reflector.getAllAndOverride<boolean>(IS_PUBLIC, [context.getHandler(), context.getClass()])) {
       return true;
     }
-    const header: string | undefined = context.switchToHttp().getRequest().headers['authorization'];
+    const request = context.switchToHttp().getRequest();
+    const epoch = this.verifyBearer(request.headers['authorization']);
+    authenticateRequest(request, context.switchToHttp().getResponse(), this.expected.toString(), epoch);
+    return true;
+  }
+
+  /** Verify the same launch token and principal for listeners outside Nest's HTTP pipeline. */
+  verifyBearer(header: string | undefined): string {
     const match = /^Bearer (.+)$/.exec(header ?? '');
     if (!match) throw new UnauthorizedException();
     const given = Buffer.from(match[1]);
     if (given.length !== this.expected.length || !timingSafeEqual(given, this.expected)) {
       throw new UnauthorizedException();
     }
-    authenticateRequest(
-      context.switchToHttp().getRequest(),
-      context.switchToHttp().getResponse(),
-      this.expected.toString(),
-      this.epoch,
-    );
-    return true;
+    return this.epoch;
   }
 }

@@ -7815,6 +7815,150 @@ paths:
       tags:
         - chat history
       x-remote: true
+  /api/voice-audio/pair:
+    post:
+      operationId: AudioSession_pair
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VoiceAudioPairRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VoiceSidecarPairedConnection'
+        '400':
+          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: The bearer token is missing or wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '413':
+          description: Audio control JSON exceeds the size limit.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Local audio sidecar pairing is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: Pair a manually launched local audio sidecar
+      tags:
+        - voice audio
+  /api/voice-audio/grant:
+    post:
+      operationId: AudioSession_grant
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VoiceAudioGrantRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VoiceAudioGrantResult'
+        '400':
+          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: The bearer token is missing or wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: The live voice session is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '413':
+          description: Audio control JSON exceeds the size limit.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: The local audio sidecar is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: Issue a single-use audio grant for the current local voice session
+      tags:
+        - voice audio
+  /api/voice-audio/interrupt:
+    post:
+      operationId: AudioSession_interrupt
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VoiceAudioInterruptRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VoiceAudioInterruptResult'
+        '400':
+          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: The bearer token is missing or wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Playback is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '413':
+          description: Audio control JSON exceeds the size limit.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Live voice is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: Interrupt playback on the current local audio connection
+      tags:
+        - voice audio
   /api/attendant:
     get:
       description: Returns the attendant's settings, what it did (newest first, with cost), today's spending and whether the cap is reached.
@@ -19963,6 +20107,151 @@ components:
         - model
         - busy
       additionalProperties: false
+    VoiceAudioFormat:
+      type: object
+      properties:
+        formatVersion:
+          type: number
+          enum:
+            - 1
+        codec:
+          type: string
+          enum:
+            - pcm16le
+        sampleRateHz:
+          type: number
+          enum:
+            - 24000
+        channels:
+          type: number
+          enum:
+            - 1
+        captureBlockSamples:
+          type: number
+          enum:
+            - 480
+        playbackMaxSamples:
+          type: number
+          enum:
+            - 2400
+      required:
+        - formatVersion
+        - codec
+        - sampleRateHz
+        - channels
+        - captureBlockSamples
+        - playbackMaxSamples
+      additionalProperties: false
+    VoiceAudioGrant:
+      type: string
+      minLength: 64
+      maxLength: 64
+      pattern: ^[a-f0-9]{64}$
+      x-secret: true
+    VoiceAudioGrantRequest:
+      type: object
+      properties:
+        handle:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+          x-secret: true
+          writeOnly: true
+        session:
+          $ref: '#/components/schemas/SessionRef'
+        negotiation:
+          $ref: '#/components/schemas/VoiceAudioNegotiation'
+      required:
+        - handle
+        - session
+        - negotiation
+      additionalProperties: false
+    VoiceAudioGrantResult:
+      type: object
+      properties:
+        grant:
+          $ref: '#/components/schemas/VoiceAudioGrant'
+        endpoint:
+          type: string
+          maxLength: 256
+          pattern: ^wss?:\/\/(?:127\.0\.0\.1|\[::1\]):([1-9][0-9]{0,4})(?:\/[a-zA-Z0-9_-]+)+(?![\s\S])
+        negotiation:
+          $ref: '#/components/schemas/VoiceAudioNegotiation'
+        expiresAtMs:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+      required:
+        - grant
+        - endpoint
+        - negotiation
+        - expiresAtMs
+      additionalProperties: false
+    VoiceAudioInterruptRequest:
+      type: object
+      properties:
+        handle:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+          x-secret: true
+          writeOnly: true
+        session:
+          $ref: '#/components/schemas/SessionRef'
+        connectionId:
+          type: string
+          format: uuid
+          pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+      required:
+        - handle
+        - session
+        - connectionId
+      additionalProperties: false
+    VoiceAudioInterruptResult:
+      type: object
+      properties:
+        streamEpoch:
+          type: integer
+          minimum: 1
+          maximum: 4294967295
+      required:
+        - streamEpoch
+      additionalProperties: false
+    VoiceAudioNegotiation:
+      type: object
+      properties:
+        framingVersion:
+          type: number
+          enum:
+            - 1
+        format:
+          $ref: '#/components/schemas/VoiceAudioFormat'
+        directions:
+          type: string
+          enum:
+            - capture
+            - playback
+            - duplex
+      required:
+        - framingVersion
+        - format
+        - directions
+      additionalProperties: false
+    VoiceAudioPairRequest:
+      type: object
+      properties:
+        endpoint:
+          type: string
+          pattern: ^ws:\/\/127\.0\.0\.1:(?:[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])\/control(?![\s\S])
+        processStartId:
+          type: string
+          format: uuid
+          pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+        code:
+          $ref: '#/components/schemas/VoiceSidecarPairingCode'
+      required:
+        - endpoint
+        - processStartId
+        - code
+      additionalProperties: false
     VoiceCapabilities:
       type: object
       properties:
@@ -21032,6 +21321,29 @@ components:
         - type
         - payload
       additionalProperties: false
+    VoiceSidecarPairedConnection:
+      type: object
+      properties:
+        processStartId:
+          type: string
+          format: uuid
+          pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+        endpoint:
+          type: string
+          maxLength: 256
+          pattern: ^wss?:\/\/(?:127\.0\.0\.1|\[::1\]):([1-9][0-9]{0,4})(?:\/[a-zA-Z0-9_-]+)+(?![\s\S])
+        backendConnectionId:
+          type: string
+          format: uuid
+          pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+      required:
+        - processStartId
+        - endpoint
+        - backendConnectionId
+      additionalProperties: false
+    VoiceSidecarPairingCode:
+      writeOnly: true
+      $ref: '#/components/schemas/VoiceAudioGrant'
     VoiceStartSessionCall:
       type: object
       properties:

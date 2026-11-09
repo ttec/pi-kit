@@ -1,15 +1,31 @@
 import 'reflect-metadata';
 import { afterEach, expect, it, vi } from 'vitest';
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { createInterface } from 'node:readline';
+import { fileURLToPath } from 'node:url';
+import WebSocket, { WebSocketServer } from 'ws';
 import { Global, Module } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { Reflector } from '@nestjs/core';
 import { z } from 'zod';
 import { MemorySecretStore } from '@pi-kit/secret-store';
 import { voiceLiveStart, voiceLiveSurface } from '@pi-kit/api/generated';
-import { VoiceStartSessionReplySchema, VoiceSurfaceOpenedSchema } from '@pi-kit/protocol';
+import {
+  VoiceStartSessionReplySchema,
+  VoiceSurfaceOpenedSchema,
+  VoiceAudioConnectionSchema,
+  VoiceAudioGrantResultSchema,
+  VoiceSidecarAudioBindingSchema,
+  VoiceSidecarAudioControlSchema,
+  VOICE_AUDIO_LIMITS,
+  decodeVoiceAudioFrame,
+  encodeVoiceAudioFrame,
+} from '@pi-kit/protocol';
 import type { SessionRef, VoiceSessionBootstrap } from '@pi-kit/protocol';
-import { historyApiFixture } from '../threads/history-api.fixture';
+import { historyApiFixture, pairHistoryFixtures } from '../threads/history-api.fixture';
+import { gatewayCall, phone } from '../threads/history-gateway.fixture';
 import { VoiceSessionRepository } from '../db/voice-session.repository';
 import { VoiceInputRepository } from '../db/voice-input.repository';
 import { VoiceStateRepository } from '../db/voice-state.repository';
@@ -29,12 +45,163 @@ import { ConversationRecordsService } from './conversation-records.service';
 import type { VoiceChatsService } from './voice-chats.service';
 import { VoiceHistoryRepository } from '../db/voice-history.repository';
 import { VoiceSessionWriteGuard } from '../db/voice-session-write-guard';
+import { AudioSessionController } from './audio-session.controller';
+import { AudioSessionService } from './audio-session.service';
+import { AudioSocket } from './audio-socket';
+import { DesktopBridge } from '../desktop/desktop-bridge';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
   vi.restoreAllMocks();
 });
+
+const duplex = {
+  framingVersion: 1,
+  directions: 'duplex',
+  format: {
+    formatVersion: 1,
+    codec: 'pcm16le',
+    sampleRateHz: 24000,
+    channels: 1,
+    captureBlockSamples: 480,
+    playbackMaxSamples: 2400,
+  },
+};
+
+function audioClient(endpoint: string, headers: Record<string, string>) {
+  const socket = new WebSocket(endpoint, { headers, handshakeTimeout: 1000, perMessageDeflate: false });
+  const messages: { raw: Buffer; binary: boolean }[] = [];
+  socket.on('error', () => undefined);
+  socket.on('message', (raw, binary) => {
+    if (!Buffer.isBuffer(raw)) throw new Error('Unexpected WS representation.');
+    messages.push({ raw, binary });
+  });
+  const status = new Promise<number>((resolve) => {
+    socket.once('open', () => resolve(101));
+    socket.once('unexpected-response', (_request, response) => {
+      response.resume();
+      resolve(response.statusCode ?? 0);
+      socket.terminate();
+    });
+    socket.once('close', () => resolve(0));
+  });
+  const closed = new Promise<void>((resolve) => socket.once('close', () => resolve()));
+  cleanup.push(async () => {
+    socket.terminate();
+    await closed;
+  });
+  const next = async () => {
+    await vi.waitFor(() => expect(messages.length).toBeGreaterThan(0));
+    return messages.shift()!;
+  };
+  return { socket, status, messages, next, closed };
+}
+
+const python = process.env['PI_KIT_TEST_PYTHON'];
+
+function gate() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+const heldEcho = `
+import asyncio
+import json
+import sys
+import voice_transport.sidecar as transport
+from voice_transport.sidecar import EchoSidecar
+
+async def main():
+    # The direct Python regression coalesces one actual receive callback. On the composed
+    # socket fixture, allow the same small batch across TCP callbacks while the echo is held.
+    serve = transport.serve
+    def receive_batch(*args, **options):
+        options['max_queue'] = 16
+        return serve(*args, **options)
+    transport.serve = receive_batch
+    sidecar = EchoSidecar()
+    send = sidecar._send
+    async def hold_first_echo(socket, message, current):
+        if isinstance(message, bytes):
+            reported = False
+            async with asyncio.timeout(3):
+                while not socket.overflowed:
+                    if socket.held_samples == 4800 and not reported:
+                        print('capture-at-capacity', flush=True)
+                        reported = True
+                    await asyncio.sleep(0.002)
+            print('capture-overflow-latched', flush=True)
+            async with asyncio.timeout(3):
+                await asyncio.to_thread(sys.stdin.readline)
+        await send(socket, message, current)
+        if isinstance(message, dict) and message.get('kind') == 'captureEpochReady':
+            print('capture-ready-written', flush=True)
+        if isinstance(message, dict) and message.get('kind') == 'audioDiscontinuity':
+            print('terminal-capture-report-written:' + str(message['streamEpoch']), flush=True)
+    sidecar._send = hold_first_echo
+    print(json.dumps(await sidecar.start()), flush=True)
+    try:
+        await asyncio.Event().wait()
+    finally:
+        await sidecar.close()
+
+asyncio.run(main())
+`;
+
+async function echoProcess(holdCapture = false) {
+  if (!python) throw new Error('The isolated T23 Python interpreter is required.');
+  const cwd = fileURLToPath(new URL('../../../../plugins/pipecat/', import.meta.url));
+  const entry = holdCapture ? ['-c', heldEcho] : ['-m', 'voice_transport'];
+  const child = spawn(python, ['-B', '-E', '-s', '-u', ...entry], {
+    cwd,
+    windowsHide: true,
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+  child.stderr.resume();
+  const exited = once(child, 'exit');
+  cleanup.push(async () => {
+    if (child.exitCode === null && child.signalCode === null) child.kill();
+    await exited;
+  });
+  const lines = createInterface({ input: child.stdout });
+  const atCapacity = gate();
+  const overflowLatched = gate();
+  const readyWritten = gate();
+  let reportEpoch: number | undefined;
+  if (holdCapture) {
+    lines.on('line', (line) => {
+      if (line === 'capture-at-capacity') atCapacity.resolve();
+      if (line === 'capture-overflow-latched') overflowLatched.resolve();
+      if (line === 'capture-ready-written') readyWritten.resolve();
+      if (line.startsWith('terminal-capture-report-written:')) reportEpoch = Number(line.split(':')[1]);
+    });
+    cleanup.push(async () => {
+      lines.close();
+    });
+  }
+  const bundle = await Promise.race([
+    once(lines, 'line').then(
+      ([line]) => JSON.parse(line) as { endpoint: string; code: string; processStartId: string },
+    ),
+    exited.then(() => {
+      throw new Error('Echo process exited before setup.');
+    }),
+  ]);
+  if (!holdCapture) lines.close();
+  return {
+    bundle,
+    child,
+    exited,
+    atCapacity: atCapacity.promise,
+    overflowLatched: overflowLatched.promise,
+    readyWritten: readyWritten.promise,
+    reportEpoch: () => reportEpoch,
+  };
+}
 
 async function fixture(
   beforeStartup?: (ports: {
@@ -222,22 +389,42 @@ async function fixture(
   @Global()
   @Module({ providers: [{ provide: CONFIG, useValue: f.config }], exports: [CONFIG] })
   class Configuration {}
+  const audioConfig = { ...f.config, port: 0, host: '127.0.0.1', origins: ['app://pi-kit'] };
+  const desktop = new DesktopBridge();
+  const desktopAvailable = vi.spyOn(desktop, 'available', 'get').mockReturnValue(true);
+  const audio = new AudioSessionService(audioConfig, live, desktop);
   Reflect.defineMetadata('design:paramtypes', [VoiceLiveService, VoiceSurfaceService], VoiceLiveController);
+  Reflect.defineMetadata('design:paramtypes', [AudioSessionService], AudioSessionController);
   const module = await Test.createTestingModule({
     imports: [Configuration, ContractModule],
-    controllers: [VoiceLiveController],
+    controllers: [VoiceLiveController, AudioSessionController],
     providers: [
       { provide: VoiceLiveService, useValue: live },
       { provide: VoiceSurfaceService, useValue: surfaces },
       { provide: DatabaseService, useValue: f.database },
+      { provide: AudioSessionService, useValue: audio },
     ],
   }).compile();
   const app = module.createNestApplication({ logger: false });
   app.setGlobalPrefix('api');
-  app.useGlobalGuards(new BearerTokenGuard(new Reflector(), f.config));
+  const guard = new BearerTokenGuard(new Reflector(), audioConfig);
+  app.useGlobalGuards(guard);
+  audio.attach(app.getHttpServer(), guard);
   await app.listen(0, '127.0.0.1');
   cleanup.push(() => app.close());
   const url = await app.getUrl();
+  audioConfig.port = Number(new URL(url).port);
+  const audioPost = (path: string, body: unknown, headers: Record<string, string> = {}) =>
+    fetch(`${url}/api/voice-audio/${path}`, {
+      method: 'POST',
+      headers: {
+        origin: 'app://pi-kit',
+        authorization: `Bearer ${f.config.token}`,
+        'content-type': 'application/json',
+        ...headers,
+      },
+      body: JSON.stringify(body),
+    });
   const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
     fetch(url + '/api/voice-live/' + path, {
       method: 'POST',
@@ -293,6 +480,7 @@ async function fixture(
     ).json();
   return {
     ...f,
+    gatewayFixture: f,
     app,
     live,
     surfaces,
@@ -311,6 +499,9 @@ async function fixture(
     start,
     connected,
     end,
+    audioPost,
+    desktopAvailable,
+    audioEndpoint: `${url.replace(/^http:/, 'ws:')}/api/voice-audio/stream`,
   };
 }
 
@@ -337,6 +528,907 @@ it('authenticates issued surfaces and keeps response handles and challenge token
   expect(schemas['VoiceSurfaceOpened'].properties?.['handle']).not.toHaveProperty('writeOnly');
   expect(schemas['VoiceTakeoverChallengeToken']).not.toHaveProperty('writeOnly');
   expect(schemas['VoiceTakeoverChallengeToken']).toMatchObject({ $ref: '#/components/schemas/VoiceCursor' });
+});
+
+it('rejects a voice audio grant from a trusted origin alone or from paired ingress', async () => {
+  const f = await fixture();
+  const owner = await f.surface();
+  const start = await f.start(owner);
+  const session = start.result.status.session;
+  await f.connected(session);
+  const body = { handle: owner.handle, session, negotiation: duplex };
+  expect((await f.audioPost('grant', body, { authorization: '' })).status).toBe(401);
+  expect((await f.audioPost('grant', body, { 'x-pi-device-id': 'device' })).status).toBe(401);
+  expect((await f.audioPost('grant', body, { origin: 'https://foreign.invalid' })).status).toBe(401);
+  expect((await f.audioPost('grant', body)).status).toBe(503);
+
+  const device = await phone(f.gatewayFixture);
+  const peer = await historyApiFixture('audio-peer', new Map([[f.identity.origin, f.gatewayUrl]]));
+  cleanup.push(() => peer.close());
+  pairHistoryFixtures(peer, f.gatewayFixture);
+  const peerToken = await peer.sessions.access(f.instances.instanceId);
+  for (const route of ['pair', 'grant', 'interrupt']) {
+    expect(
+      await gatewayCall(f.gatewayFixture, `/api/voice-audio/${route}`, 'POST', body, device.headers),
+    ).toMatchObject({
+      status: 403,
+    });
+    expect(
+      await gatewayCall(f.gatewayFixture, `/peer/api/api/voice-audio/${route}`, 'POST', body, {
+        origin: '',
+        'x-pi-peer-session': peerToken,
+      }),
+    ).toMatchObject({ status: 403 });
+  }
+
+  const auth = { authorization: `Bearer ${f.config.token}`, origin: 'app://pi-kit' };
+  expect(await audioClient(f.audioEndpoint, { origin: auth.origin }).status).toBe(401);
+  expect(await audioClient(f.audioEndpoint, { ...auth, origin: 'https://foreign.invalid' }).status).toBe(401);
+  expect(await audioClient(f.audioEndpoint, { ...auth, 'x-pi-device-id': 'device' }).status).toBe(401);
+  expect(await audioClient(f.audioEndpoint, { ...auth, host: 'localhost:1234' }).status).toBe(401);
+  expect(await audioClient(`${f.audioEndpoint}?extra=1`, auth).status).toBe(0);
+  for (const raw of [Buffer.alloc(4097, 32), Buffer.from([0xc0, 0x80]), Buffer.from('{}')]) {
+    const client = audioClient(f.audioEndpoint, auth);
+    expect(await client.status).toBe(101);
+    client.socket.send(raw, { binary: raw.byteLength === 2 && raw[0] === 123 });
+    await client.closed;
+    expect(client.messages).toHaveLength(0);
+  }
+});
+
+it('retires an authenticated physical upgrade at its first-message deadline', async () => {
+  const f = await fixture();
+  const auth = { authorization: `Bearer ${f.config.token}`, origin: 'app://pi-kit' };
+  const client = audioClient(f.audioEndpoint, auth);
+  const began = performance.now();
+  expect(await client.status).toBe(101);
+  await client.closed;
+  expect(performance.now() - began).toBeGreaterThanOrEqual(4900);
+  expect(client.messages).toHaveLength(0);
+});
+
+it('denies HTTP and WebSocket audio authority when the desktop bridge is unavailable', async () => {
+  const f = await fixture();
+  f.desktopAvailable.mockReturnValue(false);
+  expect(
+    (
+      await f.audioPost('pair', {
+        endpoint: 'ws://127.0.0.1:1/control',
+        processStartId: randomUUID(),
+        code: 'a0'.repeat(32),
+      })
+    ).status,
+  ).toBe(401);
+  const auth = { authorization: `Bearer ${f.config.token}`, origin: 'app://pi-kit' };
+  expect(await audioClient(f.audioEndpoint, auth).status).toBe(401);
+});
+
+it('does not send a pairing code to a loopback listener without the proof of process origin', async () => {
+  const f = await fixture();
+  for (const proof of [undefined, '00'.repeat(32)]) {
+    const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+    cleanup.push(() => new Promise<void>((resolve) => server.close(() => resolve())));
+    await once(server, 'listening');
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('Missing fixture address.');
+    const received = vi.fn();
+    server.on('connection', (socket) => socket.on('message', received));
+    if (proof) server.on('headers', (headers) => headers.push(`X-Pi-Voice-Pairing-Proof: ${proof}`));
+    const response = await f.audioPost('pair', {
+      endpoint: `ws://127.0.0.1:${address.port}/control`,
+      processStartId: randomUUID(),
+      code: '31'.repeat(32),
+    });
+    expect(response.status).toBe(503);
+    expect(received).not.toHaveBeenCalled();
+  }
+});
+
+it('retires an expired binding and absorbs its exact late ACK while another audio session streams', async () => {
+  const f = await fixture();
+  const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+  cleanup.push(
+    () =>
+      new Promise<void>((resolve) => {
+        for (const socket of server.clients) socket.terminate();
+        server.close(() => resolve());
+      }),
+  );
+  await once(server, 'listening');
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('Missing fixture address.');
+  const endpoint = `ws://127.0.0.1:${address.port}/control`;
+  const processStartId = randomUUID();
+  const paired = { endpoint, processStartId, backendConnectionId: randomUUID() };
+  const code = '19'.repeat(32);
+  const { header, domain } = VOICE_AUDIO_LIMITS.pairingProof;
+  let control: WebSocket | undefined;
+  let binding: z.infer<typeof VoiceSidecarAudioBindingSchema> | undefined;
+  let successor: { binding: z.infer<typeof VoiceSidecarAudioBindingSchema>; grant: string } | undefined;
+  let successorSocket: WebSocket | undefined;
+  const retired: string[] = [];
+  const audioUpgrades = vi.fn();
+  server.on('headers', (headers, request) => {
+    const proof = createHmac('sha256', Buffer.from(code, 'hex'))
+      .update([domain, endpoint, processStartId, request.headers['sec-websocket-key']].join('\n'))
+      .digest('hex');
+    headers.push(`${header}: ${proof}`);
+  });
+  server.on('connection', (socket, request) => {
+    if (request.url === '/audio') {
+      audioUpgrades();
+      socket.once('message', (raw) => {
+        if (!successor || JSON.parse(raw.toString()).grant !== successor.grant) return socket.terminate();
+        successorSocket = socket;
+        socket.send(JSON.stringify(successor.binding.audio));
+      });
+      return;
+    }
+    control = socket;
+    socket.once('message', () => {
+      socket.send(JSON.stringify(paired));
+      socket.on('message', (raw) => {
+        const command = VoiceSidecarAudioControlSchema.parse(JSON.parse(raw.toString()));
+        if (command.kind === 'retireAudio') retired.push(command.connectionId);
+        else if (!binding) binding = command.binding;
+        else {
+          successor = { binding: command.binding, grant: command.handshake.grant };
+          socket.send(JSON.stringify(command.binding));
+        }
+      });
+    });
+  });
+  expect((await f.audioPost('pair', { endpoint, processStartId, code })).status).toBe(200);
+  const owner = await f.surface();
+  const { result } = await f.start(owner);
+  const session = result.status.session as SessionRef;
+  await f.connected(session);
+  const params = { handle: owner.handle, session, negotiation: duplex };
+  const grant = VoiceAudioGrantResultSchema.parse(await (await f.audioPost('grant', params)).json());
+  const client = audioClient(grant.endpoint, { authorization: `Bearer ${f.config.token}`, origin: 'app://pi-kit' });
+  expect(await client.status).toBe(101);
+  client.socket.send(JSON.stringify({ kind: 'redeemAudioGrant', grant: grant.grant }));
+  await vi.waitFor(() => expect(binding?.audio.session).toEqual(session));
+  const otherOwner = await f.surface();
+  const other = await f.start(otherOwner);
+  await f.connected(other.result.status.session);
+  const fresh = VoiceAudioGrantResultSchema.parse(
+    await (
+      await f.audioPost('grant', {
+        ...params,
+        handle: otherOwner.handle,
+        session: other.result.status.session,
+      })
+    ).json(),
+  );
+  const nextClient = audioClient(fresh.endpoint, { authorization: `Bearer ${f.config.token}`, origin: 'app://pi-kit' });
+  expect(await nextClient.status).toBe(101);
+  nextClient.socket.send(JSON.stringify({ kind: 'redeemAudioGrant', grant: fresh.grant }));
+  expect(VoiceAudioConnectionSchema.parse(JSON.parse((await nextClient.next()).raw.toString())).session).toEqual(
+    other.result.status.session,
+  );
+  await client.closed;
+  await vi.waitFor(() => expect(retired).toEqual([binding!.audio.connectionId]));
+  control!.send(JSON.stringify(binding));
+  successorSocket!.send(
+    encodeVoiceAudioFrame(
+      {
+        direction: 'playback',
+        framingVersion: 1,
+        sequence: 0,
+        streamEpoch: 0,
+        sampleCount: 1,
+        sampleOffset: '0',
+      },
+      new Uint8Array(2),
+    ),
+  );
+  expect(decodeVoiceAudioFrame((await nextClient.next()).raw).header.sequence).toBe(0);
+  expect(audioUpgrades).toHaveBeenCalledTimes(1);
+  expect(client.messages).toHaveLength(0);
+  control!.send(JSON.stringify(binding));
+  await nextClient.closed;
+});
+
+it.each(['queued', 'started'] as const)(
+  'releases an expired desktop admission while its %s shared write stays owned',
+  async (mode) => {
+    const f = await fixture();
+    const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+    cleanup.push(
+      () =>
+        new Promise<void>((resolve) => {
+          for (const peer of server.clients) peer.terminate();
+          server.close(() => resolve());
+        }),
+    );
+    await once(server, 'listening');
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('Missing fixture address.');
+    const endpoint = `ws://127.0.0.1:${address.port}/control`;
+    const processStartId = randomUUID();
+    const paired = { endpoint, processStartId, backendConnectionId: randomUUID() };
+    const code = '17'.repeat(32);
+    const { header, domain } = VOICE_AUDIO_LIMITS.pairingProof;
+    const bindings = new Map<string, z.infer<typeof VoiceSidecarAudioBindingSchema>>();
+    const retired: string[] = [];
+    const opened: string[] = [];
+    let heldBind: string | undefined;
+    server.on('headers', (headers, request) => {
+      const proof = createHmac('sha256', Buffer.from(code, 'hex'))
+        .update([domain, endpoint, processStartId, request.headers['sec-websocket-key']].join('\n'))
+        .digest('hex');
+      headers.push(`${header}: ${proof}`);
+    });
+    server.on('connection', (socket, request) => {
+      if (request.url === '/audio') {
+        socket.once('message', (raw) => {
+          const binding = bindings.get(JSON.parse(raw.toString()).grant);
+          if (!binding) return socket.terminate();
+          opened.push(binding.audio.connectionId);
+          socket.send(JSON.stringify(binding.audio));
+        });
+        return;
+      }
+      socket.once('message', () => {
+        socket.send(JSON.stringify(paired));
+        socket.on('message', (raw) => {
+          const command = VoiceSidecarAudioControlSchema.parse(JSON.parse(raw.toString()));
+          if (command.kind === 'retireAudio') retired.push(command.connectionId);
+          else {
+            bindings.set(command.handshake.grant, command.binding);
+            if (command.binding.audio.connectionId !== heldBind) socket.send(JSON.stringify(command.binding));
+          }
+        });
+      });
+    });
+
+    expect((await f.audioPost('pair', { endpoint, processStartId, code })).status).toBe(200);
+    const owner = await f.surface();
+    const session = (await f.start(owner)).result.status.session as SessionRef;
+    await f.connected(session);
+    const auth = { authorization: `Bearer ${f.config.token}`, origin: 'app://pi-kit' };
+    const connect = async () => {
+      const response = await f.audioPost('grant', { handle: owner.handle, session, negotiation: duplex });
+      const grant = VoiceAudioGrantResultSchema.parse(await response.json());
+      const client = audioClient(grant.endpoint, auth);
+      expect(await client.status).toBe(101);
+      client.socket.send(JSON.stringify({ kind: 'redeemAudioGrant', grant: grant.grant }));
+      return client;
+    };
+
+    const release = gate();
+    const entered = gate();
+    const write = AudioSocket.prototype.write;
+    let holding = false;
+    const writes = vi.spyOn(AudioSocket.prototype, 'write').mockImplementation(async function (
+      this: AudioSocket,
+      messages,
+      current,
+    ) {
+      const text = messages[0];
+      const command = typeof text === 'string' ? VoiceSidecarAudioControlSchema.safeParse(JSON.parse(text)) : undefined;
+      if (!holding && command?.success && command.data.kind === (mode === 'queued' ? 'retireAudio' : 'bindAudio')) {
+        holding = true;
+        if (command.data.kind === 'bindAudio') heldBind = command.data.binding.audio.connectionId;
+        await write.call(this, messages, current);
+        entered.resolve();
+        await release.promise;
+        return;
+      }
+      return write.call(this, messages, current);
+    });
+    const deadline = new AbortController();
+    const allocated = gate();
+    const normalTimeout = AbortSignal.timeout;
+    let used = false;
+    let clock: ReturnType<typeof vi.spyOn> | undefined;
+    try {
+      if (mode === 'queued') {
+        const first = await connect();
+        await first.next();
+        first.socket.terminate();
+        await entered.promise;
+      }
+      clock = vi.spyOn(AbortSignal, 'timeout').mockImplementation((milliseconds) => {
+        if (milliseconds !== VOICE_AUDIO_LIMITS.sidecarAudio.pendingLifetimeMs || used)
+          return normalTimeout(milliseconds);
+        used = true;
+        allocated.resolve();
+        return deadline.signal;
+      });
+      const old = await connect();
+      await allocated.promise;
+      if (mode === 'started') await entered.promise;
+      deadline.abort();
+      await vi.waitFor(() => expect(old.socket.readyState).toBe(WebSocket.CLOSED), { timeout: 1000 });
+      expect(old.messages).toHaveLength(0);
+
+      const replacement = await connect();
+      release.resolve();
+      const connection = VoiceAudioConnectionSchema.parse(JSON.parse((await replacement.next()).raw.toString()));
+      expect(connection.session).toEqual(session);
+      expect(bindings.size).toBe(2); // First or already-started bind, then replacement. A queued old bind never starts.
+      expect(opened).toEqual(mode === 'queued' ? [opened[0], connection.connectionId] : [connection.connectionId]);
+      if (heldBind) await vi.waitFor(() => expect(retired).toContain(heldBind));
+    } finally {
+      release.resolve();
+      clock?.mockRestore();
+      writes.mockRestore();
+    }
+  },
+);
+
+it.runIf(!!python)('pairs a real echo process, admits one grant, orders playback epochs, and fences loss', async () => {
+  const f = await fixture();
+  const sidecar = await echoProcess();
+  const owner = await f.surface();
+  const wrongSurface = await f.surface();
+  const { result } = await f.start(owner);
+  const session = result.status.session as SessionRef;
+  await f.connected(session);
+  const auth = { authorization: `Bearer ${f.config.token}`, origin: 'app://pi-kit' };
+  expect((await f.audioPost('pair', sidecar.bundle, { 'x-pi-peer-session': 'peer' })).status).toBe(401);
+  expect(
+    (await f.audioPost('pair', { ...sidecar.bundle, endpoint: sidecar.bundle.endpoint + '?other=1' })).status,
+  ).toBe(400);
+  expect((await f.audioPost('pair', { ...sidecar.bundle, processStartId: randomUUID() })).status).toBe(503);
+  expect((await f.audioPost('pair', sidecar.bundle)).status).toBe(200);
+  expect((await f.audioPost('pair', sidecar.bundle)).status).toBe(503);
+
+  const params = { handle: owner.handle, session, negotiation: duplex };
+  expect((await f.audioPost('grant', { ...params, handle: wrongSurface.handle })).status).toBe(409);
+  expect(
+    (await f.audioPost('grant', { ...params, session: { ...session, generation: session.generation + 1 } })).status,
+  ).toBe(409);
+  expect((await f.audioPost('grant', { ...params, negotiation: { ...duplex, framingVersion: 2 } })).status).toBe(400);
+  const issue = async () => {
+    const response = await f.audioPost('grant', params);
+    expect(response.status).toBe(200);
+    return VoiceAudioGrantResultSchema.parse(await response.json());
+  };
+  const redemption = (grant: string) => JSON.stringify({ kind: 'redeemAudioGrant', grant });
+  const pipelined = await issue();
+  const premature = audioClient(pipelined.endpoint, auth);
+  expect(await premature.status).toBe(101);
+  premature.socket.send(redemption(pipelined.grant));
+  premature.socket.send(Buffer.alloc(988));
+  await premature.closed;
+  expect(premature.messages).toHaveLength(0);
+  const grant = await issue();
+  expect(grant.endpoint).toBe(f.audioEndpoint);
+  const contenders = [audioClient(grant.endpoint, auth), audioClient(grant.endpoint, auth)];
+  expect(await Promise.all(contenders.map(({ status }) => status))).toEqual([101, 101]);
+  for (const { socket } of contenders) socket.send(redemption(grant.grant));
+  await vi.waitFor(() => {
+    expect(contenders.filter(({ socket }) => socket.readyState === WebSocket.CLOSED)).toHaveLength(1);
+    expect(contenders.flatMap(({ messages }) => messages)).toHaveLength(1);
+  });
+  const client = contenders.find(({ socket }) => socket.readyState === WebSocket.OPEN)!;
+  const connection = VoiceAudioConnectionSchema.parse(JSON.parse((await client.next()).raw.toString()));
+  expect(connection.session).toEqual(session);
+  const pcm = new Uint8Array(960).fill(0x31);
+  const sendCapture = (sequence: number) =>
+    client.socket.send(
+      encodeVoiceAudioFrame(
+        {
+          framingVersion: 1,
+          direction: 'capture',
+          sequence,
+          sampleCount: 480,
+          streamEpoch: 0,
+          sampleOffset: String(sequence * 480),
+        },
+        pcm,
+      ),
+    );
+  sendCapture(0);
+  const first = decodeVoiceAudioFrame((await client.next()).raw);
+  expect(first.header).toMatchObject({ direction: 'playback', sequence: 0, streamEpoch: 0, sampleOffset: '0' });
+  expect(new Uint8Array(first.pcm)).toEqual(pcm);
+
+  const interrupted = await f.audioPost('interrupt', {
+    handle: owner.handle,
+    session,
+    connectionId: connection.connectionId,
+  });
+  expect(await interrupted.json()).toEqual({ streamEpoch: 1 });
+  expect(JSON.parse((await client.next()).raw.toString())).toEqual({
+    kind: 'advanceEpoch',
+    direction: 'playback',
+    streamEpoch: 1,
+  });
+  sendCapture(1);
+  expect(decodeVoiceAudioFrame((await client.next()).raw).header).toMatchObject({
+    direction: 'playback',
+    sequence: 1,
+    streamEpoch: 1,
+    sampleOffset: '0',
+  });
+
+  client.socket.terminate();
+  await client.closed;
+  const fresh = await issue();
+  const replacement = audioClient(fresh.endpoint, auth);
+  expect(await replacement.status).toBe(101);
+  replacement.socket.send(redemption(fresh.grant));
+  const second = VoiceAudioConnectionSchema.parse(JSON.parse((await replacement.next()).raw.toString()));
+  expect(second.connectionId).not.toBe(connection.connectionId);
+  expect(second.playbackEpoch).toBe(0);
+  const pending = await issue();
+  sidecar.child.kill();
+  await sidecar.exited;
+  await replacement.closed;
+  const fenced = audioClient(pending.endpoint, auth);
+  expect(await fenced.status).toBe(101);
+  fenced.socket.send(redemption(pending.grant));
+  await fenced.closed;
+  expect(fenced.messages).toHaveLength(0);
+  expect((await f.audioPost('grant', params)).status).toBe(503);
+});
+
+async function terminalFixture() {
+  const f = await fixture();
+  const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+  cleanup.push(
+    () =>
+      new Promise<void>((resolve) => {
+        for (const peer of server.clients) peer.terminate();
+        server.close(() => resolve());
+      }),
+  );
+  await once(server, 'listening');
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('Missing fixture address.');
+  const endpoint = `ws://127.0.0.1:${address.port}/control`;
+  const processStartId = randomUUID();
+  const paired = { endpoint, processStartId, backendConnectionId: randomUUID() };
+  const code = '41'.repeat(32);
+  const { header, domain } = VOICE_AUDIO_LIMITS.pairingProof;
+  let control!: WebSocket;
+  let audio!: WebSocket;
+  let installed: z.infer<typeof VoiceSidecarAudioBindingSchema> | undefined;
+  server.on('headers', (headers, request) => {
+    const proof = createHmac('sha256', Buffer.from(code, 'hex'))
+      .update([domain, endpoint, processStartId, request.headers['sec-websocket-key']].join('\n'))
+      .digest('hex');
+    headers.push(`${header}: ${proof}`);
+  });
+  server.on('connection', (peer, request) => {
+    if (request.url === '/audio') {
+      audio = peer;
+      peer.once('message', () => peer.send(JSON.stringify(installed!.audio)));
+      return;
+    }
+    control = peer;
+    peer.once('message', () => {
+      peer.send(JSON.stringify(paired));
+      peer.on('message', (raw) => {
+        const command = VoiceSidecarAudioControlSchema.parse(JSON.parse(raw.toString()));
+        if (command.kind === 'bindAudio') {
+          installed = command.binding;
+          peer.send(JSON.stringify(installed));
+        }
+      });
+    });
+  });
+
+  expect((await f.audioPost('pair', { endpoint, processStartId, code })).status).toBe(200);
+  const owner = await f.surface();
+  const session = (await f.start(owner)).result.status.session as SessionRef;
+  await f.connected(session);
+  const response = await f.audioPost('grant', { handle: owner.handle, session, negotiation: duplex });
+  const grant = VoiceAudioGrantResultSchema.parse(await response.json());
+  const client = audioClient(grant.endpoint, { authorization: `Bearer ${f.config.token}`, origin: 'app://pi-kit' });
+  return {
+    f,
+    owner,
+    session,
+    client,
+    redeem: () => client.socket.send(JSON.stringify({ kind: 'redeemAudioGrant', grant: grant.grant })),
+    audio: () => audio,
+    control: () => control,
+  };
+}
+
+it.each([
+  'audio EOF',
+  'initial metadata',
+  'desktop EOF',
+  'write failure',
+  'session',
+  'pair',
+  'IPC',
+  'shutdown',
+] as const)('orders one terminal report behind the desktop write under %s', async (loss) => {
+  const { f, owner, session, client, redeem, audio: currentAudio, control } = await terminalFixture();
+  const predecessor = gate();
+  const releasePredecessor = gate();
+  const terminal = gate();
+  const releaseTerminal = gate();
+  const terminalSettled = gate();
+  const report = { kind: 'audioDiscontinuity', code: 'AUDIO_DISCONTINUITY', direction: 'capture', streamEpoch: 0 };
+  const write = AudioSocket.prototype.write;
+  let sidecarClosed: Promise<void> | undefined;
+  const keepsDelivery = loss === 'audio EOF' || loss === 'initial metadata';
+  const writes = vi.spyOn(AudioSocket.prototype, 'write').mockImplementation(async function (
+    this: AudioSocket,
+    messages,
+    current,
+  ) {
+    const first = messages[0];
+    const parsed = typeof first === 'string' ? JSON.parse(first) : undefined;
+    const kind = parsed?.kind;
+    if (kind === 'redeemAudioGrant') sidecarClosed = this.closed;
+    if (
+      (loss !== 'initial metadata' && typeof first !== 'string') ||
+      (loss === 'initial metadata' && VoiceAudioConnectionSchema.safeParse(parsed).success)
+    ) {
+      await write.call(this, messages, current);
+      predecessor.resolve();
+      await releasePredecessor.promise;
+      if (loss === 'write failure') throw new Error('The in-flight desktop write did not drain.');
+      current?.(); // The real writer repeats the authority check at drain.
+      return;
+    }
+    if (kind === 'audioDiscontinuity') {
+      terminal.resolve();
+      await releaseTerminal.promise;
+      try {
+        await write.call(this, messages, current);
+      } finally {
+        terminalSettled.resolve();
+      }
+      return;
+    }
+    return write.call(this, messages, current);
+  });
+
+  try {
+    expect(await client.status).toBe(101);
+    redeem();
+    await client.next();
+    const audio = currentAudio();
+    audio.send(
+      encodeVoiceAudioFrame(
+        { direction: 'playback', framingVersion: 1, sequence: 0, streamEpoch: 0, sampleCount: 1, sampleOffset: '0' },
+        new Uint8Array(2),
+      ),
+    );
+    await predecessor.promise;
+    if (loss !== 'initial metadata') expect((await client.next()).binary).toBe(true);
+    const advance = JSON.stringify({ kind: 'advanceEpoch', direction: 'capture', streamEpoch: 1 });
+    const forwarded = once(audio, 'message');
+    client.socket.send(advance);
+    expect(String((await forwarded)[0])).toBe(advance);
+    const lateCapture = vi.fn();
+    audio.on('message', lateCapture);
+    client.socket.send(
+      encodeVoiceAudioFrame(
+        { direction: 'capture', framingVersion: 1, sequence: 0, streamEpoch: 1, sampleCount: 480, sampleOffset: '0' },
+        new Uint8Array(960),
+      ),
+    );
+    audio.send(JSON.stringify(report));
+    // The report and these late messages are delivered in wire order.
+    audio.send('{"kind":"captureEpochReady","streamEpoch":1}');
+    audio.send(JSON.stringify(report));
+    if (keepsDelivery) {
+      if (!sidecarClosed) throw new Error('The backend audio socket was not observed.');
+      audio.close();
+      await sidecarClosed;
+      expect(client.socket.readyState).toBe(WebSocket.OPEN);
+    }
+    releasePredecessor.resolve();
+    if (loss === 'write failure') {
+      await client.closed;
+      expect(client.messages).toHaveLength(0);
+      expect(lateCapture).not.toHaveBeenCalled();
+      return;
+    }
+    await Promise.race([
+      terminal.promise,
+      client.closed.then(() => {
+        throw new Error('Desktop closed before terminal delivery.');
+      }),
+    ]);
+    if (keepsDelivery) {
+      expect(client.messages).toHaveLength(0);
+      releaseTerminal.resolve();
+      expect(JSON.parse((await client.next()).raw.toString())).toEqual({ ...report, streamEpoch: 1 });
+    } else {
+      if (loss === 'desktop EOF') client.socket.terminate();
+      if (loss === 'session') await f.end(owner, session);
+      if (loss === 'pair') control().terminate();
+      if (loss === 'IPC') process.emit('disconnect');
+      if (loss === 'shutdown') await f.app.get(AudioSessionService).onModuleDestroy();
+      await client.closed;
+      releaseTerminal.resolve();
+    }
+    await terminalSettled.promise;
+    await client.closed;
+    expect(client.messages).toHaveLength(0);
+    expect(lateCapture).not.toHaveBeenCalled();
+  } finally {
+    releasePredecessor.resolve();
+    releaseTerminal.resolve();
+    writes.mockRestore();
+  }
+});
+
+it.each(['ordinary', 'desktop terminal', 'sidecar terminal'] as const)(
+  'fences unsent capture PCM after a held final marker under %s',
+  async (mode) => {
+    const { client, redeem, audio: currentAudio } = await terminalFixture();
+    const marker = JSON.stringify({
+      kind: 'captureFinal',
+      sequence: 0,
+      streamEpoch: 0,
+      sampleOffset: '0',
+      sampleCount: 1,
+    });
+    const report = { kind: 'audioDiscontinuity', code: 'AUDIO_DISCONTINUITY', direction: 'capture', streamEpoch: 0 };
+    const pcm = encodeVoiceAudioFrame(
+      { direction: 'capture', framingVersion: 1, sequence: 0, streamEpoch: 0, sampleCount: 1, sampleOffset: '0' },
+      new Uint8Array(2),
+    );
+    const markerFlushed = gate();
+    const releaseMarker = gate();
+    const captureSettled = gate();
+    const terminalEntered = gate();
+    const releaseTerminal = gate();
+    let isCaptureSocket: ((candidate: WebSocket) => boolean) | undefined;
+    const pcmStarts = vi.fn();
+    const send = WebSocket.prototype.send;
+    const sends = vi.spyOn(WebSocket.prototype, 'send').mockImplementation(function (this: WebSocket, ...args) {
+      const [message, callback] = args;
+      // The desktop sends this marker without a callback. Hold the actual relay send's flush callback.
+      if (message === marker && typeof callback === 'function') {
+        isCaptureSocket = (candidate) => candidate === this;
+        return Reflect.apply(send, this, [
+          message,
+          (error?: Error) => {
+            markerFlushed.resolve();
+            void releaseMarker.promise.then(() => Reflect.apply(callback, undefined, [error]));
+          },
+        ]);
+      }
+      if (isCaptureSocket?.(this) && message instanceof Uint8Array) pcmStarts();
+      return Reflect.apply(send, this, args);
+    });
+    const write = AudioSocket.prototype.write;
+    const writes = vi.spyOn(AudioSocket.prototype, 'write').mockImplementation(async function (
+      this: AudioSocket,
+      messages,
+      current,
+    ) {
+      if (messages[0] === JSON.stringify(report)) {
+        terminalEntered.resolve();
+        await releaseTerminal.promise;
+      }
+      try {
+        await write.call(this, messages, current);
+      } finally {
+        if (messages[0] === marker) captureSettled.resolve();
+      }
+    });
+    try {
+      expect(await client.status).toBe(101);
+      redeem();
+      await client.next();
+      const audio = currentAudio();
+      const receivedMarker = once(audio, 'message');
+      const audioClosed = mode === 'sidecar terminal' ? once(audio, 'close') : undefined;
+      client.socket.send(marker);
+      client.socket.send(pcm);
+      await markerFlushed.promise;
+      expect(String((await receivedMarker)[0])).toBe(marker);
+      expect(pcmStarts).not.toHaveBeenCalled();
+      if (mode !== 'ordinary') {
+        const reporter = mode === 'sidecar terminal' ? audio : client.socket;
+        reporter.send(JSON.stringify(report));
+        await terminalEntered.promise;
+        expect(audio.readyState).toBe(WebSocket.OPEN);
+      }
+      const receivedPcm = mode === 'ordinary' ? once(audio, 'message') : undefined;
+      releaseMarker.resolve();
+      await captureSettled.promise;
+      expect(pcmStarts).toHaveBeenCalledTimes(mode === 'sidecar terminal' ? 0 : 1);
+      if (audioClosed) {
+        await audioClosed;
+        expect(client.socket.readyState).toBe(WebSocket.OPEN);
+      }
+      if (receivedPcm) {
+        expect(decodeVoiceAudioFrame((await receivedPcm)[0]).header).toMatchObject({
+          direction: 'capture',
+          sampleCount: 1,
+        });
+      } else {
+        releaseTerminal.resolve();
+        expect(JSON.parse((await client.next()).raw.toString())).toEqual(report);
+        await client.closed;
+        expect(client.messages).toHaveLength(0);
+      }
+    } finally {
+      releaseMarker.resolve();
+      releaseTerminal.resolve();
+      sends.mockRestore();
+      writes.mockRestore();
+    }
+  },
+);
+
+it.runIf(!!python).each(['prior', 'acknowledged'] as const)(
+  'relays overflow from the %s sidecar capture epoch to the desktop epoch',
+  async (phase) => {
+    const f = await fixture();
+    const sidecar = await echoProcess(true);
+    expect((await f.audioPost('pair', sidecar.bundle)).status).toBe(200);
+    const owner = await f.surface();
+    const session = (await f.start(owner)).result.status.session as SessionRef;
+    await f.connected(session);
+    const response = await f.audioPost('grant', { handle: owner.handle, session, negotiation: duplex });
+    const grant = VoiceAudioGrantResultSchema.parse(await response.json());
+    const client = audioClient(grant.endpoint, { authorization: `Bearer ${f.config.token}`, origin: 'app://pi-kit' });
+    expect(await client.status).toBe(101);
+    client.socket.send(JSON.stringify({ kind: 'redeemAudioGrant', grant: grant.grant }));
+    await client.next();
+
+    const send = (sequence: number, streamEpoch: number, sampleOffset: number) =>
+      client.socket.send(
+        encodeVoiceAudioFrame(
+          {
+            framingVersion: 1,
+            direction: 'capture',
+            sequence,
+            streamEpoch,
+            sampleOffset: String(sampleOffset),
+            sampleCount: 480,
+          },
+          new Uint8Array(960),
+        ),
+      );
+    const advance = JSON.stringify({ kind: 'advanceEpoch', direction: 'capture', streamEpoch: 1 });
+    const initialEpoch = phase === 'prior' ? 0 : 1;
+    if (phase === 'acknowledged') {
+      client.socket.send(advance);
+      await sidecar.readyWritten;
+    }
+    for (let sequence = 0; sequence < 10; sequence++) send(sequence, initialEpoch, sequence * 480);
+    await Promise.race([
+      sidecar.atCapacity,
+      client.closed.then(() => {
+        throw new Error('Audio closed before capacity.');
+      }),
+    ]);
+    // Refill one ordinary frame in the backend's independent receive-rate budget.
+    await new Promise<void>((resolve) => setTimeout(resolve, 25));
+    send(10, initialEpoch, 4800);
+    await sidecar.overflowLatched;
+    if (phase === 'prior') {
+      const wrote = gate();
+      const write = AudioSocket.prototype.write;
+      const writes = vi.spyOn(AudioSocket.prototype, 'write').mockImplementation(async function (
+        this: AudioSocket,
+        messages,
+        current,
+      ) {
+        await write.call(this, messages, current);
+        if (messages[0] === advance) wrote.resolve();
+      });
+      try {
+        client.socket.send(advance);
+        await wrote.promise;
+      } finally {
+        writes.mockRestore();
+      }
+    }
+    sidecar.child.stdin.end('continue\n');
+    await vi.waitFor(() => expect(sidecar.reportEpoch()).toBe(initialEpoch));
+    const terminal = await client.next();
+    expect(terminal.binary).toBe(false);
+    expect(JSON.parse(terminal.raw.toString())).toEqual({
+      kind: 'audioDiscontinuity',
+      code: 'AUDIO_DISCONTINUITY',
+      direction: 'capture',
+      streamEpoch: 1,
+    });
+    await vi.waitFor(() => expect(client.socket.readyState).toBe(WebSocket.CLOSED), { timeout: 1500 });
+    await client.closed;
+    expect(client.messages).toHaveLength(0);
+    expect(f.sessions.status(session.voiceChatRef)?.state).toBe('connected');
+  },
+);
+
+it.runIf(!!python)('expires desktop grants and fences active audio during takeover, end, and shutdown', async () => {
+  const f = await fixture();
+  const { bundle } = await echoProcess();
+  expect((await f.audioPost('pair', bundle)).status).toBe(200);
+  const owner = await f.surface();
+  const replacement = await f.surface();
+  const { result } = await f.start(owner);
+  const session = result.status.session as SessionRef;
+  await f.connected(session);
+  const auth = { authorization: `Bearer ${f.config.token}`, origin: 'app://pi-kit' };
+  const params = { handle: owner.handle, session, negotiation: duplex };
+  const issue = async (body = params) =>
+    VoiceAudioGrantResultSchema.parse(await (await f.audioPost('grant', body)).json());
+  const redeem = async (grant: Awaited<ReturnType<typeof issue>>) => {
+    const client = audioClient(grant.endpoint, auth);
+    expect(await client.status).toBe(101);
+    client.socket.send(JSON.stringify({ kind: 'redeemAudioGrant', grant: grant.grant }));
+    return client;
+  };
+  const expired = await issue();
+  const wall = vi.spyOn(Date, 'now').mockReturnValue(expired.expiresAtMs);
+  try {
+    const client = await redeem(expired);
+    await client.closed;
+    expect(client.messages).toHaveLength(0);
+  } finally {
+    wall.mockRestore();
+  }
+
+  const invalid = await redeem(await issue());
+  await invalid.next();
+  invalid.socket.send(
+    encodeVoiceAudioFrame(
+      {
+        direction: 'playback',
+        sequence: 0,
+        streamEpoch: 0,
+        framingVersion: 1,
+        sampleCount: 1,
+        sampleOffset: '0',
+      },
+      new Uint8Array(2),
+    ),
+  );
+  await invalid.closed;
+  expect(invalid.messages).toHaveLength(0);
+
+  const stale = await issue();
+  const original = await redeem(await issue());
+  await original.next();
+  let release!: () => void;
+  f.mode.beforeFlush = () =>
+    new Promise<void>((resolve) => {
+      release = resolve;
+    });
+  const startId = randomUUID();
+  const conflict = await f.start(replacement, session.voiceChatRef, startId);
+  expect(
+    await f.start(replacement, session.voiceChatRef, startId, { token: conflict.error.context.takeover.token }),
+  ).toMatchObject({ ok: true, result: { kind: 'reserved' } });
+  try {
+    await original.closed;
+    expect(f.sessions.status(session.voiceChatRef)?.session.generation).toBe(session.generation);
+    const denied = await redeem(stale);
+    await denied.closed;
+    expect(denied.messages).toHaveLength(0);
+  } finally {
+    f.mode.beforeFlush = async () => undefined;
+    release?.();
+  }
+
+  await vi.waitFor(() =>
+    expect(f.sessions.status(session.voiceChatRef)?.session.generation).toBe(session.generation + 1),
+  );
+  const nextSession = f.sessions.status(session.voiceChatRef)!.session;
+  await f.connected(nextSession);
+  const next = await redeem(await issue({ ...params, handle: replacement.handle, session: nextSession }));
+  expect(VoiceAudioConnectionSchema.parse(JSON.parse((await next.next()).raw.toString())).session).toEqual(nextSession);
+  await f.end(replacement, nextSession);
+  await next.closed;
+
+  const other = await f.start(owner);
+  await f.connected(other.result.status.session);
+  const duringShutdown = await redeem(await issue({ ...params, session: other.result.status.session }));
+  await duringShutdown.next();
+  const began = performance.now();
+  await f.app.close();
+  await duringShutdown.closed;
+  expect(performance.now() - began).toBeLessThan(2000);
 });
 
 it('preserves required handles and takeover tokens through the actual generated client', async () => {

@@ -19,6 +19,15 @@ export const VOICE_AUDIO_LIMITS = {
   grantLifetimeMs: 30_000,
   pairingLifetimeMs: 60_000,
   pairingControlConnectionsPerProcess: 1,
+  nativeControl: {
+    messagesPerSecond: 4,
+    messageBurst: 8,
+    pendingWireBytes: 8192,
+    readChunkBytes: 4096,
+    fragmentsPerMessage: 64,
+  },
+  pairingProof: { header: 'x-pi-voice-pairing-proof', domain: 'pi-kit:voice-sidecar-pairing:v1' },
+  sidecarAudio: { pendingLifetimeMs: 5000, concurrentConnections: 64, identitiesPerProcess: 4096 },
   firstControlDeadlineMs: 5000,
   firstControlBytes: audioControlMaxBytes,
   firstControlMessages: 1,
@@ -182,6 +191,27 @@ export const VoiceSidecarPairedConnectionSchema = z
 export const VoiceSidecarAudioBindingSchema = z
   .strictObject({ paired: VoiceSidecarPairedConnectionSchema, audio: VoiceAudioConnectionSchema })
   .meta({ id: 'VoiceSidecarAudioBinding' });
+
+/** Ordered commands on the paired backend control socket. Neither command is a wire authority. */
+export const VoiceSidecarAudioControlSchema = z
+  .discriminatedUnion('kind', [
+    z.strictObject({
+      kind: z.literal('bindAudio'),
+      binding: VoiceSidecarAudioBindingSchema,
+      handshake: VoiceAudioHandshakeSchema,
+    }),
+    z.strictObject({ kind: z.literal('retireAudio'), connectionId: z.uuid() }),
+  ])
+  .meta({ id: 'VoiceSidecarAudioControl' });
+
+/** The sidecar acknowledges a backend-issued playback transition on that same audio socket. */
+export const VoiceSidecarPlaybackEpochReadySchema = z
+  .strictObject({ kind: z.literal('playbackEpochReady'), streamEpoch: u32.min(1) })
+  .meta({ id: 'VoiceSidecarPlaybackEpochReady' });
+
+export const VoiceSidecarCaptureEpochReadySchema = z
+  .strictObject({ kind: z.literal('captureEpochReady'), streamEpoch: u32.min(1) })
+  .meta({ id: 'VoiceSidecarCaptureEpochReady' });
 
 const sampleCount = z.number().int().min(1);
 const sampleOffset = VoiceAudioSampleOffsetSchema;

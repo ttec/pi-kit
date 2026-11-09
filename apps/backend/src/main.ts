@@ -9,6 +9,8 @@ import { loadConfig } from './app/config';
 import { DatabaseBrokenError, DatabaseVersionError } from './db/database.service';
 import { mountContract } from './contract';
 import { REPLAY_CURSOR_HEADER, THREAD_HYDRATION_HEADER } from '@pi-kit/protocol';
+import { BearerTokenGuard } from './app/auth.guard';
+import { AudioSessionService } from './voice/audio-session.service';
 
 /**
  * Development and tests only: `PI_KIT_HOME` is the home folder pi reads (it lists the skills of `~/.agents/skills` besides its own folder), so a scratch world is all its lists show and the
@@ -35,6 +37,7 @@ async function bootstrap() {
   });
   // The contract: the OpenAPI document at GET /api/openapi.json behind the token; the Swagger UI only for dev:web.
   mountContract(app, { ui: config.dev });
+  app.get(AudioSessionService).attach(app.getHttpServer(), app.get(BearerTokenGuard));
   await app.listen(config.port, config.host);
   Logger.log(`pi-kit backend listening on http://${config.host}:${config.port}/api`);
 }

@@ -2,7 +2,8 @@ import 'reflect-metadata';
 import { Body, Controller, Post } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { request } from 'node:http';
 import { configureJsonBody } from './http-body';
 
 @Controller('api/copilotkit/agent/pi')
@@ -13,14 +14,25 @@ class ChatBodyController {
   }
 }
 
+const entered = vi.fn();
+@Controller('api/voice-audio')
+class AudioBodyController {
+  @Post('pair')
+  pair(@Body() body: unknown): unknown {
+    entered();
+    return body;
+  }
+}
+
 let app: NestExpressApplication | undefined;
 afterEach(async () => {
   await app?.close();
   app = undefined;
+  entered.mockClear();
 });
 
 async function start(): Promise<string> {
-  const module = await Test.createTestingModule({ controllers: [ChatBodyController] }).compile();
+  const module = await Test.createTestingModule({ controllers: [ChatBodyController, AudioBodyController] }).compile();
   app = module.createNestApplication<NestExpressApplication>({ logger: false });
   configureJsonBody(app);
   await app.listen(0, '127.0.0.1');
@@ -48,4 +60,25 @@ describe('chat JSON request bodies', () => {
     });
     expect(response.status).toBe(400);
   });
+});
+
+it('caps exact audio JSON bodies before handlers, including chunked bodies', async () => {
+  const url = `${await start()}/api/voice-audio/pair`;
+  for (const length of [4096, 4097]) {
+    const body = JSON.stringify({ padding: 'x'.repeat(length - 14) });
+    expect(Buffer.byteLength(body)).toBe(length);
+    const sent = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
+    expect(sent.status).toBe(length === 4096 ? 201 : 413);
+    const streamed = await new Promise<number | undefined>((resolve, reject) => {
+      const req = request(url, { method: 'POST', headers: { 'Content-Type': 'application/json' } }, (res) => {
+        res.resume();
+        resolve(res.statusCode);
+      });
+      req.on('error', reject);
+      req.write(body.slice(0, 2048));
+      req.end(body.slice(2048));
+    });
+    expect(streamed).toBe(sent.status);
+  }
+  expect(entered).toHaveBeenCalledTimes(2);
 });

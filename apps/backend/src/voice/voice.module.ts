@@ -17,10 +17,12 @@ import { VoiceLiveService } from './voice-live.service';
 import { VoiceLiveController } from './voice-live.controller';
 import { VoiceLivePluginRegistry } from './voice-live-plugin.service';
 import { ConversationRecordsService } from './conversation-records.service';
+import { AudioSessionController } from './audio-session.controller';
+import { AudioSessionService } from './audio-session.service';
 
 @Module({
   imports: [DbModule, SecretsModule, VoiceSettingsModule, ThreadsModule],
-  controllers: [VoiceConfigController, VoiceLiveController, HistoryController],
+  controllers: [VoiceConfigController, VoiceLiveController, HistoryController, AudioSessionController],
   providers: [
     VoicePluginRegistry,
     VoiceChatsService,
@@ -32,6 +34,7 @@ import { ConversationRecordsService } from './conversation-records.service';
     VoiceLiveService,
     VoiceLivePluginRegistry,
     ConversationRecordsService,
+    AudioSessionService,
     { provide: HISTORY_APPLICATION_READER, useExisting: VoiceHistoryReaderService },
   ],
   exports: [VoicePluginRegistry, VoiceChatsService, VoiceLivePluginRegistry, VoiceHistoryReaderService],
