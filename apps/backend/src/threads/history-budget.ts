@@ -21,6 +21,10 @@ export class HistoryBudget {
     }
   }
 
+  remainingMilliseconds(): number {
+    return Math.max(0, Math.ceil(this.deadline - performance.now()));
+  }
+
   async wait<T>(read: Promise<T>): Promise<T> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {

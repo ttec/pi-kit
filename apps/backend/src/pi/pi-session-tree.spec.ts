@@ -119,6 +119,7 @@ describe('read-only session source', () => {
       leafId: null,
       path,
       fileIdentity: expect.any(String),
+      verifyPersistedPrefix: expect.any(Function),
     });
     expect(statSync(path).size).toBe(0);
   });
@@ -132,6 +133,7 @@ describe('read-only session source', () => {
       ...graph,
       sessionId: '',
       fileIdentity: expect.any(String),
+      verifyPersistedPrefix: expect.any(Function),
     });
     expect(readFileSync(path, 'utf8')).toBe(text);
   });
@@ -156,7 +158,10 @@ describe('read-only session source', () => {
     expect(source.sessionId).toBe('legacy');
     expect(source.entries[1].parentId).toBe(source.entries[0].id);
     expect(source.leafId).toBe(source.entries[1].id);
-    await expect(service.treeSource('legacy', path, undefined, { readOnly: true })).resolves.toEqual(source);
+    await expect(service.treeSource('legacy', path, undefined, { readOnly: true })).resolves.toEqual({
+      ...source,
+      verifyPersistedPrefix: expect.any(Function),
+    });
 
     const graph = await service.treeSource('legacy', path);
     expect(graph.leafId).not.toBe(source.leafId);
@@ -165,6 +170,7 @@ describe('read-only session source', () => {
       ...graph,
       sessionId: 'legacy',
       fileIdentity: expect.any(String),
+      verifyPersistedPrefix: expect.any(Function),
     });
   }, 30_000);
 });

@@ -29,8 +29,14 @@ interface HistorySourceRead<Entry> {
 export interface HistorySource<Entry extends { id: string }> {
   /** Read the currently selected chain, from root to leaf. */
   read(chatRef: ChatRef, budget: HistoryBudget): Promise<HistorySourceRead<Entry>>;
+  /** Own a source's mutable rows before sharing them with projection, proof or output processing. */
+  capture?(entries: readonly Entry[], budget: HistoryBudget): readonly Entry[];
   /** Project only the supplied prefix, including its source mapping and stored tool metadata. */
-  project(entries: readonly Entry[], patterns: readonly RedactionPattern[], budget: HistoryBudget): HistoryItem[];
+  project(
+    entries: readonly Entry[],
+    patterns: readonly RedactionPattern[],
+    budget: HistoryBudget,
+  ): HistoryItem[] | Promise<HistoryItem[]>;
 }
 
 interface HistoryPolicy {
@@ -50,6 +56,7 @@ interface HistoryRead<Entry> {
     snapshot: HistoryCursorSnapshot;
     previous?: HistoryCursorState;
     assertCurrent(): void;
+    verifyCurrent(): Promise<void>;
   };
 }
 
@@ -99,9 +106,11 @@ export class HistorySnapshots {
     }
     if (previous) this.cursors.assertLive(previous);
     budget.check(branch.entries.length);
-    branch.assertCurrent?.();
+    const { assertCurrent: assertSourceCurrent, verifyPrefix } = branch;
+    assertSourceCurrent?.();
     const policy = this.policy();
-    const entries = prior ? branch.entries.slice(0, prior.entries) : branch.entries;
+    const selected = prior ? branch.entries.slice(0, prior.entries) : branch.entries;
+    const entries = source.capture?.(selected, budget) ?? selected;
     const anchor = entries.at(-1)?.id;
     if (
       prior &&
@@ -114,19 +123,33 @@ export class HistorySnapshots {
     )
       throw new HistoryError('HISTORY_CHANGED');
 
-    if (branch.verifyPrefix) {
-      try {
-        await budget.wait(branch.verifyPrefix(entries));
-      } finally {
-        assertAccess();
-      }
-      if (previous) this.cursors.assertLive(previous);
-      budget.check();
-      branch.assertCurrent?.();
+    const assertCurrent = () => {
+      assertAccess();
+      assertSourceCurrent?.();
       if (this.policy().identity !== policy.identity) throw new HistoryError('HISTORY_CHANGED');
+      budget.check();
+      if (previous) this.cursors.assertLive(previous);
+    };
+    const verifyCurrent = async () => {
+      assertCurrent();
+      if (verifyPrefix) {
+        try {
+          await budget.wait(verifyPrefix(entries));
+        } finally {
+          assertAccess();
+        }
+        assertCurrent();
+      }
+    };
+    let items: HistoryItem[];
+    try {
+      items = await budget.wait(Promise.resolve(source.project(entries, policy.patterns, budget)));
+    } finally {
+      assertAccess();
     }
+    await verifyCurrent();
+    assertCurrent();
 
-    const items = source.project(entries, policy.patterns, budget);
     const visibleIds = new Set<string>();
     let textBytes = 0;
     for (const item of items) {
@@ -172,20 +195,16 @@ export class HistorySnapshots {
       [continuation]: {
         snapshot,
         previous,
-        assertCurrent: () => {
-          assertAccess();
-          branch.assertCurrent?.();
-          if (this.policy().identity !== policy.identity) throw new HistoryError('HISTORY_CHANGED');
-        },
+        assertCurrent,
+        verifyCurrent,
       },
     };
   }
 
-  finish<Entry>(read: HistoryRead<Entry>, next?: HistoryCursorPosition): string | undefined {
-    const { snapshot, previous, assertCurrent } = read[continuation];
+  async finish<Entry>(read: HistoryRead<Entry>, next?: HistoryCursorPosition): Promise<string | undefined> {
+    const { snapshot, previous, assertCurrent, verifyCurrent } = read[continuation];
+    await verifyCurrent();
     assertCurrent();
-    read.budget.check();
-    if (previous) this.cursors.assertLive(previous);
     return next ? this.cursors.advance(snapshot, next, previous) : undefined;
   }
 }

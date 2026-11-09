@@ -40,26 +40,70 @@ let meta: MetaRepository;
 let sessions: PiSessionService;
 let service: ThreadsService;
 
-function historyRequest(id: string) {
+function historyPort(id: string) {
   const metadata = new HistoryMetadataRepository(db);
-  const history = new ChatHistoryService(
-    new HistorySnapshots(new HistoryCursorStore(metadata.cursorSigningKey()), () => ({
-      identity: 'policy',
-      patterns: [],
-    })),
-    new WorkHistorySource(service, sessions, metadata),
-  );
+  const snapshots = new HistorySnapshots(new HistoryCursorStore(metadata.cursorSigningKey()), () => ({
+    identity: 'policy',
+    patterns: [],
+  }));
+  const source = new WorkHistorySource(service, sessions, metadata);
   const instanceId = '7fc915e5-177b-497f-9d7b-2d2e9c6e0093';
   const access = {
     authorize: () => ({ principalId: 'principal', connectionId: 'local', ownerInstanceId: instanceId }),
   };
+  return { snapshots, source, access, chatRef: { type: 'work', instanceId, threadId: id } as const };
+}
+
+function historyRequest(id: string) {
+  const { snapshots, source, access, chatRef } = historyPort(id);
+  const history = new ChatHistoryService(snapshots, source);
   return (cursor?: string) =>
     history.get(access, {
       v: 1,
       callId: '3c71b48d-5ca7-4c3e-a9eb-9b3bb48c2bc9',
       op: 'getChatHistory',
-      params: { chatRef: { type: 'work', instanceId, threadId: id }, selection: { kind: 'all' }, cursor },
+      params: { chatRef, selection: { kind: 'all' }, cursor },
     });
+}
+
+function linearHistory(id: string) {
+  const path = join(base, `${id}.jsonl`);
+  const record = (index: number) => ({
+    type: 'message',
+    id: String(index),
+    parentId: index === 1 ? null : String(index - 1),
+    message: { role: 'user', content: `stale ${index}` },
+  });
+  writeFileSync(
+    path,
+    [{ type: 'session', version: 3, id, cwd: project }, ...Array.from({ length: 55 }, (_, index) => record(index + 1))]
+      .map((entry) => JSON.stringify(entry))
+      .join('\n') + '\n',
+  );
+  rows.insertDraft({ id, sessionPath: path, cwd: project, baseCommit: null });
+  return { path, record };
+}
+
+async function openHistory(id: string, path: string) {
+  const { SessionManager } = await import('@earendil-works/pi-coding-agent');
+  const sessionManager = SessionManager.open(path);
+  const spy = vi
+    .spyOn(sessions['lifecycle'], 'threads', 'get')
+    .mockReturnValue(new Map([[id, { session: { sessionManager, sessionFile: path } }]]) as never);
+  return { sessionManager, spy };
+}
+
+function duringProjection(action: () => void) {
+  const project = WorkHistorySource.prototype.project;
+  return vi.spyOn(WorkHistorySource.prototype, 'project').mockImplementationOnce(async function (
+    this: WorkHistorySource,
+    ...args
+  ) {
+    const result = project.call(this, ...args);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    action();
+    return result;
+  });
 }
 
 function writeAbandonedMedia(path: string, id: string, mebibytes: number): void {
@@ -143,6 +187,7 @@ describe('readSelectedBranch', () => {
       path: sessionPath,
       sessionId: 'imported',
       fileIdentity: expect.any(String),
+      verifyPersistedPrefix: expect.any(Function),
     });
     expect(rows.get('imported')).toEqual(before);
     expect(readFileSync(sessionPath, 'utf8')).toBe(file);
@@ -235,6 +280,9 @@ describe('readSelectedBranch', () => {
       {
         optional: undefined,
         values: [undefined, Infinity, -0, new Date(0)],
+        runtimeOnly: () => 'omitted on disk',
+        toJSON: 'ordinary JSON data',
+        dateWithData: Object.assign(new Date(0), { toJSON: 'plain JSON data' }),
       },
     );
     vi.spyOn(sessions['lifecycle'], 'threads', 'get').mockReturnValue(
@@ -249,6 +297,92 @@ describe('readSelectedBranch', () => {
     writeFileSync(path, readFileSync(path, 'utf8').replace('message 52', 'deleted 52'));
     expect(statSync(path, { bigint: true }).ino).toBe(inode);
     await expect(get(nextCursor)).rejects.toMatchObject({ code: 'HISTORY_CHANGED', recovery: 'restartHistory' });
+  }, 30_000);
+
+  it.each(['closed', 'open'] as const)(
+    'rejects a same-inode prefix edit during %s history projection',
+    async (mode) => {
+      const id = 'projection-race';
+      const { path } = linearHistory(id);
+      const live = mode === 'open' ? await openHistory(id, path) : undefined;
+      const inode = statSync(path, { bigint: true }).ino;
+      const projection = duringProjection(() => {
+        if (live) {
+          const entry = live.sessionManager.getEntry('1');
+          if (entry?.type !== 'message' || entry.message.role !== 'user') throw new Error('Missing fixture entry');
+          entry.message.content = 'fresh 1';
+        }
+        writeFileSync(path, readFileSync(path, 'utf8').replace('stale 1', 'fresh 1'));
+        expect(statSync(path, { bigint: true }).ino).toBe(inode);
+      });
+      try {
+        await expect(historyRequest(id)()).rejects.toMatchObject({ code: 'HISTORY_CHANGED' });
+      } finally {
+        projection.mockRestore();
+        live?.spy.mockRestore();
+      }
+    },
+    30_000,
+  );
+
+  it('allows a descendant appended to the closed branch during projection', async () => {
+    const id = 'append-race';
+    const { path, record } = linearHistory(id);
+    const projection = duringProjection(() => appendFileSync(path, JSON.stringify(record(56)) + '\n'));
+    try {
+      const get = historyRequest(id);
+      const { nextCursor } = await get();
+      expect(nextCursor).toBeDefined();
+      expect((await get(nextCursor)).items.map(({ id }) => id)).toEqual(['51', '52', '53', '54', '55']);
+    } finally {
+      projection.mockRestore();
+    }
+  }, 30_000);
+
+  it('rejects an appended entry selecting a different closed branch during projection', async () => {
+    const id = 'switch-race';
+    const { path, record } = linearHistory(id);
+    const projection = duringProjection(() =>
+      appendFileSync(path, JSON.stringify({ ...record(56), parentId: '1' }) + '\n'),
+    );
+    try {
+      await expect(historyRequest(id)()).rejects.toMatchObject({ code: 'HISTORY_CHANGED' });
+    } finally {
+      projection.mockRestore();
+    }
+  }, 30_000);
+
+  it('rejects a live custom toJSON hook without invoking it again', async () => {
+    const id = 'custom-hook';
+    const { path } = linearHistory(id);
+    const { sessionManager, spy } = await openHistory(id, path);
+    const toJSON = vi.fn(() => ({ fixture: true }));
+    sessionManager.appendCustomMessageEntry(
+      'fixture',
+      'note',
+      true,
+      Object.defineProperty({}, 'toJSON', { value: toJSON }),
+    );
+    expect(toJSON).toHaveBeenCalledTimes(1);
+    try {
+      const [result] = await Promise.allSettled([historyRequest(id)()]);
+      expect(toJSON).toHaveBeenCalledTimes(1);
+      expect(result).toMatchObject({ status: 'rejected', reason: { code: 'HISTORY_CORRUPT' } });
+    } finally {
+      spy.mockRestore();
+    }
+  }, 30_000);
+
+  it('revalidates the persisted prefix before finishing a stored-output read after another await', async () => {
+    const id = 'finish-race';
+    const { path } = linearHistory(id);
+    const { snapshots, source, access, chatRef } = historyPort(id);
+    const read = await snapshots.open(access, source, chatRef, 'getStoredToolOutput', { entryId: '1' });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    writeFileSync(path, readFileSync(path, 'utf8').replace('stale 1', 'fresh 1'));
+    await expect(snapshots.finish(read, { offset: 1 })).rejects.toMatchObject({
+      code: 'HISTORY_CHANGED',
+    });
   }, 30_000);
 
   it('reads large off-branch media without blocking or transferring it into the selected branch', async () => {

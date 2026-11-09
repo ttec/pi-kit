@@ -83,7 +83,7 @@ export class ChatHistoryService<Entry extends { id: string }> {
     const page = HistoryPageSchema.safeParse(result.page);
     if (!page.success) throw new HistoryError('HISTORY_CORRUPT');
     if (!fitsHistoryReply(call.callId, page.data)) throw new HistoryError('HISTORY_LIMIT_EXCEEDED');
-    const nextCursor = this.snapshots.finish(
+    const nextCursor = await this.snapshots.finish(
       read,
       result.nextOffset === undefined ? undefined : { offset: result.nextOffset },
     );
@@ -122,7 +122,7 @@ export class ChatHistoryService<Entry extends { id: string }> {
     const page = SearchPageSchema.safeParse(result.page);
     if (!page.success) throw new HistoryError('HISTORY_CORRUPT');
     if (!fitsHistoryReply(call.callId, page.data)) throw new HistoryError('HISTORY_LIMIT_EXCEEDED');
-    const nextCursor = this.snapshots.finish(
+    const nextCursor = await this.snapshots.finish(
       read,
       result.nextOffset === undefined ? undefined : { offset: result.nextOffset },
     );

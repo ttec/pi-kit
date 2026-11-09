@@ -27,6 +27,7 @@ interface FileHistory {
   leafId: string | null;
   sessionId?: string;
   fileIdentity: string;
+  fileVersion: string;
 }
 
 type FileReadResult = { kind: 'read'; data: ArrayBuffer } | { kind: 'missing' | 'corrupt' | 'limit' | 'storage' };

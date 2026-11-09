@@ -109,6 +109,60 @@ export function historyFileIdentity(path: string): string | undefined {
   return stats && identityOfFile(stats);
 }
 
+function historyFileVersion(path: string): string | undefined {
+  const stats = statSync(path, { bigint: true, throwIfNoEntry: false });
+  return stats && `${identityOfFile(stats)}:${stats.size}:${stats.mtimeNs}:${stats.ctimeNs}`;
+}
+
+function historyPrefixVerifier(
+  path: string,
+  fileIdentity: string,
+  sessionId: string | undefined,
+  closed?: { version: string; leafHint?: string; leafMtime?: number },
+): NonNullable<PiTreeSource['verifyPersistedPrefix']> {
+  let verifiedVersion = closed?.version;
+  let verifiedEntries: readonly PiSessionEntry[] | undefined;
+  return async (entries, signal, check) => {
+    if (!closed && entries.length === 0) return;
+    for (;;) {
+      check();
+      if (
+        verifiedVersion !== undefined &&
+        verifiedVersion === historyFileVersion(path) &&
+        (verifiedEntries === undefined || verifiedEntries === entries)
+      ) {
+        verifiedEntries = entries;
+        return;
+      }
+      const file = await readHistoryFile(
+        path,
+        closed
+          ? { signal, leafHint: closed.leafHint, leafMtime: closed.leafMtime }
+          : { signal, anchor: entries.at(-1)?.id },
+      ).catch((error: unknown) => {
+        if (error instanceof PiHistoryFileError && error.reason === 'corrupt') throw new PiHistoryFileError('changed');
+        throw error;
+      });
+      check();
+      if (file?.fileIdentity !== fileIdentity || file.sessionId !== sessionId) throw new PiHistoryFileError('changed');
+      let matches: boolean;
+      try {
+        const persisted = closed ? file.entries.slice(0, entries.length) : file.entries;
+        matches = matchesPersistedHistory(entries, persisted, check);
+      } catch (error) {
+        if (error instanceof RangeError) throw new PiHistoryFileError('limit');
+        throw error;
+      }
+      // Compare one coherent version and retry under the original deadline if another write raced the proof.
+      if (file.fileVersion !== historyFileVersion(path)) continue;
+      if (!matches) throw new PiHistoryFileError('changed');
+      verifiedVersion = file.fileVersion;
+      verifiedEntries = entries;
+      return;
+    }
+  };
+}
+
 export interface PiNavigateResult {
   editorText?: string;
   cancelled: boolean;
@@ -332,8 +386,19 @@ export class PiSessionService implements OnModuleDestroy {
         const live = this.openTreeSource(threadId, true);
         if (live) return live;
         if (!file) return { entries: [], leafId: null, path: undefined };
-        const { entries, leafId, sessionId, fileIdentity } = file;
-        return { entries, leafId, path: sessionPath, fileIdentity, ...(sessionId !== undefined ? { sessionId } : {}) };
+        const { entries, leafId, sessionId, fileIdentity, fileVersion } = file;
+        return {
+          entries,
+          leafId,
+          path: sessionPath,
+          fileIdentity,
+          ...(sessionId !== undefined ? { sessionId } : {}),
+          verifyPersistedPrefix: historyPrefixVerifier(sessionPath, fileIdentity, sessionId, {
+            version: fileVersion,
+            leafHint,
+            leafMtime: options.leafMtime,
+          }),
+        };
       } catch (error) {
         if (error instanceof PiHistoryFileError && error.reason === 'corrupt') {
           const live = this.openTreeSource(threadId, true);
@@ -359,24 +424,7 @@ export class PiSessionService implements OnModuleDestroy {
     const sessionId = includeIdentity ? manager.getSessionId() : undefined;
     const verifyPersistedPrefix =
       path && fileIdentity && sessionId !== undefined
-        ? async (entries: readonly PiSessionEntry[], signal: AbortSignal, check: () => void) => {
-            const anchor = entries.at(-1)?.id;
-            if (anchor === undefined) return;
-            const file = await readHistoryFile(path, { signal, anchor }).catch((error: unknown) => {
-              if (error instanceof PiHistoryFileError && error.reason === 'corrupt')
-                throw new PiHistoryFileError('changed');
-              throw error;
-            });
-            if (file?.fileIdentity !== fileIdentity || file.sessionId !== sessionId) {
-              throw new PiHistoryFileError('changed');
-            }
-            try {
-              if (!matchesPersistedHistory(entries, file.entries, check)) throw new PiHistoryFileError('changed');
-            } catch (error) {
-              if (error instanceof RangeError) throw new PiHistoryFileError('limit');
-              throw error;
-            }
-          }
+        ? historyPrefixVerifier(path, fileIdentity, sessionId)
         : undefined;
     return {
       entries: manager.getEntries() as unknown as PiSessionEntry[],
