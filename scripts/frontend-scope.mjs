@@ -9,6 +9,7 @@ export const angularRoots = [
   'libs/chat/feature-composer',
   'libs/chat/feature-genui',
   'libs/chat/feature-interrupts',
+  'libs/chat/feature-voice',
   'libs/chat/ui',
   'libs/chat/util',
   'libs/files/data',
