@@ -64,3 +64,4 @@ export * from './voice-audio';
 export * from './voice-audio-rest';
 export * from './voice-audio-framing';
 export * from './voice-routing';
+export * from './native-workbench';

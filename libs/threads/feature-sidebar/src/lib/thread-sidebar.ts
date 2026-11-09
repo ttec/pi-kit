@@ -49,8 +49,10 @@ import {
   OutcomeMenuStore,
   ThreadShell,
   ThreadsStore,
+  VoiceSidebarCatalog,
   WorktreeReview,
   WorktreeStore,
+  type VoiceSidebarEntry,
 } from '@pi-kit/threads/data';
 import { FocusSelect } from '@pi-kit/threads/ui';
 import {
@@ -85,6 +87,7 @@ import { UpdateStore } from '@pi-kit/update/api';
 interface ProjectView {
   project: Project;
   threads: ThreadSummary[];
+  voiceEntries: VoiceSidebarEntry[];
   expanded: boolean;
   sections: ThreadGroup[];
   /** A badge for the collapsed group that the running and waiting counts do not already show. */
@@ -118,6 +121,21 @@ type ScrollTarget = { needs: true } | { project: string } | { thread: string };
   selector: 'pk-thread-sidebar',
   imports: [FocusSelect, NgTemplateOutlet, PkOutcomeBadge, PkRunRing, PkTip, PkViewportMenu, TranslocoPipe, PkIcon],
   templateUrl: './thread-sidebar.html',
+  styles: `
+    .pk-thread.voice-sidebar-entry {
+      flex-direction: column;
+      align-items: stretch;
+    }
+    .voice-sidebar-metadata {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 4px;
+      color: var(--pk-muted);
+      font-size: 12px;
+      line-height: 16px;
+    }
+  `,
   changeDetection: ChangeDetectionStrategy.OnPush,
   // `.pk-threads` is the grid area and flex column from layout.css.
   host: { class: 'pk-threads' },
@@ -127,6 +145,7 @@ export class ThreadSidebar {
   private readonly isMac = inject(IS_MAC);
   private readonly contextPolicy = inject(CONTEXT_POLICY);
   protected readonly store = inject(ThreadsStore);
+  protected readonly voiceCatalog = inject(VoiceSidebarCatalog, { optional: true });
   private readonly dialogs = inject(DialogStore);
   private readonly health = inject(HealthStore);
   private readonly shell = inject(ThreadShell);
@@ -159,6 +178,7 @@ export class ThreadSidebar {
   readonly opened = output<string>();
 
   protected readonly query = signal('');
+  protected readonly showInactiveVoice = signal(false);
   protected readonly renaming = signal<string | undefined>(undefined);
   protected readonly deleting = signal<ThreadSummary | undefined>(undefined);
   /** A thread being archived that has a worktree: the dialog asks what happens to it. */
@@ -175,6 +195,8 @@ export class ThreadSidebar {
   protected readonly answering = signal<ReadonlySet<string>>(new Set());
   /** What the rail or a notification asked the full sidebar to scroll to; done once the sidebar is open again. */
   private pendingScroll: ScrollTarget | undefined;
+  private readonly pendingTrayThread = signal<string | undefined>(undefined);
+  private trayThreadExpiry?: ReturnType<typeof setTimeout>;
   /** One native notification per waiting period. It is closed when the question is resolved or replaced. */
   private readonly attentionNotifications = new Map<string, { key: string; notification: Notification | undefined }>();
   /** Compact density: a row is the title and the time, the state a small glyph. */
@@ -185,19 +207,23 @@ export class ThreadSidebar {
 
   constructor() {
     void this.environments.refresh();
-    const stopTrayListener = window.piKit?.onTrayOpenThread?.((threadId) =>
-      untracked(() => {
-        if (isLocalExecution()) this.openFromSystem(threadId);
-        else {
-          const instanceId = this.environments.manager()?.self.instanceId ?? this.environments.context.entryId;
-          if (instanceId) void this.environments.navigate({ instanceId, threadId });
-        }
-      }),
-    );
+    const stopTrayListener = this.environments.context.fixedOwner
+      ? undefined
+      : window.piKit?.onTrayOpenThread?.((threadId) => untracked(() => this.openFromTray(threadId)));
     this.destroyRef.onDestroy(() => {
       stopTrayListener?.();
+      clearTimeout(this.trayThreadExpiry);
       for (const entry of this.attentionNotifications.values()) entry.notification?.close();
       this.attentionNotifications.clear();
+    });
+    effect(() => {
+      const threadId = this.pendingTrayThread();
+      if (!threadId) return;
+      // Native can deliver to the listener before the ordinary shell has loaded its threads.
+      const projects = this.store.visibleProjects();
+      untracked(() => {
+        if (this.openFromSystem(threadId, projects)) this.clearPendingTrayThread();
+      });
     });
     // Keep the native tray useful while the window is minimized: waiting questions first, then active runs.
     effect(() => {
@@ -235,6 +261,7 @@ export class ThreadSidebar {
     });
     // A waiting question is not confined to the sidebar: the desktop also raises a clickable system notification.
     effect(() => {
+      if (this.environments.context.fixedOwner) return;
       const items = needsYou(this.i18n.t, this.store.visibleProjects()).items;
       untracked(() => this.syncAttentionNotifications(items));
     });
@@ -282,16 +309,30 @@ export class ThreadSidebar {
 
   protected readonly views = computed<ProjectView[]>(() => {
     const query = this.query().trim();
+    const voiceQuery = query.toLocaleLowerCase();
+    const ownerId = this.environments.ownerId();
+    const voiceEntries = this.voiceCatalog?.entries() ?? [];
+    const showInactiveVoice = this.showInactiveVoice();
     const out: ProjectView[] = [];
     for (const project of this.store.visibleProjects()) {
       const threads = query ? project.threads.filter((t) => matches(t, query)) : project.threads;
+      const projectOwner = ownerId ?? project.workspace.instanceId;
+      const projectVoice = voiceEntries.filter(
+        (entry) =>
+          entry.projectRef.cwd === project.workspace.cwd &&
+          entry.projectRef.instanceId === projectOwner &&
+          entry.voiceChatRef.instanceId === projectOwner &&
+          (showInactiveVoice || entry.status !== 'inactive' || this.isSelectedVoice(entry)) &&
+          (!query || [entry.title, entry.profileLabel].some((label) => label.toLocaleLowerCase().includes(voiceQuery))),
+      );
       // A search shows every project that has a match, open; without one, the project's own fold decides.
-      if (query && threads.length === 0) continue;
+      if (query && threads.length === 0 && projectVoice.length === 0) continue;
       const expanded = query ? true : !project.workspace.collapsed;
       const strongest = project.strongest;
       out.push({
         project,
         threads,
+        voiceEntries: projectVoice,
         expanded,
         sections:
           threads.length > SECTION_HEADERS_ABOVE ? groupThreads(this.i18n.t, threads) : [{ label: '', threads }],
@@ -303,6 +344,28 @@ export class ThreadSidebar {
     }
     return out;
   });
+
+  protected isSelectedVoice(entry: VoiceSidebarEntry): boolean {
+    const selected = this.voiceCatalog?.selectedVoiceChat();
+    return (
+      selected?.instanceId === entry.voiceChatRef.instanceId && selected?.voiceChatId === entry.voiceChatRef.voiceChatId
+    );
+  }
+
+  protected openSavedVoice(entry: VoiceSidebarEntry): void {
+    const ref = entry.voiceChatRef;
+    if (
+      this.voiceCatalog
+        ?.entries()
+        .some(
+          (current) =>
+            current.available &&
+            current.voiceChatRef.instanceId === ref.instanceId &&
+            current.voiceChatRef.voiceChatId === ref.voiceChatId,
+        )
+    )
+      this.voiceCatalog.openVoiceChat(ref);
+  }
 
   /** The threads waiting for the person across the projects the sidebar lists. */
   protected readonly needs = computed(() => needsYou(this.i18n.t, this.store.visibleProjects()));
@@ -540,16 +603,33 @@ export class ThreadSidebar {
     }
   }
 
+  private openFromTray(threadId: string): void {
+    if (!isLocalExecution()) {
+      const instanceId = this.environments.manager()?.self.instanceId ?? this.environments.context.entryId;
+      if (instanceId) void this.environments.navigate({ instanceId, threadId });
+      return;
+    }
+    this.clearPendingTrayThread();
+    if (!this.openFromSystem(threadId)) {
+      this.pendingTrayThread.set(threadId);
+      this.trayThreadExpiry = setTimeout(() => this.clearPendingTrayThread(), 10_000);
+    }
+  }
+
+  private clearPendingTrayThread(): void {
+    clearTimeout(this.trayThreadExpiry);
+    this.trayThreadExpiry = undefined;
+    this.pendingTrayThread.set(undefined);
+  }
+
   /** A native notification or tray item opens its thread; waiting ones also jump to the approval block. */
-  private openFromSystem(threadId: string): void {
-    const thread = this.store
-      .visibleProjects()
-      .flatMap((project) => project.threads)
-      .find((candidate) => candidate.id === threadId);
-    if (!thread) return;
+  private openFromSystem(threadId: string, projects = this.store.visibleProjects()): boolean {
+    const thread = projects.flatMap((project) => project.threads).find((candidate) => candidate.id === threadId);
+    if (!thread) return false;
     if (this.store.selectedId() !== threadId) this.revealThread(threadId);
     if (thread.state.activity === 'waiting') this.shell.openWaiting(threadId);
     this.opened.emit(threadId);
+    return true;
   }
 
   /** Makes a notification jump visible in the left column, even when its project was folded or the sidebar was a rail. */
@@ -882,6 +962,10 @@ export class ThreadSidebar {
   protected async toggleArchived(event: Event): Promise<void> {
     closeMenu(event);
     await this.store.toggleArchived();
+  }
+
+  protected toggleInactiveVoice(): void {
+    this.showInactiveVoice.update((show) => !show);
   }
 
   protected openAttendantActivity(event: Event): void {

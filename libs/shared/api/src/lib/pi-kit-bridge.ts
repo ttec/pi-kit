@@ -1,5 +1,10 @@
 // eslint-disable-next-line @nx/enforce-module-boundaries -- Type-only Electron IPC contract; protocol validators never enter the transport runtime.
-import type { RemoteAccessSetupAction, RemoteAccessStatus } from '@pi-kit/protocol';
+import type {
+  NativeWorkbenchBootstrap,
+  OpenWorkbenchRequest,
+  RemoteAccessSetupAction,
+  RemoteAccessStatus,
+} from '@pi-kit/protocol';
 
 /** The backend watchdog's state (libs/shared/service-host/src/watchdog.ts, run by the service host). */
 export interface BackendStatus {
@@ -79,6 +84,12 @@ export interface PiKitBridge {
   rejectRemotePairing?(id: string): Promise<RemoteAccessStatus>;
   revokeRemoteDevice?(id: string): Promise<RemoteAccessStatus>;
   getBackendUrl(): Promise<string>;
+  /** The fixed owner and initial chat of this host-managed work document, if this window has one. */
+  getWorkbenchBootstrap?(): Promise<NativeWorkbenchBootstrap | undefined>;
+  /** Signals that this work document's intended view can be shown. The host separately rechecks authority. */
+  confirmWorkbenchReady?(bootstrap: NativeWorkbenchBootstrap): Promise<void>;
+  /** Opens a separate authenticated desktop workbench. */
+  openWorkbench?(request: OpenWorkbenchRequest): Promise<void>;
   /** Confirms main-process navigation and network confinement before a settings frame receives configuration. */
   confirmVoiceSettingsFrame?(dialogId: string, resourceId: string): Promise<boolean>;
   /** Async native UI cache; undefined in development, where browser storage is used. */

@@ -1429,6 +1429,22 @@
         "prompt-file": "Systemprompt"
       }
     },
+    "voiceSidebar": {
+      "title": "Sprachchats",
+      "entryType": "Sprachchat",
+      "workThreads": "Arbeitschats",
+      "showInactive": "Inaktive Sprachchats anzeigen",
+      "unavailable": "Nicht verfügbar",
+      "workUnavailable": "Der Arbeitschat konnte auf dieser Instanz nicht geöffnet werden.",
+      "status": {
+        "inactive": "Inaktiv",
+        "starting": "Wird gestartet",
+        "connected": "Verbunden",
+        "ending": "Wird beendet",
+        "ended": "Beendet",
+        "failed": "Fehlgeschlagen"
+      }
+    },
     "threadSidebar": {
       "projects": "Projekte",
       "newThread": "Neuer Chat (",

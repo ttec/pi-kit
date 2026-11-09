@@ -90,7 +90,7 @@
       <details pkViewportMenu class="dropdown dropdown-end">
         <summary
           class="btn btn-ghost btn-xs btn-square list-none"
-          [attr.data-on]="store.showArchived() || store.hiddenProjects().length > 0"
+          [attr.data-on]="store.showArchived() || showInactiveVoice() || store.hiddenProjects().length > 0"
           [pkTip]="'threads.threadSidebar.filter' | transloco"
           [attr.aria-label]="'threads.threadSidebar.filter' | transloco"
           data-testid="filter-menu"
@@ -113,6 +113,22 @@
               }
             </button>
           </li>
+          @if (voiceCatalog && voiceCatalog.entries().length) {
+            <li>
+              <button
+                type="button"
+                role="menuitemcheckbox"
+                data-testid="voice-sidebar-inactive"
+                [attr.aria-checked]="showInactiveVoice()"
+                (click)="toggleInactiveVoice()"
+              >
+                <span class="flex-1 text-left">{{ 'threads.voiceSidebar.showInactive' | transloco }}</span>
+                @if (showInactiveVoice()) {
+                  <pk-icon name="check" size="14" />
+                }
+              </button>
+            </li>
+          }
           @if (store.hiddenProjects().length > 0) {
             <li class="menu-title">{{ 'threads.threadSidebar.hiddenProjects' | transloco }}</li>
             @for (hidden of store.hiddenProjects(); track hidden.workspace.cwd) {
@@ -576,6 +592,37 @@
 
         @if (view.expanded) {
           <div class="pk-rows">
+            @if (view.voiceEntries.length) {
+              <div class="pk-section">{{ 'threads.voiceSidebar.title' | transloco }}</div>
+              @for (entry of view.voiceEntries; track entry.voiceChatRef.voiceChatId) {
+                <button
+                  type="button"
+                  class="pk-thread voice-sidebar-entry text-left enabled:cursor-pointer disabled:opacity-60"
+                  data-testid="voice-sidebar-entry"
+                  [attr.aria-current]="isSelectedVoice(entry) ? 'true' : null"
+                  [disabled]="!entry.available"
+                  (click)="openSavedVoice(entry)"
+                >
+                  <span class="flex items-center gap-2">
+                    <pk-icon name="mic" size="14" aria-hidden="true" />
+                    <span class="sr-only">{{ 'threads.voiceSidebar.entryType' | transloco }}</span>
+                    <span class="title">{{ entry.title }}</span>
+                  </span>
+                  <span class="voice-sidebar-metadata">
+                    <span class="truncate">{{ entry.profileLabel }}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{{ 'threads.voiceSidebar.status.' + entry.status | transloco }}</span>
+                    @if (!entry.available) {
+                      <span aria-hidden="true">·</span>
+                      <span>{{ 'threads.voiceSidebar.unavailable' | transloco }}</span>
+                    }
+                  </span>
+                </button>
+              }
+              @if (view.threads.length) {
+                <div class="pk-section">{{ 'threads.voiceSidebar.workThreads' | transloco }}</div>
+              }
+            }
             @for (section of view.sections; track section.label) {
               @if (section.label) {
                 <div class="pk-section">{{ section.label }}</div>
@@ -588,7 +635,9 @@
                   role="button"
                   tabindex="0"
                   [class.opacity-60]="thread.archived"
-                  [attr.aria-current]="thread.id === store.selectedId() ? 'true' : null"
+                  [attr.aria-current]="
+                    thread.id === store.selectedId() && !voiceCatalog?.selectedVoiceChat() ? 'true' : null
+                  "
                   [attr.data-thread]="thread.id"
                   [attr.data-state]="thread.state.activity"
                   [attr.data-unread]="status.kind === 'unread' ? 'true' : null"
@@ -1046,6 +1095,7 @@
             <li>
               <button
                 type="button"
+                [disabled]="!!environments.context.fixedOwner && group.instanceId !== environments.ownerId()"
                 [attr.aria-current]="group.instanceId === environments.ownerId() ? 'true' : null"
                 (click)="switchEnvironment($event, group.instanceId)"
               >
@@ -1067,9 +1117,11 @@
     @if (environments.ownerMissing()) {
       <div class="pk-env-missing" role="alert" data-testid="environment-missing">
         <p>{{ 'environments.projects.ownerMissing' | transloco: { name: environments.entryName() } }}</p>
-        <button type="button" class="btn btn-sm" (click)="environments.backToEntry()">
-          {{ 'environments.projects.backToEntry' | transloco: { name: environments.entryName() } }}
-        </button>
+        @if (!environments.context.fixedOwner) {
+          <button type="button" class="btn btn-sm" (click)="environments.backToEntry()">
+            {{ 'environments.projects.backToEntry' | transloco: { name: environments.entryName() } }}
+          </button>
+        }
       </div>
     }
   }

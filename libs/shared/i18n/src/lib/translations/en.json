@@ -1429,6 +1429,22 @@
         "prompt-file": "system prompt"
       }
     },
+    "voiceSidebar": {
+      "title": "Voice chats",
+      "entryType": "Voice chat",
+      "workThreads": "Work chats",
+      "showInactive": "Show inactive voice chats",
+      "unavailable": "Unavailable",
+      "workUnavailable": "The work chat could not be opened on that instance.",
+      "status": {
+        "inactive": "Inactive",
+        "starting": "Starting",
+        "connected": "Connected",
+        "ending": "Ending",
+        "ended": "Ended",
+        "failed": "Failed"
+      }
+    },
     "threadSidebar": {
       "projects": "Projects",
       "newThread": "New thread (",

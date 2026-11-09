@@ -2,6 +2,7 @@ import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core'
 import {
   EntryApiClient,
   WORKBENCH,
+  currentWorkbench,
   isDeviceConnection,
   WorkbenchSelectionSchema,
   peersList,
@@ -28,6 +29,8 @@ export interface EnvironmentProjects {
 export class EnvironmentsStore {
   /** The selection a reload resumes from: stored for the next start and mirrored into the URL fragment. */
   static remember(target: WorkbenchSelection): void {
+    // A managed work window never overwrites the controller's last owner or takes a selection from its URL.
+    if (currentWorkbench().fixedOwner) return;
     writeStorage('pi-kit.workbench-ref.v1', JSON.stringify(target), 'controller');
     const url = new URL(window.location.href);
     url.hash = workbenchFragment(target);
@@ -45,7 +48,7 @@ export class EnvironmentsStore {
     pick: (project: ProjectRef) => Promise<void>,
     initialOwner = this.manager()?.self.instanceId ?? this.context.entryId,
   ): void {
-    this.picker.set({ initialOwner, pick });
+    this.picker.set({ initialOwner: this.context.fixedOwner ? this.ownerId() : initialOwner, pick });
     void this.refresh();
   }
   readonly hasPeers = computed(() => !!this.manager()?.peers.some((peer) => peer.state === 'active'));
@@ -159,6 +162,7 @@ export class EnvironmentsStore {
   /** Full workbench recreation captures route/auth/owner together and detaches, rather than aborting, existing work. */
   async navigate(value: WorkbenchSelection): Promise<void> {
     const target = WorkbenchSelectionSchema.parse(value);
+    if (this.context.fixedOwner) throw new Error('This workbench has a fixed owner.');
     const leaving = new CustomEvent('pk-workbench-leave', { cancelable: true, detail: { target } });
     if (!window.dispatchEvent(leaving)) return;
     EnvironmentsStore.remember(target);
