@@ -68,6 +68,177 @@ function fixture() {
 }
 
 describe('durable voice ownership', () => {
+  it('rejects gated overlap with an unresolved legacy surface reservation without stranding its assignment', () => {
+    const f = fixture();
+    const outgoing = start(f);
+    const legacy = f.request('surface-s');
+    const challenge = conflict(f, legacy);
+    expect(f.repository.start({ ...legacy, takeover: { token: challenge.takeover.token } }).kind).toBe('reserved');
+    f.advance(9000);
+    const gated = { ...f.request('surface-s'), voiceChatRef: f.chat() };
+    expect(f.repository.prepareSurfaceStart(gated)).toEqual({ kind: 'replay', result: { kind: 'pending' } });
+    expect(f.repository.status(gated.voiceChatRef)).toBeUndefined();
+    f.advance(1000);
+    f.repository.maintain();
+    const assigned = f.repository.start(legacy);
+    expect(assigned).toMatchObject({ kind: 'assigned', status: { state: 'starting' } });
+    if (assigned.kind !== 'assigned') throw new Error('Expected the legacy replacement');
+    expect(assigned.status.session.generation).toBe(outgoing.authority.session.generation + 1);
+    expect(f.repository.start(legacy)).toEqual(assigned);
+  });
+
+  it('holds an assigned surface through durable launch acknowledgement and preserves completed replay', () => {
+    const f = fixture();
+    const request = f.request();
+    const prepared = f.repository.prepareSurfaceStart(request);
+    if (prepared.kind !== 'prepared') throw new Error('Expected held admission');
+    const other = { ...f.request(), voiceChatRef: f.chat() };
+    expect(f.repository.start(other)).toEqual({ kind: 'pending' });
+    const assigned = f.repository.releaseSurfaceStart(prepared.admission);
+    expect(assigned.kind).toBe('assigned');
+    expect(f.repository.start(other)).toEqual({ kind: 'pending' });
+    expect(f.repository.prepareSurfaceStart(other)).toEqual({ kind: 'replay', result: { kind: 'pending' } });
+    expect(f.repository.start(request)).toEqual(assigned);
+    f.repository.completeSurfaceStart(prepared.admission);
+    const row = f.database.db
+      .prepare('SELECT record_json FROM voice_session_starts WHERE start_id = ?')
+      .get(request.startId) as { record_json: string };
+    expect(JSON.parse(row.record_json)).not.toHaveProperty('surfaceAdmission');
+    expect(f.repository.start(other).kind).toBe('assigned');
+    expect(f.repository.start(request)).toEqual(assigned);
+    expect(() => f.repository.completeSurfaceStart(prepared.admission)).toThrow();
+  });
+
+  it('does not acknowledge a gate before assignment', () => {
+    const f = fixture();
+    const prepared = f.repository.prepareSurfaceStart(f.request());
+    if (prepared.kind !== 'prepared') throw new Error('Expected held admission');
+    expect(() => f.repository.completeSurfaceStart(prepared.admission)).toThrow();
+    expect(f.repository.start({ ...f.request(), voiceChatRef: f.chat() })).toEqual({ kind: 'pending' });
+  });
+
+  it.each(['abandon', 'expire', 'recover'] as const)(
+    'clears an assigned but unacknowledged gate on %s without reviving it',
+    (action) => {
+      const f = fixture();
+      const request = f.request();
+      const prepared = f.repository.prepareSurfaceStart(request);
+      if (prepared.kind !== 'prepared') throw new Error('Expected held admission');
+      const assigned = f.repository.releaseSurfaceStart(prepared.admission);
+      if (assigned.kind !== 'assigned') throw new Error('Expected assignment');
+      if (action === 'abandon') f.repository.abandonSurfaceStart(prepared.admission);
+      else if (action === 'expire') {
+        f.advance(5000);
+        f.repository.maintain();
+      } else f.repository.recover();
+      const row = f.database.db
+        .prepare('SELECT record_json FROM voice_session_starts WHERE start_id = ?')
+        .get(request.startId) as { record_json: string };
+      expect(JSON.parse(row.record_json).abandoned).toBe(true);
+      expect(f.repository.snapshot(assigned.status.session).status.state).toBe(
+        action === 'recover' ? 'failed' : 'ending',
+      );
+      const other = { ...f.request(), voiceChatRef: f.chat() };
+      expect(f.repository.start(other).kind).toBe('assigned');
+      if (action === 'recover') expect(() => f.repository.releaseSurfaceStart(prepared.admission)).toThrow();
+      else {
+        expect(f.repository.releaseSurfaceStart(prepared.admission)).toEqual({ kind: 'pending' });
+        f.repository.completeSurfaceStart(prepared.admission);
+      }
+      expect(f.repository.start(request)).toMatchObject({
+        kind: 'assigned',
+        status: { session: assigned.status.session },
+      });
+    },
+  );
+
+  it('keeps the assigned hold and capability when durable launch acknowledgement fails', () => {
+    const f = fixture();
+    const request = f.request();
+    const prepared = f.repository.prepareSurfaceStart(request);
+    if (prepared.kind !== 'prepared') throw new Error('Expected held admission');
+    const assigned = f.repository.releaseSurfaceStart(prepared.admission);
+    f.database.db.exec(`CREATE TRIGGER reject_launch_ack BEFORE UPDATE ON voice_session_starts
+      WHEN json_extract(OLD.record_json, '$.surfaceAdmission') IS NOT NULL
+       AND json_extract(NEW.record_json, '$.surfaceAdmission') IS NULL
+      BEGIN SELECT RAISE(ABORT, 'injected launch acknowledgement failure'); END`);
+    expect(() => f.repository.completeSurfaceStart(prepared.admission)).toThrow(
+      'injected launch acknowledgement failure',
+    );
+    expect(f.repository.start({ ...f.request(), voiceChatRef: f.chat() })).toEqual({ kind: 'pending' });
+    expect(f.repository.releaseSurfaceStart(prepared.admission)).toEqual(assigned);
+    f.database.db.exec('DROP TRIGGER reject_launch_ack');
+    f.repository.completeSurfaceStart(prepared.admission);
+    expect(f.repository.start(request)).toEqual(assigned);
+  });
+
+  it('holds prospective ownership until its exact predecessor ends and rejects copied or foreign admission authority', () => {
+    const f = fixture();
+    const a = start(f);
+    const request = { ...f.request(), voiceChatRef: f.chat() };
+    const prepared = f.repository.prepareSurfaceStart(request, a.authority);
+    if (prepared.kind !== 'prepared') throw new Error('Expected a held admission');
+    expect(f.repository.status(request.voiceChatRef)).toBeUndefined();
+    expect(f.repository.start({ ...request, startId: randomUUID(), surfaceId: 'rival' })).toEqual({ kind: 'pending' });
+    expect(f.repository.start({ ...request, startId: randomUUID(), voiceChatRef: f.chat() })).toEqual({
+      kind: 'pending',
+    });
+    expect(f.repository.releaseSurfaceStart(prepared.admission)).toEqual({ kind: 'pending' });
+    expect(() => f.repository.releaseSurfaceStart({ ...prepared.admission })).toThrow();
+    const otherRepository = new VoiceSessionRepository(f.database, f.guard, f.receipts);
+    expect(() => otherRepository.releaseSurfaceStart(prepared.admission)).toThrow();
+    f.repository.end(a.authority.session, a.authority.surfaceId, { endId: randomUUID(), reason: 'chatSwitch' });
+    f.advance(10_000);
+    f.repository.maintain();
+    const result = f.repository.releaseSurfaceStart(prepared.admission);
+    expect(result.kind).toBe('assigned');
+    if (result.kind !== 'assigned') throw new Error('Expected assignment after predecessor');
+    expect(f.repository.snapshot(result.status.session).startDeadline).toBe(f.clock.now() + 20_000);
+    f.repository.completeSurfaceStart(prepared.admission);
+    expect(() => f.repository.releaseSurfaceStart(prepared.admission)).toThrow();
+  });
+
+  it('does not assign a gated takeover on outgoing close and abandons it without revival at expiry', () => {
+    const f = fixture();
+    const a = start(f);
+    const request = f.request('surface-b');
+    const challenge = conflict(f, request);
+    const prepared = f.repository.prepareSurfaceStart({ ...request, takeover: { token: challenge.takeover.token } });
+    if (prepared.kind !== 'prepared') throw new Error('Expected held takeover');
+    expect(f.repository.releaseSurfaceStart(prepared.admission).kind).toBe('reserved');
+    f.advance(10_000);
+    f.repository.maintain();
+    expect(f.repository.status(request.voiceChatRef)?.session).toEqual(a.authority.session);
+    expect(f.repository.status(request.voiceChatRef)?.state).toBe('ended');
+    expect(f.repository.start(request)).toEqual({ kind: 'pending' });
+    f.advance(5000);
+    expect(f.repository.releaseSurfaceStart(prepared.admission)).toEqual({ kind: 'pending' });
+    f.repository.abandonSurfaceStart(prepared.admission);
+    f.repository.abandonSurfaceStart(prepared.admission);
+    expect(f.repository.snapshot(a.authority.session).replacementStartId).toBeUndefined();
+    expect(f.repository.start(request)).toEqual({ kind: 'pending' });
+    const replacement = f.repository.start({ ...request, startId: randomUUID() });
+    expect(replacement.kind).toBe('assigned');
+    expect(f.repository.releaseSurfaceStart(prepared.admission)).toEqual({ kind: 'pending' });
+  });
+
+  it('abandons held starts before restart recovery while retaining legacy journal replay semantics', () => {
+    const f = fixture();
+    const legacyRequest = f.request();
+    const legacy = f.repository.start(legacyRequest);
+    if (legacy.kind !== 'assigned') throw new Error('Expected legacy assignment');
+    const heldRequest = { ...f.request(), voiceChatRef: f.chat() };
+    const held = f.repository.prepareSurfaceStart(heldRequest, f.repository.binding(legacy.status.session));
+    if (held.kind !== 'prepared') throw new Error('Expected held start');
+    const restored = new VoiceSessionRepository(f.database, f.guard, f.receipts);
+    restored.recover();
+    expect(restored.status(heldRequest.voiceChatRef)).toBeUndefined();
+    expect(restored.start(heldRequest)).toEqual({ kind: 'pending' });
+    expect(restored.start(legacyRequest)).toMatchObject({ kind: 'assigned', status: { state: 'failed' } });
+    expect(() => restored.releaseSurfaceStart(held.admission)).toThrow();
+    expect(restored.start({ ...heldRequest, startId: randomUUID() }).kind).toBe('assigned');
+  });
+
   it('serializes starts and confirmations and gives the reserved successor a fresh starting window', async () => {
     const f = fixture();
     const requests = [f.request(), f.request('surface-b')];

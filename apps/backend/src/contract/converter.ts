@@ -20,7 +20,7 @@ const isZod = (schema: unknown): schema is z.ZodType =>
  * not name), a request is not (a client may send more and the pipe drops it). A schema used in both directions is one component, written closed, as the response has it.
  */
 export function createZodConverter(): SchemaConverter {
-  const components = new Map<string, { text: string; loose: string; definition: unknown }>();
+  const components = new Map<string, { text: string; loose: string; definition: unknown; output: boolean }>();
   return (schema, { schemaType }) => {
     if (!isZod(schema)) return undefined;
     const json = z.toJSONSchema(schema, { io: schemaType }) as Record<string, unknown> & {
@@ -44,10 +44,26 @@ export function createZodConverter(): SchemaConverter {
       }
       // The closed form wins, whichever direction asked first.
       const keep =
-        known && (known.text.length >= text.length || schemaType === 'input') ? known : { text, loose, definition };
+        known && (known.text.length >= text.length || schemaType === 'input')
+          ? known
+          : { text, loose, definition, output: false };
+      keep.output ||= known?.output === true || schemaType === 'output';
       components.set(name, keep);
-      defs[name] = keep.definition;
+      defs[name] = secretMetadata(keep.definition, keep.output);
     }
-    return { schema: root, components: defs };
+    return { schema: secretMetadata(root, schemaType === 'output'), components: defs };
   };
+}
+
+/** Sensitivity is independent of direction: returned capabilities must remain readable by clients. */
+function secretMetadata<T>(value: T, output: boolean): T {
+  if (Array.isArray(value)) return value.map((entry) => secretMetadata(entry, output)) as T;
+  if (!value || typeof value !== 'object') return value;
+  const result = Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, secretMetadata(entry, output)]));
+  if (result['secret'] === true) {
+    delete result['secret'];
+    result['x-secret'] = true;
+    if (!output) result['writeOnly'] = true;
+  }
+  return result as T;
 }

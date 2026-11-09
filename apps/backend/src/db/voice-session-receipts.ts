@@ -1,4 +1,4 @@
-import type { SessionRef } from '@pi-kit/protocol';
+import type { SessionRef, VoicePluginSessionEvent } from '@pi-kit/protocol';
 import { SessionRefSchema, VoiceFinishSessionParamsSchema, VoiceRevisionSchema } from '@pi-kit/protocol';
 import type Database from 'better-sqlite3-multiple-ciphers';
 import { z } from 'zod';
@@ -14,6 +14,7 @@ export const voiceFinishReceiptSchema = z.strictObject({
   events: z.strictObject({ contiguousThroughSeq: VoiceRevisionSchema, receivedThroughSeq: VoiceRevisionSchema }),
 });
 export type VoiceFinishClaim = z.infer<typeof VoiceFinishSessionParamsSchema>;
+export type VoiceLifecycleEvent = Extract<VoicePluginSessionEvent, { type: 'pluginReady' | 'pluginFailed' }>;
 
 /**
  * T13 implements this port using its committed checkpoint/history/sequence records on this exact connection.
@@ -21,6 +22,7 @@ export type VoiceFinishClaim = z.infer<typeof VoiceFinishSessionParamsSchema>;
  * Closed history includes every reserved position; events cover every received sequence, including the tail.
  */
 export abstract class VoiceSessionReceiptReader {
+  abstract completeLifecycle(connection: Database.Database, session: SessionRef, event: VoiceLifecycleEvent): void;
   abstract positions(connection: Database.Database, session: SessionRef): z.infer<typeof voiceStoredPositionsSchema>;
   abstract finishReceipt(
     connection: Database.Database,

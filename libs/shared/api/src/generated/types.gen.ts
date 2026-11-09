@@ -2228,6 +2228,12 @@ export type SessionContext = {
     items: Array<ContextItem>;
 };
 
+export type SessionRef = {
+    voiceChatRef: VoiceChatRef;
+    sessionId: string;
+    generation: number;
+};
+
 export type SessionStats = {
     sessionId: string;
     sessionFile: string | null;
@@ -2257,6 +2263,12 @@ export type SessionStats = {
     streaming: boolean;
     waitingForAnswer: boolean;
     cwd: string;
+};
+
+export type SessionStatusView = {
+    session: SessionRef;
+    state: 'starting' | 'connected' | 'ending' | 'ended' | 'failed';
+    statusRevision: number;
 };
 
 export type SessionTree = {
@@ -3141,7 +3153,74 @@ export type VoiceDateTimeInput = string;
 
 export type VoiceDateTimeOutput = string;
 
+export type VoiceEndSessionCall = {
+    v: 1;
+    callId: string;
+    op: 'endSession';
+    params: VoiceEndSessionParams;
+};
+
+export type VoiceEndSessionParams = {
+    endId: string;
+    reason: 'hangup' | 'chatSwitch' | 'takeover' | 'inactivity' | 'connectionLost' | 'failure';
+};
+
+export type VoiceEndSessionReply = {
+    v: 1;
+    callId: string;
+    ok: true;
+    result: VoiceEndSessionResult;
+} | {
+    v: 1;
+    callId: string;
+    ok: false;
+    error: VoiceContextFreeError;
+};
+
+export type VoiceEndSessionResult = {
+    endId: string;
+    status: {
+        session: SessionRef;
+        state: 'ending';
+        statusRevision: number;
+    };
+    endingDeadline: VoiceDateTimeOutput;
+} | {
+    endId: string;
+    status: {
+        session: SessionRef;
+        state: 'ended' | 'failed';
+        statusRevision: number;
+    };
+};
+
 export type VoiceId = string;
+
+export type VoiceLiveEnd = {
+    session: SessionRef;
+    call: VoiceEndSessionCall;
+};
+
+export type VoiceLiveHeartbeat = {
+    event: VoiceSessionHeartbeatEvent;
+};
+
+export type VoiceLiveStart = {
+    call: VoiceStartSessionCall;
+};
+
+export type VoiceLiveStatus = {
+    status?: SessionStatusView;
+};
+
+export type VoiceLiveStatusRequest = {
+    voiceChatRef: VoiceChatRef;
+};
+
+export type VoiceLiveText = {
+    session: SessionRef;
+    call: VoiceSubmitTextCall;
+};
 
 export type VoicePluginConfigCandidate = {
     profileId: VoiceId;
@@ -3176,6 +3255,139 @@ export type VoicePluginSecretChanges = {
 export type VoicePluginSecretStatus = {
     [key in VoiceId]?: 'present' | 'missing';
 };
+
+export type VoiceSessionHeartbeatEvent = {
+    v: 1;
+    eventId: string;
+    session: SessionRef;
+    seq: number;
+    type: 'heartbeat';
+    payload: {
+        [key: string]: never;
+    };
+};
+
+export type VoiceStartSessionCall = {
+    v: 1;
+    callId: string;
+    op: 'startSession';
+    params: VoiceStartSessionParams;
+};
+
+export type VoiceStartSessionParams = {
+    voiceChatRef: VoiceChatRef;
+    startId: string;
+    surfaceId: VoiceId;
+    takeover?: {
+        [key: string]: never;
+    };
+};
+
+export type VoiceStartSessionReply = {
+    v: 1;
+    callId: string;
+    ok: true;
+    result: VoiceStartSessionResult;
+} | {
+    v: 1;
+    callId: string;
+    ok: false;
+    error: {
+        message: string;
+        recovery: 'none' | 'retryRead' | 'restartHistory' | 'refreshSession' | 'checkDelivery';
+        fieldErrors?: Array<{
+            path: string;
+            code: string;
+            message: string;
+        }>;
+        code: 'UNSUPPORTED_VERSION' | 'INVALID_ARGUMENT' | 'ACCESS_DENIED' | 'NOT_FOUND' | 'WRONG_CHAT_TYPE' | 'UNSUPPORTED_OPTION' | 'ID_CONFLICT' | 'INSTANCE_UNAVAILABLE' | 'PLUGIN_UNAVAILABLE' | 'STORAGE_FAILED' | 'SESSION_STALE' | 'REVISION_CONFLICT' | 'STATE_INCOMPATIBLE' | 'INVALID_RANGE' | 'HISTORY_CORRUPT' | 'HISTORY_LIMIT_EXCEEDED' | 'TOOL_OUTPUT_NOT_AVAILABLE' | 'INVALID_CURSOR' | 'CURSOR_EXPIRED' | 'CURSOR_MISMATCH';
+    } | {
+        message: string;
+        recovery: 'restartHistory';
+        fieldErrors?: Array<{
+            path: string;
+            code: string;
+            message: string;
+        }>;
+        code: 'HISTORY_CHANGED';
+    } | {
+        message: string;
+        recovery: 'none' | 'retryRead' | 'restartHistory' | 'refreshSession' | 'checkDelivery';
+        fieldErrors?: Array<{
+            path: string;
+            code: string;
+            message: string;
+        }>;
+        code: 'SESSION_CONFLICT';
+        context: {
+            kind: 'sessionConflict';
+            current: SessionStatusView;
+            takeover?: {
+                token: VoiceTakeoverChallengeToken;
+                expiresAt: VoiceDateTimeOutput;
+            };
+        };
+    };
+};
+
+export type VoiceStartSessionResult = {
+    kind: 'assigned';
+    startId: string;
+    status: SessionStatusView;
+} | {
+    kind: 'reserved';
+    startId: string;
+    status: {
+        session: SessionRef;
+        state: 'ending';
+        statusRevision: number;
+    };
+};
+
+export type VoiceSubmitTextCall = {
+    v: 1;
+    callId: string;
+    op: 'submitText';
+    params: VoiceSubmitTextParams;
+};
+
+export type VoiceSubmitTextParams = {
+    inputId: string;
+    text: string;
+};
+
+export type VoiceSubmitTextReply = {
+    v: 1;
+    callId: string;
+    ok: true;
+    result: VoiceSubmitTextResult;
+} | {
+    v: 1;
+    callId: string;
+    ok: false;
+    error: VoiceContextFreeError;
+};
+
+export type VoiceSubmitTextResult = {
+    inputId: string;
+    messageId: VoiceId;
+    historySeq: number;
+    inputStatus: 'stored' | 'applied' | 'unknown';
+};
+
+export type VoiceSurfaceOpen = {
+    [key: string]: never;
+};
+
+export type VoiceSurfaceOpened = {
+    surfaceId: string;
+    handle: string;
+    expiresAt: number;
+};
+
+export type VoiceTakeoverChallengeToken = VoiceCursor;
+
+export type VoiceTakeoverToken = VoiceCursor;
 
 export type VoiceThreadRef = {
     instanceId: string;
@@ -3415,6 +3627,33 @@ export type VoiceConfigSaveWritable = {
     candidate: VoiceConfigCandidateWritable;
 };
 
+export type VoiceLiveEndWritable = {
+    handle: string;
+    session: SessionRef;
+    call: VoiceEndSessionCall;
+};
+
+export type VoiceLiveHeartbeatWritable = {
+    handle: string;
+    event: VoiceSessionHeartbeatEvent;
+};
+
+export type VoiceLiveStartWritable = {
+    handle: string;
+    call: VoiceStartSessionCallWritable;
+};
+
+export type VoiceLiveStatusRequestWritable = {
+    handle: string;
+    voiceChatRef: VoiceChatRef;
+};
+
+export type VoiceLiveTextWritable = {
+    handle: string;
+    session: SessionRef;
+    call: VoiceSubmitTextCall;
+};
+
 export type VoicePluginSecretChangesWritable = {
     [key in VoiceId]?: {
         action: 'keep';
@@ -3429,6 +3668,28 @@ export type VoicePluginSecretChangesWritable = {
 export type VoicePluginSecretStatusWritable = {
     [key in VoiceId]?: 'present' | 'missing';
 };
+
+export type VoiceStartSessionCallWritable = {
+    v: 1;
+    callId: string;
+    op: 'startSession';
+    params: VoiceStartSessionParamsWritable;
+};
+
+export type VoiceStartSessionParamsWritable = {
+    voiceChatRef: VoiceChatRef;
+    startId: string;
+    surfaceId: VoiceId;
+    takeover?: {
+        token: VoiceTakeoverToken;
+    };
+};
+
+export type VoiceSurfaceOpenWritable = {
+    [key: string]: never;
+};
+
+export type VoiceTakeoverChallengeTokenWritable = VoiceCursor;
 
 export type HealthHealthData = {
     body?: never;
@@ -5041,122 +5302,6 @@ export type OutcomesGetResponses = {
 };
 
 export type OutcomesGetResponse = OutcomesGetResponses[keyof OutcomesGetResponses];
-
-export type HistoryCapabilitiesData = {
-    body: GetChatCapabilitiesCall;
-    path?: never;
-    query?: never;
-    url: '/api/chat-history/capabilities';
-};
-
-export type HistoryCapabilitiesErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-};
-
-export type HistoryCapabilitiesError = HistoryCapabilitiesErrors[keyof HistoryCapabilitiesErrors];
-
-export type HistoryCapabilitiesResponses = {
-    /**
-     * OK
-     */
-    200: GetChatCapabilitiesReply;
-};
-
-export type HistoryCapabilitiesResponse = HistoryCapabilitiesResponses[keyof HistoryCapabilitiesResponses];
-
-export type HistoryReadData = {
-    body: GetChatHistoryCall;
-    path?: never;
-    query?: never;
-    url: '/api/chat-history/read';
-};
-
-export type HistoryReadErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-};
-
-export type HistoryReadError = HistoryReadErrors[keyof HistoryReadErrors];
-
-export type HistoryReadResponses = {
-    /**
-     * OK
-     */
-    200: GetChatHistoryReply;
-};
-
-export type HistoryReadResponse = HistoryReadResponses[keyof HistoryReadResponses];
-
-export type HistorySearchData = {
-    body: SearchChatHistoryCall;
-    path?: never;
-    query?: never;
-    url: '/api/chat-history/search';
-};
-
-export type HistorySearchErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-};
-
-export type HistorySearchError = HistorySearchErrors[keyof HistorySearchErrors];
-
-export type HistorySearchResponses = {
-    /**
-     * OK
-     */
-    200: SearchChatHistoryReply;
-};
-
-export type HistorySearchResponse = HistorySearchResponses[keyof HistorySearchResponses];
-
-export type HistoryToolOutputData = {
-    body: GetStoredToolOutputCall;
-    path?: never;
-    query?: never;
-    url: '/api/chat-history/tool-output';
-};
-
-export type HistoryToolOutputErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-};
-
-export type HistoryToolOutputError = HistoryToolOutputErrors[keyof HistoryToolOutputErrors];
-
-export type HistoryToolOutputResponses = {
-    /**
-     * OK
-     */
-    200: GetStoredToolOutputReply;
-};
-
-export type HistoryToolOutputResponse = HistoryToolOutputResponses[keyof HistoryToolOutputResponses];
 
 export type TerminalKillData = {
     body?: never;
@@ -10133,6 +10278,328 @@ export type VoiceConfigCloseResponses = {
 };
 
 export type VoiceConfigCloseResponse = VoiceConfigCloseResponses[keyof VoiceConfigCloseResponses];
+
+export type VoiceLiveSurfaceData = {
+    body: VoiceSurfaceOpenWritable;
+    path?: never;
+    query?: never;
+    url: '/api/voice-live/surface';
+};
+
+export type VoiceLiveSurfaceErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Voice surface registration is unavailable.
+     */
+    503: Problem;
+};
+
+export type VoiceLiveSurfaceError = VoiceLiveSurfaceErrors[keyof VoiceLiveSurfaceErrors];
+
+export type VoiceLiveSurfaceResponses = {
+    /**
+     * OK
+     */
+    200: VoiceSurfaceOpened;
+};
+
+export type VoiceLiveSurfaceResponse = VoiceLiveSurfaceResponses[keyof VoiceLiveSurfaceResponses];
+
+export type VoiceLiveStartData = {
+    body: VoiceLiveStartWritable;
+    path?: never;
+    query?: never;
+    url: '/api/voice-live/start';
+};
+
+export type VoiceLiveStartErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Live voice is unavailable.
+     */
+    503: Problem;
+};
+
+export type VoiceLiveStartError = VoiceLiveStartErrors[keyof VoiceLiveStartErrors];
+
+export type VoiceLiveStartResponses = {
+    /**
+     * OK
+     */
+    200: VoiceStartSessionReply;
+};
+
+export type VoiceLiveStartResponse = VoiceLiveStartResponses[keyof VoiceLiveStartResponses];
+
+export type VoiceLiveTextData = {
+    body: VoiceLiveTextWritable;
+    path?: never;
+    query?: never;
+    url: '/api/voice-live/text';
+};
+
+export type VoiceLiveTextErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Live voice is unavailable.
+     */
+    503: Problem;
+};
+
+export type VoiceLiveTextError = VoiceLiveTextErrors[keyof VoiceLiveTextErrors];
+
+export type VoiceLiveTextResponses = {
+    /**
+     * OK
+     */
+    200: VoiceSubmitTextReply;
+};
+
+export type VoiceLiveTextResponse = VoiceLiveTextResponses[keyof VoiceLiveTextResponses];
+
+export type VoiceLiveEndData = {
+    body: VoiceLiveEndWritable;
+    path?: never;
+    query?: never;
+    url: '/api/voice-live/end';
+};
+
+export type VoiceLiveEndErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Live voice is unavailable.
+     */
+    503: Problem;
+};
+
+export type VoiceLiveEndError = VoiceLiveEndErrors[keyof VoiceLiveEndErrors];
+
+export type VoiceLiveEndResponses = {
+    /**
+     * OK
+     */
+    200: VoiceEndSessionReply;
+};
+
+export type VoiceLiveEndResponse = VoiceLiveEndResponses[keyof VoiceLiveEndResponses];
+
+export type VoiceLiveHeartbeatData = {
+    body: VoiceLiveHeartbeatWritable;
+    path?: never;
+    query?: never;
+    url: '/api/voice-live/heartbeat';
+};
+
+export type VoiceLiveHeartbeatErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * The voice session is no longer active.
+     */
+    409: Problem;
+    /**
+     * Live voice is unavailable.
+     */
+    503: Problem;
+};
+
+export type VoiceLiveHeartbeatError = VoiceLiveHeartbeatErrors[keyof VoiceLiveHeartbeatErrors];
+
+export type VoiceLiveHeartbeatResponses = {
+    /**
+     * OK
+     */
+    200: VoiceLiveStatus;
+};
+
+export type VoiceLiveHeartbeatResponse = VoiceLiveHeartbeatResponses[keyof VoiceLiveHeartbeatResponses];
+
+export type VoiceLiveStatusData = {
+    body: VoiceLiveStatusRequestWritable;
+    path?: never;
+    query?: never;
+    url: '/api/voice-live/status';
+};
+
+export type VoiceLiveStatusErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * The voice chat is unavailable.
+     */
+    403: Problem;
+    /**
+     * Live voice is unavailable.
+     */
+    503: Problem;
+};
+
+export type VoiceLiveStatusError = VoiceLiveStatusErrors[keyof VoiceLiveStatusErrors];
+
+export type VoiceLiveStatusResponses = {
+    /**
+     * OK
+     */
+    200: VoiceLiveStatus;
+};
+
+export type VoiceLiveStatusResponse = VoiceLiveStatusResponses[keyof VoiceLiveStatusResponses];
+
+export type HistoryCapabilitiesData = {
+    body: GetChatCapabilitiesCall;
+    path?: never;
+    query?: never;
+    url: '/api/chat-history/capabilities';
+};
+
+export type HistoryCapabilitiesErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type HistoryCapabilitiesError = HistoryCapabilitiesErrors[keyof HistoryCapabilitiesErrors];
+
+export type HistoryCapabilitiesResponses = {
+    /**
+     * OK
+     */
+    200: GetChatCapabilitiesReply;
+};
+
+export type HistoryCapabilitiesResponse = HistoryCapabilitiesResponses[keyof HistoryCapabilitiesResponses];
+
+export type HistoryReadData = {
+    body: GetChatHistoryCall;
+    path?: never;
+    query?: never;
+    url: '/api/chat-history/read';
+};
+
+export type HistoryReadErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type HistoryReadError = HistoryReadErrors[keyof HistoryReadErrors];
+
+export type HistoryReadResponses = {
+    /**
+     * OK
+     */
+    200: GetChatHistoryReply;
+};
+
+export type HistoryReadResponse = HistoryReadResponses[keyof HistoryReadResponses];
+
+export type HistorySearchData = {
+    body: SearchChatHistoryCall;
+    path?: never;
+    query?: never;
+    url: '/api/chat-history/search';
+};
+
+export type HistorySearchErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type HistorySearchError = HistorySearchErrors[keyof HistorySearchErrors];
+
+export type HistorySearchResponses = {
+    /**
+     * OK
+     */
+    200: SearchChatHistoryReply;
+};
+
+export type HistorySearchResponse = HistorySearchResponses[keyof HistorySearchResponses];
+
+export type HistoryToolOutputData = {
+    body: GetStoredToolOutputCall;
+    path?: never;
+    query?: never;
+    url: '/api/chat-history/tool-output';
+};
+
+export type HistoryToolOutputErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type HistoryToolOutputError = HistoryToolOutputErrors[keyof HistoryToolOutputErrors];
+
+export type HistoryToolOutputResponses = {
+    /**
+     * OK
+     */
+    200: GetStoredToolOutputReply;
+};
+
+export type HistoryToolOutputResponse = HistoryToolOutputResponses[keyof HistoryToolOutputResponses];
 
 export type AttendantStatusData = {
     body?: never;

@@ -197,15 +197,26 @@ export class VoiceHistoryRepository {
   positions(connection: Database.Database, session: SessionRef) {
     this.guard.assertTransaction(connection);
     const chatId = session.voiceChatRef.voiceChatId;
-    const head = (
-      connection
-        .prepare('SELECT COALESCE(MAX(history_seq), 0) AS n FROM voice_history WHERE chat_id = ?')
-        .get(chatId) as { n: number }
-    ).n;
+    const head = this.reservedHead(connection, chatId);
     const firstOpen = connection
       .prepare("SELECT MIN(history_seq) AS n FROM voice_history WHERE chat_id = ? AND state = 'reserved'")
       .get(chatId) as { n: number | null };
     return { closedThroughSeq: firstOpen.n === null ? head : firstOpen.n - 1, reservedThroughSeq: head };
+  }
+
+  /** Local-owner metadata only; transcript content remains on the budgeted history path. */
+  head(input: VoiceChatRef): number {
+    const ref = VoiceChatRefSchema.parse(input);
+    this.assertLocalChat(ref);
+    return this.reservedHead(this.database.db, ref.voiceChatId);
+  }
+
+  private reservedHead(connection: Database.Database, chatId: string): number {
+    return (
+      connection
+        .prepare('SELECT COALESCE(MAX(history_seq), 0) AS n FROM voice_history WHERE chat_id = ?')
+        .get(chatId) as { n: number }
+    ).n;
   }
 
   read(input: VoiceChatRef, check: (entries: number, bytes: number) => void = () => undefined) {

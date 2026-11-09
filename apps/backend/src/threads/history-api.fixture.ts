@@ -46,11 +46,17 @@ import { HistoryCursorStore } from './history-cursors';
 import { ChatHistoryService } from './chat-history.service';
 import { StoredToolOutputService } from './stored-tool-output.service';
 import { WorkHistorySource } from './work-history-source.service';
-import { HistoryReaderService } from './history-reader.service';
-import { HistoryController } from './history.controller';
+import { HISTORY_APPLICATION_READER, HistoryReaderService } from './history-reader.service';
+import { HistoryController } from '../voice/history.controller';
+import { VoiceChatsRepository } from '../db/voice-chats.repository';
+import { VoiceHistoryRepository } from '../db/voice-history.repository';
+import { VoiceSessionWriteGuard } from '../db/voice-session-write-guard';
+import { VoiceChatsService } from '../voice/voice-chats.service';
+import { VoiceHistorySource } from '../voice/voice-history-source.service';
+import { VoiceHistoryReaderService } from '../voice/voice-history-reader.service';
 
 /** Real owner pipeline, with only the Pi file boundary and tailnet socket address substituted. */
-export async function historyApiFixture(label: string, addresses = new Map<string, string>()) {
+export async function historyApiFixture(label: string, addresses = new Map<string, string>(), includeVoice = false) {
   const directory = mkdtempSync(join(tmpdir(), 'pi-kit-history-api-'));
   const database = new DatabaseService({ dataDir: directory });
   const instances = new InstanceRepository(database);
@@ -151,6 +157,11 @@ export async function historyApiFixture(label: string, addresses = new Map<strin
   const proxy = new PeerProxy(sessions, network, config);
   const access = new HistoryAccessService(instances, sessions);
   const reader = new HistoryReaderService(access, instances, projects, threads, history, tools, proxy);
+  const voiceGuard = new VoiceSessionWriteGuard(database, { now: () => Date.now() });
+  const voiceRecords = new VoiceHistoryRepository(database, voiceGuard);
+  const voiceChats = new VoiceChatsService(new VoiceChatsRepository(database), instances, projects);
+  const voiceSource = new VoiceHistorySource(voiceRecords);
+  const voiceReader = new VoiceHistoryReaderService(reader, voiceChats, projects, instances, snapshots, voiceSource);
   @Global()
   @Module({ providers: [{ provide: CONFIG, useValue: config }], exports: [CONFIG] })
   class Configuration {}
@@ -171,6 +182,7 @@ export async function historyApiFixture(label: string, addresses = new Map<strin
     ],
     providers: [
       { provide: HistoryReaderService, useValue: reader },
+      { provide: HISTORY_APPLICATION_READER, useValue: includeVoice ? voiceReader : reader },
       { provide: PeerProxy, useValue: proxy },
       { provide: PeerSessions, useValue: sessions },
       { provide: InstanceRepository, useValue: instances },
@@ -210,6 +222,13 @@ export async function historyApiFixture(label: string, addresses = new Map<strin
       body: JSON.stringify(body),
     });
   return {
+    database,
+    directory,
+    voiceGuard,
+    voiceRecords,
+    voiceChats,
+    voiceReader,
+    voiceSource,
     app,
     url,
     config,

@@ -58,7 +58,7 @@ export function createContractDocument(app: INestApplication, include?: Type<unk
       schemas: { ...document.components?.schemas, ...rewriteRefs(converted?.components ?? {}) },
     };
   }
-  return sortSchemas(markSecrets(addCommonErrors(document)));
+  return sortSchemas(rewriteRefs(addCommonErrors(document)));
 }
 
 const PROBLEM_BODY = { content: { 'application/json': { schema: { $ref: '#/components/schemas/Problem' } } } };
@@ -111,7 +111,7 @@ function addCommonErrors(document: OpenAPIObject): OpenAPIObject {
   return document;
 }
 
-/** `#/$defs/X` becomes `#/components/schemas/X` (swagger does this for the schemas it converts itself; the stream lines are added here). */
+/** Normalize remaining aliases as well as streams; Swagger leaves top-level component aliases in $defs form. */
 function rewriteRefs<T>(node: T): T {
   if (Array.isArray(node)) return node.map(rewriteRefs) as T;
   if (node && typeof node === 'object') {
@@ -123,22 +123,6 @@ function rewriteRefs<T>(node: T): T {
           : rewriteRefs(value),
       ]),
     ) as T;
-  }
-  return node;
-}
-
-/** A field marked `.meta({ secret: true })` is the one a client sends and never reads back: `writeOnly` says so in standard words, `x-secret` in pi-kit's own. */
-function markSecrets<T>(node: T): T {
-  if (Array.isArray(node)) {
-    node.forEach(markSecrets);
-  } else if (node && typeof node === 'object') {
-    const record = node as Record<string, unknown>;
-    if (record['secret'] === true) {
-      delete record['secret'];
-      record['writeOnly'] = true;
-      record['x-secret'] = true;
-    }
-    Object.values(record).forEach(markSecrets);
   }
   return node;
 }

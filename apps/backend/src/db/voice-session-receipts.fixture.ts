@@ -5,6 +5,9 @@ import { VoiceSessionReceiptReader, type VoiceFinishClaim } from './voice-sessio
 
 /** Test-only T13 substitute backed by committed rows, including unresolved history/event gaps. */
 export class SqlReceiptFixture extends VoiceSessionReceiptReader {
+  completeLifecycle(): never {
+    throw new Error('Lifecycle event completion requires actual conversation receipts.');
+  }
   constructor(private readonly database: DatabaseService) {
     super();
     database.db.exec(`

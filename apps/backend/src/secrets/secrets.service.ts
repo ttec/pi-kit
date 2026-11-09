@@ -185,6 +185,19 @@ export class SecretsService implements OnModuleInit {
     }
   }
 
+  /** Explicit live runtime use only; the caller validates the registered chat slot and current reference. */
+  async readVoiceCredentialVersion(account: string): Promise<string> {
+    try {
+      if (!account.startsWith('voice-credential-')) throw new Error();
+      this.requireVoiceStore(account);
+      const value = await this.store.get(account);
+      if (!value) throw new Error();
+      return value;
+    } catch {
+      throw new Error('Voice credential is unavailable.');
+    }
+  }
+
   /** The reference repository must tombstone the version before this explicit cleanup call. */
   async deleteVoiceVersion(account: string): Promise<void> {
     try {

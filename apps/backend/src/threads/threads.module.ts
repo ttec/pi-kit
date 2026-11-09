@@ -21,7 +21,6 @@ import { WorkspacesController } from './workspaces.controller';
 import { WorktreeController } from './worktree.controller';
 import { WorkHistorySource } from './work-history-source.service';
 import { PeersModule } from '../peers/peers.module';
-import { HistoryController } from './history.controller';
 import { HistoryReaderService } from './history-reader.service';
 
 /**
@@ -30,14 +29,7 @@ import { HistoryReaderService } from './history-reader.service';
  */
 @Module({
   imports: [DbModule, PiModule, TerminalModule, FolderChangesModule, SnapshotsModule, PeersModule],
-  controllers: [
-    ThreadsController,
-    WorkspacesController,
-    AppSettingsController,
-    WorktreeController,
-    OutcomesController,
-    HistoryController,
-  ],
+  controllers: [ThreadsController, WorkspacesController, AppSettingsController, WorktreeController, OutcomesController],
   providers: [
     ThreadsService,
     ThreadStatusService,
@@ -71,6 +63,7 @@ import { HistoryReaderService } from './history-reader.service';
     ChatHistoryService,
     StoredToolOutputService,
     HistoryReaderService,
+    HistorySnapshots,
   ],
 })
 export class ThreadsModule {}

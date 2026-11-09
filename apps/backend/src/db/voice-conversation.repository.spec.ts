@@ -25,6 +25,20 @@ afterEach(() => {
 });
 
 describe('visible voice history source', () => {
+  it('reads the reserved head as local metadata including a hidden open transcript position', () => {
+    const f = fixture();
+    f.inputs.submit(f.authority, { inputId: randomUUID(), text: 'visible first' });
+    f.history.transcript(f.authority, {
+      utteranceId: randomUUID(),
+      revision: 1,
+      role: 'assistant',
+      phase: 'partial',
+      text: 'hidden second',
+    });
+    expect(f.history.head(f.ref)).toBe(2);
+    expect(() => f.history.head({ ...f.ref, instanceId: randomUUID() })).toThrow();
+  });
+
   function reader(f: ReturnType<typeof fixture>) {
     const source = new VoiceHistorySource(f.history);
     const snapshots = new HistorySnapshots(new HistoryCursorStore(Buffer.alloc(32, 7)), () => ({
@@ -194,7 +208,7 @@ describe('visible voice history source', () => {
   });
 });
 
-function fixture(key?: string) {
+function fixture(key?: string, ready = true) {
   const dir = mkdtempSync(join(tmpdir(), 'pk-conversation-'));
   directories.push(dir);
   let now = 1_000_000;
@@ -232,7 +246,7 @@ function fixture(key?: string) {
   const start = db.sessions.start({ voiceChatRef: ref, startId: randomUUID(), surfaceId: 'surface-a' });
   if (start.kind !== 'assigned') throw new Error('Expected assignment');
   const authority = db.sessions.binding(start.status.session);
-  db.sessions.ready(authority);
+  if (ready) db.sessions.ready(authority);
   return {
     ...db,
     authority,
@@ -247,6 +261,51 @@ function fixture(key?: string) {
 function checkpoint(throughHistorySeq = 0, expectedRevision = 0) {
   return { writeId: randomUUID(), expectedRevision, throughHistorySeq, formatVersion: 1, state: { messages: [] } };
 }
+
+it.each(['pluginReady', 'pluginFailed'] as const)('commits %s transition and lifecycle receipt atomically', (type) => {
+  const f = fixture(undefined, false);
+  const event = {
+    v: 1 as const,
+    eventId: randomUUID(),
+    session: f.authority.session,
+    seq: 1,
+    ...(type === 'pluginReady'
+      ? { type, payload: { throughHistorySeq: 0 } }
+      : {
+          type,
+          payload: {
+            error: { code: 'PLUGIN_UNAVAILABLE' as const, message: 'Unavailable.', recovery: 'none' as const },
+          },
+        }),
+  };
+  f.receipts.observe(f.authority, event);
+  f.database.db.exec(
+    "CREATE TRIGGER fail_lifecycle BEFORE UPDATE ON voice_received_events BEGIN SELECT RAISE(ABORT, 'completion failed'); END",
+  );
+  expect(() => f.sessions.lifecycle(f.authority, event)).toThrow(/completion failed/);
+  expect(f.sessions.status(f.ref)?.state).toBe('starting');
+  expect(f.database.db.prepare('SELECT completed FROM voice_received_events').get()).toEqual({ completed: 0 });
+  f.database.db.exec('DROP TRIGGER fail_lifecycle');
+  expect(f.sessions.lifecycle(f.authority, event).state).toBe(type === 'pluginReady' ? 'connected' : 'ending');
+  expect(f.database.db.prepare('SELECT completed FROM voice_received_events').get()).toEqual({ completed: 1 });
+});
+
+it('retains the actual deadline transition when rejecting a late ready event', () => {
+  const f = fixture(undefined, false);
+  const event = {
+    v: 1 as const,
+    eventId: randomUUID(),
+    session: f.authority.session,
+    seq: 1,
+    type: 'pluginReady' as const,
+    payload: { throughHistorySeq: 0 },
+  };
+  f.receipts.observe(f.authority, event);
+  f.advance(20_000);
+  expect(() => f.sessions.lifecycle(f.authority, event)).toThrow(/inactive/);
+  expect(f.sessions.status(f.ref)?.state).toBe('ending');
+  expect(f.database.db.prepare('SELECT completed FROM voice_received_events').get()).toEqual({ completed: 0 });
+});
 
 describe('confirmed voice conversation storage', () => {
   it('stores exact typed text once, reconciles explicit echoes, and fences ambiguous adapter attempts', () => {

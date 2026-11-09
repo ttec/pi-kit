@@ -20,6 +20,9 @@ import {
   type GetStoredToolOutputCall,
   type GetStoredToolOutputReply,
   type VoiceCapabilities,
+  type ChatRef,
+  type HistoryPage,
+  type SearchPage,
 } from '@pi-kit/protocol';
 import { InstanceRepository } from '../db/instance.repository';
 import { MetaRepository } from '../db/meta.repository';
@@ -34,6 +37,18 @@ import type { PiSessionEntry } from '@pi-kit/pi-adapter';
 
 const operations = ['getChatCapabilities', 'getChatHistory', 'searchChatHistory', 'getStoredToolOutput'] as const;
 const contracts = VOICE_CONTRACT_HASHES.filter((contract) => contract.name === 'C-0' || contract.name === 'C-H');
+
+/** Composed by the owning domain; routing and peer verification remain in this application reader. */
+export interface AdditionalHistorySource {
+  authorize(principal: HistoryPrincipal, chat: ChatRef): ReturnType<HistoryAccess['authorize']>;
+  get(access: HistoryAccess, call: GetChatHistoryCall): Promise<HistoryPage>;
+  search(access: HistoryAccess, call: SearchChatHistoryCall): Promise<SearchPage>;
+}
+export const HISTORY_APPLICATION_READER = Symbol('HISTORY_APPLICATION_READER');
+export type HistoryApplicationReader = Pick<
+  HistoryReaderService,
+  'forRequest' | 'capabilities' | 'get' | 'search' | 'toolOutput'
+>;
 
 class HistoryBoundaryError extends Error {
   constructor(readonly code: 'UNSUPPORTED_VERSION' | 'INSTANCE_UNAVAILABLE' | 'ACCESS_DENIED') {
@@ -64,7 +79,7 @@ export class HistoryReaderService {
     return this.identities.forRequest(request);
   }
 
-  capabilities(principal: HistoryPrincipal, value: z.infer<typeof GetChatCapabilitiesCallSchema>) {
+  capabilities(principal: HistoryPrincipal, value: z.infer<typeof GetChatCapabilitiesCallSchema>, voice = false) {
     const call = GetChatCapabilitiesCallSchema.parse(value);
     return this.reply(
       GetChatCapabilitiesReplySchema,
@@ -75,7 +90,7 @@ export class HistoryReaderService {
           ownerInstanceId: this.instances.instanceId,
           contracts,
           operations: operations.map((op) => ({ op, versions: [1] })),
-          historySources: ['work'],
+          historySources: voice ? ['work', 'voice'] : ['work'],
         } satisfies VoiceCapabilities;
       },
       () => {
@@ -84,15 +99,39 @@ export class HistoryReaderService {
     );
   }
 
-  get(principal: HistoryPrincipal, value: GetChatHistoryCall): Promise<GetChatHistoryReply> {
+  get(
+    principal: HistoryPrincipal,
+    value: GetChatHistoryCall,
+    source?: AdditionalHistorySource,
+  ): Promise<GetChatHistoryReply> {
     const call = GetChatHistoryCallSchema.parse(value);
-    return this.read(principal, call, GetChatHistoryReplySchema, 'read', (access) => this.history.get(access, call));
+    return this.read(
+      principal,
+      call,
+      GetChatHistoryReplySchema,
+      'read',
+      (access) =>
+        call.params.chatRef.type === 'voice' && source ? source.get(access, call) : this.history.get(access, call),
+      source,
+    );
   }
 
-  search(principal: HistoryPrincipal, value: SearchChatHistoryCall): Promise<SearchChatHistoryReply> {
+  search(
+    principal: HistoryPrincipal,
+    value: SearchChatHistoryCall,
+    source?: AdditionalHistorySource,
+  ): Promise<SearchChatHistoryReply> {
     const call = SearchChatHistoryCallSchema.parse(value);
-    return this.read(principal, call, SearchChatHistoryReplySchema, 'search', (access) =>
-      this.history.search(access, call),
+    return this.read(
+      principal,
+      call,
+      SearchChatHistoryReplySchema,
+      'search',
+      (access) =>
+        call.params.chatRef.type === 'voice' && source
+          ? source.search(access, call)
+          : this.history.search(access, call),
+      source,
     );
   }
 
@@ -111,11 +150,12 @@ export class HistoryReaderService {
     }
   }
 
-  private access(principal: HistoryPrincipal): HistoryAccess {
+  private access(principal: HistoryPrincipal, source?: AdditionalHistorySource): HistoryAccess {
     return {
       authorize: (chatRef) => {
         const actor = this.current(principal);
         if (chatRef.instanceId !== this.instances.instanceId) throw new HistoryError('ACCESS_DENIED');
+        if (chatRef.type === 'voice' && source) return source.authorize(principal, chatRef);
         if (chatRef.type !== 'work') throw new HistoryError('WRONG_CHAT_TYPE');
         let project: string;
         try {
@@ -136,14 +176,15 @@ export class HistoryReaderService {
     schema: z.ZodType<Reply>,
     operation: 'read' | 'search' | 'tool-output',
     local: (access: HistoryAccess) => Promise<unknown>,
+    source?: AdditionalHistorySource,
   ): Promise<Reply> {
     if (call.params.chatRef.instanceId === this.instances.instanceId)
       return this.reply(
         schema,
         call.callId,
-        () => local(this.access(principal)),
+        () => local(this.access(principal, source)),
         () => {
-          this.access(principal).authorize(call.params.chatRef);
+          this.access(principal, source).authorize(call.params.chatRef);
         },
       );
     try {

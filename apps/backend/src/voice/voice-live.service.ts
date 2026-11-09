@@ -1,0 +1,752 @@
+import {
+  Injectable,
+  ServiceUnavailableException,
+  ConflictException,
+  ForbiddenException,
+  type OnModuleInit,
+  type OnModuleDestroy,
+} from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import type { Request } from 'express';
+import { z } from 'zod';
+import {
+  GetChatHistoryCallSchema,
+  GetChatHistoryReplySchema,
+  VoiceSessionBootstrapSchema,
+  VoicePluginSessionEventSchema,
+  VoiceSavePluginStateParamsSchema,
+  VoiceSavePluginStateResultSchema,
+  VoiceFinishSessionParamsSchema,
+  VoiceStartSessionReplySchema,
+  VoiceSubmitTextReplySchema,
+  VoiceEndSessionReplySchema,
+  VoiceLiveStartSchema,
+  VoiceLiveTextSchema,
+  VoiceLiveEndSchema,
+  VoiceLiveHeartbeatSchema,
+  VoiceLiveStatusRequestSchema,
+  VoiceLiveStatusSchema,
+  VoiceHostSessionEventSchema,
+  type VoiceHostSessionEvent,
+  type SessionRef,
+  type VoiceChatRef,
+  type VoicePluginConfigSnapshot,
+} from '@pi-kit/protocol';
+import {
+  VoiceSessionRepository,
+  type VoicePluginAuthority,
+  type VoiceSurfaceAdmission,
+} from '../db/voice-session.repository';
+import { VoiceHistoryRepository } from '../db/voice-history.repository';
+import { VoiceInputRepository } from '../db/voice-input.repository';
+import { VoiceStateRepository } from '../db/voice-state.repository';
+import { VoiceConversationReceiptRepository } from '../db/voice-conversation-receipt.repository';
+import { VoiceRecordConflict, sameVoiceSession } from '../db/voice-conversation-records';
+import { VoiceWriteRejected } from '../db/voice-session-write-guard';
+import { fixedVoiceConfigHash } from '../db/voice-session.schema';
+import { PluginConfigRepository } from '../db/plugin-config.repository';
+import { MetaRepository } from '../db/meta.repository';
+import { SecretsService } from '../secrets/secrets.service';
+import { HistoryError } from '../threads/history-errors';
+import type { HistoryPrincipal } from '../peers/history-access.service';
+import { ConversationRecordsService } from './conversation-records.service';
+import { VoiceChatsService } from './voice-chats.service';
+import { VoiceHistoryReaderService } from './voice-history-reader.service';
+import { VoiceLivePluginRegistry, type VoiceLiveAdapter, type VoiceLiveHost } from './voice-live-plugin.service';
+import { VoicePluginRegistry } from './plugin-registry';
+import { VoiceSurfaceService, type VoiceSurface } from './voice-surface.service';
+
+type Start = z.infer<typeof VoiceLiveStartSchema>;
+class LiveRuntimeError extends Error {
+  constructor(readonly code: string) {
+    super('Live runtime is unavailable.');
+  }
+}
+const flushSchema = z.strictObject({
+  checkpoint: VoiceSavePluginStateParamsSchema,
+  finish: VoiceFinishSessionParamsSchema,
+});
+interface Runtime {
+  authority: VoicePluginAuthority;
+  surface: VoiceSurface;
+  config: VoicePluginConfigSnapshot;
+  adapter?: VoiceLiveAdapter;
+  expectedReadyHistorySeq?: number;
+  fenced: boolean;
+  ending: boolean;
+  endingProducerFailed: boolean;
+  flushWriteId?: string;
+  checkpoint?: { writeId: string; settled: Promise<void>; release(): void };
+  secrets: Set<string>;
+  revoke: Set<() => void>;
+  pending: Set<Promise<unknown>>;
+  heartbeat?: { seq: number; eventId: string };
+  hostSeq: number;
+}
+interface SurfaceReservation {
+  surface: VoiceSurface;
+  start: Start;
+  admission: VoiceSurfaceAdmission;
+  predecessor?: Runtime;
+}
+
+/** Owns live runtime provenance and asynchronous lifetime; durable ownership remains in T12. */
+@Injectable()
+export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
+  private readonly runtimes = new Map<string, Runtime>();
+  private readonly reservations = new Map<string, SurfaceReservation>();
+  private readonly starts = new Map<string, Promise<unknown>>();
+  private timer?: ReturnType<typeof setInterval>;
+  private ready = false;
+
+  constructor(
+    private readonly sessions: VoiceSessionRepository,
+    private readonly records: ConversationRecordsService,
+    private readonly states: VoiceStateRepository,
+    private readonly historyRecords: VoiceHistoryRepository,
+    private readonly inputs: VoiceInputRepository,
+    private readonly receipts: VoiceConversationReceiptRepository,
+    private readonly chats: VoiceChatsService,
+    private readonly projects: MetaRepository,
+    private readonly plugins: VoiceLivePluginRegistry,
+    private readonly configuration: VoicePluginRegistry,
+    private readonly references: PluginConfigRepository,
+    private readonly secrets: SecretsService,
+    private readonly surfaces: VoiceSurfaceService,
+    private readonly history: VoiceHistoryReaderService,
+  ) {}
+
+  onModuleInit(): void {
+    this.sessions.recover();
+    this.historyRecords.discardTerminalReservations();
+    this.ready = true;
+    this.timer = setInterval(() => this.maintain(), 250);
+    this.timer.unref();
+  }
+
+  start(request: Request, value: Start): Promise<z.infer<typeof VoiceStartSessionReplySchema>> {
+    const input = VoiceLiveStartSchema.parse(value);
+    const surface = this.surfaces.resolve(request, input.handle);
+    this.requireReady();
+    if (this.starts.has(surface.surfaceId))
+      return Promise.resolve(this.failure(VoiceStartSessionReplySchema, input.call.callId, 'SESSION_STALE'));
+    const operation = Promise.resolve().then(() => this.startOnSurface(surface, input));
+    this.starts.set(surface.surfaceId, operation);
+    void operation
+      .finally(() => {
+        if (this.starts.get(surface.surfaceId) === operation) this.starts.delete(surface.surfaceId);
+      })
+      .catch(() => undefined);
+    return operation;
+  }
+
+  private async startOnSurface(surface: VoiceSurface, input: Start) {
+    const { call } = input;
+    let reservation: SurfaceReservation | undefined;
+    try {
+      this.requireReady();
+      this.surfaces.assertCurrent(surface);
+      if (call.params.surfaceId !== surface.surfaceId) throw new VoiceWriteRejected('stale');
+      const pending = this.reservations.get(surface.surfaceId);
+      const replay = this.sessions.replayStart(call.params);
+      if (replay) {
+        const result =
+          pending?.start.call.params.startId === call.params.startId && replay.kind !== 'idConflict'
+            ? this.advanceAdmission(pending)
+            : replay;
+        return this.startReply(call.callId, result);
+      }
+      if (pending) return this.failure(VoiceStartSessionReplySchema, call.callId, 'SESSION_STALE');
+      // Prove B is available before changing A's live session.
+      const config = this.localConfig(call.params.voiceChatRef);
+      const plugin = this.plugins.get(config);
+      if (!plugin) throw new LiveRuntimeError('PLUGIN_UNAVAILABLE');
+      this.states.load(
+        call.params.voiceChatRef,
+        { pluginId: config.pluginId, fixedConfigHash: fixedVoiceConfigHash(config) },
+        plugin.stateFormats,
+      );
+      const prior = [...this.runtimes.values()].find(
+        (runtime) =>
+          runtime.surface === surface &&
+          !runtime.fenced &&
+          runtime.authority.session.voiceChatRef.voiceChatId !== call.params.voiceChatRef.voiceChatId,
+      );
+      const prepared = this.sessions.prepareSurfaceStart(call.params, prior?.authority);
+      if (prepared.kind === 'replay') return this.startReply(call.callId, prepared.result);
+      reservation = { surface, start: input, admission: prepared.admission, predecessor: prior };
+      this.reservations.set(surface.surfaceId, reservation);
+      if (prior) {
+        this.endRuntime(prior, 'chatSwitch');
+        while (!prior.fenced) {
+          await delay(20);
+          this.requireReady();
+          this.surfaces.assertCurrent(surface);
+        }
+      }
+      const result =
+        this.reservations.get(surface.surfaceId) === reservation
+          ? this.advanceAdmission(reservation)
+          : this.sessions.replayStart(call.params)!;
+      this.reconcile();
+      return this.startReply(call.callId, result);
+    } catch (error) {
+      if (reservation && this.reservations.get(surface.surfaceId) === reservation) this.abandonAdmission(reservation);
+      return this.caught(VoiceStartSessionReplySchema, call.callId, error);
+    }
+  }
+
+  private startReply(callId: string, result: ReturnType<VoiceSessionRepository['start']>) {
+    if (result.kind === 'pending') return this.failure(VoiceStartSessionReplySchema, callId, 'SESSION_STALE');
+    if (result.kind === 'idConflict') return this.failure(VoiceStartSessionReplySchema, callId, 'ID_CONFLICT');
+    if (result.kind === 'conflict')
+      return VoiceStartSessionReplySchema.parse({
+        v: 1,
+        callId,
+        ok: false,
+        error: {
+          code: 'SESSION_CONFLICT',
+          message: 'This chat already has a live session.',
+          recovery: 'refreshSession',
+          context: {
+            kind: 'sessionConflict',
+            current: result.status,
+            ...(result.takeover ? { takeover: result.takeover } : {}),
+          },
+        },
+      });
+    return VoiceStartSessionReplySchema.parse({ v: 1, callId, ok: true, result });
+  }
+
+  private advanceAdmission(reservation: SurfaceReservation): ReturnType<VoiceSessionRepository['start']> {
+    this.requireReady();
+    this.surfaces.assertCurrent(reservation.surface);
+    if (reservation.predecessor && !reservation.predecessor.fenced) return { kind: 'pending' };
+    const result = this.sessions.releaseSurfaceStart(reservation.admission);
+    if (result.kind === 'assigned') {
+      this.launch(reservation.surface, result.status.session);
+      this.sessions.completeSurfaceStart(reservation.admission);
+      this.reservations.delete(reservation.surface.surfaceId);
+    } else if (result.kind !== 'reserved') this.abandonAdmission(reservation);
+    return result;
+  }
+
+  private abandonAdmission(reservation: SurfaceReservation): void {
+    this.sessions.abandonSurfaceStart(reservation.admission);
+    this.sessions.completeSurfaceStart(reservation.admission);
+    this.reservations.delete(reservation.surface.surfaceId);
+  }
+
+  async text(request: Request, value: z.infer<typeof VoiceLiveTextSchema>) {
+    const input = VoiceLiveTextSchema.parse(value);
+    const surface = this.surfaces.resolve(request, input.handle);
+    this.requireReady();
+    try {
+      const runtime = this.runtime(surface, input.session);
+      const stored = this.records.submitText(runtime.authority, input.call.params);
+      const claim = this.records.claimApplication(runtime.authority, stored.inputId);
+      if (claim.claimed) {
+        this.notify(runtime, 'textAccepted', {
+          inputId: stored.inputId,
+          messageId: stored.messageId,
+          historySeq: stored.historySeq,
+          text: input.call.params.text,
+        });
+        // The unknown claim is durable before control reaches any asynchronous adapter code.
+        const operation = Promise.resolve().then(async () => {
+          this.assertRuntime(runtime);
+          let output: unknown;
+          try {
+            output = await runtime.adapter!.input({ ...stored, text: input.call.params.text });
+          } catch {
+            // A lost connected reply remains unknown. Actual ending failure must precede producer settlement.
+            if (!runtime.fenced) this.latchEndingFailure(runtime);
+            return;
+          }
+          const reply = VoicePluginSessionEventSchema.parse(output);
+          this.assertRuntime(runtime);
+          this.receipts.observe(runtime.authority, reply);
+          if (
+            reply.type !== 'inputApplied' ||
+            reply.payload.inputId !== stored.inputId ||
+            reply.payload.messageId !== stored.messageId
+          )
+            throw new VoiceRecordConflict('ID_CONFLICT');
+          this.event(runtime, reply);
+        });
+        this.track(runtime, operation);
+      }
+      this.assertRuntime(runtime, true);
+      const result = this.inputs.forResume(input.session.voiceChatRef, stored.historySeq - 1, 1)[0];
+      return VoiceSubmitTextReplySchema.parse({
+        v: 1,
+        callId: input.call.callId,
+        ok: true,
+        result: {
+          inputId: result.inputId,
+          messageId: result.messageId,
+          historySeq: result.historySeq,
+          inputStatus: result.inputStatus,
+        },
+      });
+    } catch (error) {
+      return this.caught(VoiceSubmitTextReplySchema, input.call.callId, error);
+    }
+  }
+
+  end(request: Request, value: z.infer<typeof VoiceLiveEndSchema>) {
+    const input = VoiceLiveEndSchema.parse(value);
+    const surface = this.surfaces.resolve(request, input.handle);
+    this.requireReady();
+    try {
+      const result = this.sessions.end(input.session, surface.surfaceId, input.call.params);
+      this.reconcile();
+      if ('kind' in result) return this.failure(VoiceEndSessionReplySchema, input.call.callId, 'ID_CONFLICT');
+      return VoiceEndSessionReplySchema.parse({ v: 1, callId: input.call.callId, ok: true, result });
+    } catch (error) {
+      return this.caught(VoiceEndSessionReplySchema, input.call.callId, error);
+    }
+  }
+
+  heartbeat(request: Request, value: z.infer<typeof VoiceLiveHeartbeatSchema>) {
+    const input = VoiceLiveHeartbeatSchema.parse(value);
+    const surface = this.surfaces.resolve(request, input.handle);
+    this.requireReady();
+    try {
+      const runtime = this.runtime(surface, input.event.session);
+      const prior = runtime.heartbeat;
+      if (prior && input.event.seq <= prior.seq) {
+        if (input.event.seq !== prior.seq || input.event.eventId !== prior.eventId)
+          throw new VoiceWriteRejected('stale');
+        return VoiceLiveStatusSchema.parse({ status: this.sessions.status(runtime.authority.session.voiceChatRef) });
+      }
+      runtime.heartbeat = { seq: input.event.seq, eventId: input.event.eventId };
+      const status = this.sessions.heartbeat(runtime.authority);
+      this.reconcile();
+      return VoiceLiveStatusSchema.parse({ status });
+    } catch (error) {
+      if (error instanceof VoiceWriteRejected) throw new ConflictException('The voice session is no longer active.');
+      throw error;
+    }
+  }
+
+  status(request: Request, value: z.infer<typeof VoiceLiveStatusRequestSchema>) {
+    const input = VoiceLiveStatusRequestSchema.parse(value);
+    this.surfaces.resolve(request, input.handle);
+    this.requireReady();
+    try {
+      this.localConfig(input.voiceChatRef);
+    } catch (error) {
+      if (error instanceof HistoryError) throw new ForbiddenException('This voice chat is unavailable.');
+      throw error;
+    }
+    return VoiceLiveStatusSchema.parse({ status: this.sessions.status(input.voiceChatRef) });
+  }
+
+  private launch(surface: VoiceSurface, session: SessionRef): void {
+    if (this.runtimes.has(session.sessionId)) return;
+    const snapshot = this.sessions.snapshot(session);
+    const runtime: Runtime = {
+      authority: this.sessions.binding(session),
+      surface,
+      config: snapshot.config,
+      fenced: false,
+      ending: false,
+      endingProducerFailed: false,
+      secrets: new Set(),
+      revoke: new Set(),
+      pending: new Set(),
+      hostSeq: 0,
+    };
+    this.runtimes.set(session.sessionId, runtime);
+    const boot = Promise.resolve().then(async () => {
+      this.assertRuntime(runtime);
+      const plugin = this.plugins.get(runtime.config);
+      if (!plugin) throw new LiveRuntimeError('PLUGIN_UNAVAILABLE');
+      const state = this.states.load(session.voiceChatRef, runtime.authority, plugin.stateFormats);
+      const page = await this.readHistory(
+        runtime,
+        GetChatHistoryCallSchema.parse({
+          v: 1,
+          callId: randomUUID(),
+          op: 'getChatHistory',
+          params: { chatRef: { type: 'voice', ...session.voiceChatRef }, selection: { kind: 'all' } },
+        }),
+      );
+      this.assertRuntime(runtime);
+      if (!page.ok) throw new LiveRuntimeError(page.error.code);
+      runtime.expectedReadyHistorySeq = this.historyRecords.head(session.voiceChatRef);
+      const bootstrap = VoiceSessionBootstrapSchema.parse({
+        session,
+        effectiveConfig: {
+          profileId: runtime.config.profileId,
+          fixedConfig: runtime.config.fixedConfig,
+          mutableConfig: runtime.config.mutableConfig,
+        },
+        configRevision: runtime.config.configRevision,
+        ...(state ? { state } : {}),
+        historyHeadSeq: runtime.expectedReadyHistorySeq,
+        historySnapshot: page.result,
+      });
+      runtime.adapter = plugin.create(this.host(runtime));
+      try {
+        await runtime.adapter.start(bootstrap);
+      } catch {
+        if (!runtime.fenced) this.endRuntime(runtime, 'failure');
+      }
+    });
+    this.track(
+      runtime,
+      boot.catch(() => {
+        if (!runtime.fenced && !runtime.ending) {
+          this.endRuntime(runtime, 'failure');
+        }
+      }),
+    );
+  }
+
+  private host(runtime: Runtime): VoiceLiveHost {
+    return Object.freeze({
+      event: (value: unknown) => this.event(runtime, value),
+      beginCheckpoint: (writeId: string) => this.beginCheckpoint(runtime, writeId),
+      history: (call: Parameters<VoiceLiveHost['history']>[0]) => this.readHistory(runtime, call),
+      inputs: (after = 0) => {
+        this.assertRuntime(runtime);
+        return this.inputs.forResume(runtime.authority.session.voiceChatRef, after);
+      },
+      credential: (slot: string) => this.credential(runtime, slot),
+      onRevoke: (callback: () => void) => {
+        this.assertRuntime(runtime);
+        runtime.revoke.add(callback);
+        return () => {
+          runtime.revoke.delete(callback);
+        };
+      },
+    });
+  }
+
+  private event(runtime: Runtime, value: unknown) {
+    this.assertRuntime(runtime, true);
+    const event = VoicePluginSessionEventSchema.parse(value);
+    if (!sameVoiceSession(event.session, runtime.authority.session)) throw new VoiceWriteRejected('stale');
+    if (event.type === 'pluginFailed') this.latchEndingFailure(runtime);
+    if (event.type === 'pluginReady' || event.type === 'pluginFailed') {
+      this.receipts.observe(runtime.authority, event);
+      if (event.type === 'pluginReady' && event.payload.throughHistorySeq !== runtime.expectedReadyHistorySeq)
+        throw new VoiceRecordConflict('HISTORY_INCOMPLETE');
+      const result = this.sessions.lifecycle(runtime.authority, event);
+      if (event.type === 'pluginReady' && !runtime.flushWriteId) {
+        runtime.flushWriteId = randomUUID();
+        this.records.admitCheckpoint(runtime.authority, runtime.flushWriteId);
+      }
+      this.reconcile();
+      this.notify(runtime, 'sessionStatus', { state: result.state, statusRevision: result.statusRevision });
+      return result;
+    }
+    const result = this.records.acceptRecordEvent(runtime.authority, event);
+    if (event.type === 'transcriptUpdated' && event.payload.phase === 'final')
+      this.notify(runtime, 'transcriptStored', {
+        utteranceId: event.payload.utteranceId,
+        revision: event.payload.revision,
+        messageId: result.messageId,
+        historySeq: result.historySeq,
+      });
+    return result;
+  }
+
+  private beginCheckpoint(runtime: Runtime, writeId: string) {
+    this.assertRuntime(runtime);
+    if (runtime.checkpoint) throw new VoiceRecordConflict('ID_CONFLICT');
+    this.records.admitCheckpoint(runtime.authority, writeId);
+    let release!: () => void;
+    const settled = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const operation = { writeId, settled, release };
+    runtime.checkpoint = operation;
+    return (value: unknown) => {
+      try {
+        this.assertRuntime(runtime, true);
+        const input = VoiceSavePluginStateParamsSchema.parse(value);
+        if (input.writeId !== writeId) throw new VoiceRecordConflict('ID_CONFLICT');
+        return this.saveState(runtime, input);
+      } finally {
+        if (runtime.checkpoint === operation) runtime.checkpoint = undefined;
+        release();
+      }
+    };
+  }
+
+  private saveState(runtime: Runtime, input: z.infer<typeof VoiceSavePluginStateParamsSchema>) {
+    this.assertRuntime(runtime, true);
+    const plugin = this.plugins.get(runtime.config);
+    if (!plugin?.stateFormats.includes(input.formatVersion)) throw new VoiceRecordConflict('STATE_INCOMPATIBLE');
+    for (const secret of runtime.secrets)
+      if (containsSecret(input.state, secret)) throw new VoiceRecordConflict('STATE_INCOMPATIBLE');
+    return VoiceSavePluginStateResultSchema.parse(this.records.saveCheckpoint(runtime.authority, input));
+  }
+
+  private async readHistory(runtime: Runtime, value: Parameters<VoiceLiveHost['history']>[0]) {
+    this.assertRuntime(runtime);
+    const call = GetChatHistoryCallSchema.parse(value);
+    const ref = runtime.authority.session.voiceChatRef;
+    if (
+      call.params.chatRef.type !== 'voice' ||
+      call.params.chatRef.instanceId !== ref.instanceId ||
+      call.params.chatRef.voiceChatId !== ref.voiceChatId
+    )
+      throw new VoiceWriteRejected('stale');
+    const reply = await this.history.get(this.principal(runtime), call);
+    this.assertRuntime(runtime);
+    return GetChatHistoryReplySchema.parse(reply);
+  }
+
+  private principal(runtime: Runtime): HistoryPrincipal {
+    return {
+      authorize: () => {
+        this.assertRuntime(runtime);
+        return {
+          principalId: `voice:${runtime.authority.session.sessionId}`,
+          connectionId: runtime.surface.surfaceId,
+          relayAllowed: false,
+        };
+      },
+    };
+  }
+
+  private async credential(runtime: Runtime, slot: string): Promise<string> {
+    this.assertRuntime(runtime);
+    const registered = this.configuration.get(
+      runtime.config.pluginId,
+      runtime.config.profileId,
+      runtime.config.configSchemaVersion,
+    );
+    if (!registered?.profile.secretSlots.includes(slot)) throw new VoiceWriteRejected('stale');
+    const owner = this.references.getChatOwner(runtime.authority.session.voiceChatRef.voiceChatId);
+    const account = owner && this.references.getReferences(owner)[slot];
+    if (!owner || !account) throw new LiveRuntimeError('PLUGIN_UNAVAILABLE');
+    if (runtime.secrets.size >= 64) throw new LiveRuntimeError('PLUGIN_UNAVAILABLE');
+    const value = await this.secrets.readVoiceCredentialVersion(account);
+    this.assertRuntime(runtime);
+    if (
+      this.references.getChatOwner(runtime.authority.session.voiceChatRef.voiceChatId) !== owner ||
+      this.references.getReferences(owner)[slot] !== account
+    )
+      throw new VoiceWriteRejected('stale');
+    runtime.secrets.add(value);
+    return value;
+  }
+
+  private runtime(surface: VoiceSurface, session: SessionRef): Runtime {
+    const runtime = this.runtimes.get(session.sessionId);
+    if (!runtime || runtime.surface !== surface || !sameVoiceSession(runtime.authority.session, session))
+      throw new VoiceWriteRejected('stale');
+    this.assertRuntime(runtime);
+    return runtime;
+  }
+
+  private assertRuntime(runtime: Runtime, ending = false): void {
+    // This must remain before any repository access, including every continuation after an await.
+    if (
+      runtime.fenced ||
+      this.runtimes.get(runtime.authority.session.sessionId) !== runtime ||
+      (!ending && runtime.ending)
+    )
+      throw new VoiceWriteRejected('stale');
+    if (!ending) this.surfaces.assertCurrent(runtime.surface);
+    const config = this.localConfig(runtime.authority.session.voiceChatRef);
+    if (fixedVoiceConfigHash(config) !== runtime.authority.fixedConfigHash) throw new VoiceWriteRejected('stale');
+    this.sessions.assertCurrent(runtime.authority, ending);
+  }
+
+  private localConfig(ref: VoiceChatRef) {
+    const chat = this.chats.get(ref);
+    const config = this.chats.getConfig(ref);
+    if (!chat || !config || !this.projects.listWorkspaces().some(({ cwd }) => cwd === chat.projectRef.cwd))
+      throw new HistoryError('ACCESS_DENIED');
+    return config;
+  }
+  private requireReady(): void {
+    if (!this.ready) throw new ServiceUnavailableException('Live voice is unavailable.');
+  }
+
+  private maintain(): void {
+    if (!this.ready) return;
+    this.sessions.maintain();
+    this.reconcile();
+    for (const reservation of this.reservations.values()) {
+      try {
+        this.advanceAdmission(reservation);
+      } catch {
+        this.abandonAdmission(reservation);
+      }
+    }
+  }
+
+  private reconcile(): void {
+    for (const runtime of this.runtimes.values()) {
+      if (runtime.fenced) continue;
+      const row = this.sessions.snapshot(runtime.authority.session);
+      if (row.status.state === 'ended' || row.status.state === 'failed') this.fence(runtime);
+      else if (row.status.state === 'ending' && !runtime.ending) {
+        runtime.ending = true;
+        this.revoke(runtime);
+        if (row.end)
+          this.notify(runtime, 'sessionEnding', {
+            endId: row.end.endId,
+            reason: row.end.reason,
+            endingDeadline: new Date(row.end.deadline).toISOString(),
+          });
+        this.track(
+          runtime,
+          this.flush(runtime).catch(() => {
+            if (!runtime.fenced) this.endRuntime(runtime, 'failure');
+          }),
+        );
+      }
+    }
+  }
+  private endRuntime(runtime: Runtime, reason: 'chatSwitch' | 'connectionLost' | 'failure') {
+    if (reason === 'failure') this.latchEndingFailure(runtime);
+    const row = this.sessions.snapshot(runtime.authority.session);
+    if (!row.end)
+      this.sessions.end(runtime.authority.session, runtime.surface.surfaceId, { endId: randomUUID(), reason });
+    this.reconcile();
+  }
+  private latchEndingFailure(runtime: Runtime): void {
+    const end = this.sessions.snapshot(runtime.authority.session).end;
+    if (end && end.reason !== 'failure' && end.reason !== 'connectionLost') runtime.endingProducerFailed = true;
+  }
+  private async flush(runtime: Runtime): Promise<void> {
+    // A flush cannot claim a final prefix while admitted producer calls can still emit new events.
+    await Promise.allSettled([...runtime.pending]);
+    if (runtime.checkpoint) await runtime.checkpoint.settled;
+    this.assertRuntime(runtime, true);
+    if (!runtime.adapter || !runtime.flushWriteId) return;
+    const row = this.sessions.snapshot(runtime.authority.session);
+    if (!row.end) return;
+    const previous = this.states.load(
+      runtime.authority.session.voiceChatRef,
+      runtime.authority,
+      this.plugins.get(runtime.config)!.stateFormats,
+    );
+    const historyHead = this.historyRecords.head(runtime.authority.session.voiceChatRef);
+    const result = flushSchema.parse(
+      await runtime.adapter.flush({
+        endId: row.end.endId,
+        writeId: runtime.flushWriteId,
+        expectedRevision: previous?.revision ?? 0,
+        throughHistorySeq: historyHead,
+      }),
+    );
+    this.assertRuntime(runtime, true);
+    if (result.checkpoint.writeId !== runtime.flushWriteId || result.finish.endId !== row.end.endId)
+      throw new VoiceRecordConflict('ID_CONFLICT');
+    const receipt = this.saveState(runtime, result.checkpoint);
+    if (
+      result.finish.finalStateRevision !== receipt.revision ||
+      result.finish.throughHistorySeq !== receipt.throughHistorySeq
+    )
+      throw new VoiceRecordConflict('ID_CONFLICT');
+    if (!runtime.endingProducerFailed) this.sessions.finish(runtime.authority, result.finish);
+    this.reconcile();
+  }
+  private revoke(runtime: Runtime): void {
+    for (const callback of runtime.revoke) {
+      try {
+        callback();
+      } catch {
+        /* Revocation failure cannot reopen admission. */
+      }
+    }
+    runtime.revoke.clear();
+  }
+  private notify(runtime: Runtime, type: VoiceHostSessionEvent['type'], payload: unknown): void {
+    const event = VoiceHostSessionEventSchema.parse({
+      v: 1,
+      eventId: randomUUID(),
+      session: runtime.authority.session,
+      seq: ++runtime.hostSeq,
+      type,
+      payload,
+    });
+    try {
+      runtime.adapter?.onHostEvent?.(event);
+    } catch {
+      /* Notification failure cannot undo a durable transition. */
+    }
+  }
+  private fence(runtime: Runtime): void {
+    if (runtime.fenced) return;
+    runtime.fenced = true;
+    this.revoke(runtime);
+    runtime.secrets.clear();
+    runtime.checkpoint?.release();
+    this.records.sessionClosed(runtime.authority);
+    const close = Promise.resolve()
+      .then(() => runtime.adapter?.close())
+      .catch(() => undefined);
+    this.track(runtime, close);
+    this.runtimes.delete(runtime.authority.session.sessionId);
+  }
+  private track(runtime: Runtime, operation: Promise<unknown>): void {
+    runtime.pending.add(operation);
+    void operation.finally(() => runtime.pending.delete(operation)).catch(() => undefined);
+  }
+
+  async onModuleDestroy(): Promise<void> {
+    this.ready = false;
+    this.surfaces.stop();
+    if (this.timer) clearInterval(this.timer);
+    for (const reservation of this.reservations.values()) this.abandonAdmission(reservation);
+    const runtimes = [...this.runtimes.values()];
+    for (const runtime of runtimes) this.endRuntime(runtime, 'connectionLost');
+    const deadline = Math.max(
+      Date.now(),
+      ...runtimes.map((runtime) => this.sessions.snapshot(runtime.authority.session).end?.deadline ?? Date.now()),
+    );
+    while (Date.now() < deadline && runtimes.some((runtime) => !runtime.fenced)) {
+      this.sessions.maintain();
+      this.reconcile();
+      await delay(Math.min(20, Math.max(1, deadline - Date.now())));
+    }
+    this.sessions.maintain();
+    this.reconcile();
+    for (const runtime of runtimes) if (!runtime.fenced) this.fence(runtime);
+    await Promise.race([Promise.allSettled(runtimes.flatMap((runtime) => [...runtime.pending])), delay(50)]);
+  }
+
+  private failure<S extends z.ZodType>(schema: S, callId: string, code: string): z.output<S> {
+    return schema.parse({
+      v: 1,
+      callId,
+      ok: false,
+      error: {
+        code,
+        message: 'The voice operation could not be completed.',
+        recovery: code === 'SESSION_STALE' ? 'refreshSession' : 'none',
+      },
+    });
+  }
+  private caught<S extends z.ZodType>(schema: S, callId: string, error: unknown): z.output<S> {
+    if (error instanceof VoiceWriteRejected) return this.failure(schema, callId, 'SESSION_STALE');
+    if (error instanceof HistoryError) return this.failure(schema, callId, error.code);
+    if (error instanceof LiveRuntimeError) return this.failure(schema, callId, error.code);
+    if (error instanceof VoiceRecordConflict)
+      return this.failure(schema, callId, error.code === 'ID_CONFLICT' ? 'ID_CONFLICT' : 'STATE_INCOMPATIBLE');
+    throw error;
+  }
+}
+
+function delay(milliseconds: number) {
+  return new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
+}
+function containsSecret(value: unknown, secret: string): boolean {
+  if (typeof value === 'string') return value.includes(secret);
+  if (Array.isArray(value)) return value.some((entry) => containsSecret(entry, secret));
+  return (
+    value !== null &&
+    typeof value === 'object' &&
+    Object.entries(value).some(([key, entry]) => key.includes(secret) || containsSecret(entry, secret))
+  );
+}

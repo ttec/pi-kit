@@ -5,6 +5,7 @@ import {
   VoiceEndSessionParamsSchema,
   VoiceFinishSessionParamsSchema,
   VoicePluginConfigSnapshotSchema,
+  VoicePluginSessionEventSchema,
   VoiceStartSessionParamsSchema,
   VOICE_SESSION_LIMITS,
   type SessionRef,
@@ -41,7 +42,7 @@ export interface VoicePluginAuthority {
 type StartRequest = z.infer<typeof VoiceStartSessionParamsSchema>;
 type StartResult =
   | VoiceStartSessionResult
-  | { kind: 'idConflict' }
+  | { kind: 'idConflict' | 'pending' }
   | {
       kind: 'conflict';
       status: SessionStatusView;
@@ -50,11 +51,18 @@ type StartResult =
 type EndRequest = z.infer<typeof VoiceEndSessionParamsSchema>;
 type FinishRequest = z.infer<typeof VoiceFinishSessionParamsSchema>;
 
+/** An issued object is required; a copied ID is not host admission authority. */
+export interface VoiceSurfaceAdmission {
+  readonly id: string;
+}
+const SURFACE_ADMISSION_ALLOWANCE_MS = 5000;
+
 /**
  * T13 must compose this repository with its real receipt reader; T14 owns service/lifecycle wiring.
  * All state transitions and operation journals commit together. No domain SQL or callback port is exposed.
  */
 export class VoiceSessionRepository {
+  private admissions = new WeakMap<VoiceSurfaceAdmission, { startId: string; surfaceId: string }>();
   constructor(
     private readonly database: DatabaseService,
     private readonly guard: VoiceSessionWriteGuard,
@@ -64,73 +72,192 @@ export class VoiceSessionRepository {
   start(input: StartRequest): StartResult {
     const request = VoiceStartSessionParamsSchema.parse(input);
     return this.write(() => {
-      this.assertLocalChat(request.voiceChatRef);
-      const previous = this.startRecord(request.startId);
-      if (previous) {
-        if (
-          previous.request.surfaceId !== request.surfaceId ||
-          previous.request.voiceChatRef.voiceChatId !== request.voiceChatRef.voiceChatId ||
-          previous.request.voiceChatRef.instanceId !== request.voiceChatRef.instanceId
-        )
-          return { kind: 'idConflict' };
-        const recorded = this.session(required(previous.sessionId ?? previous.outgoingSessionId));
-        const owner = this.owner(request.voiceChatRef.voiceChatId);
-        if (recorded && owner?.session_id === recorded.status.session.sessionId) this.expire(recorded);
-        return this.startResult(required(this.startRecord(request.startId)));
-      }
-      let current = this.current(request.voiceChatRef.voiceChatId);
-      if (current) {
-        this.expire(current);
-        current = this.current(request.voiceChatRef.voiceChatId);
-      }
-      if (request.takeover) {
-        const raw = this.database.db
-          .prepare('SELECT record_json FROM voice_session_challenges WHERE token = ?')
-          .get(request.takeover.token) as { record_json: string } | undefined;
-        const challenge = raw && challengeRecordSchema.parse(JSON.parse(raw.record_json));
-        if (!current) throw new VoiceWriteRejected('stale');
-        if (
-          !challenge ||
-          Date.parse(challenge.expiresAt) <= this.guard.now() ||
-          challenge.startId !== request.startId ||
-          challenge.surfaceId !== request.surfaceId ||
-          !sameSession(challenge.session, current.status.session) ||
-          challenge.statusRevision !== current.status.statusRevision ||
-          current.replacementStartId !== undefined ||
-          isTerminal(current)
-        )
-          return { kind: 'conflict', status: current.status };
-        const start = this.newStart(request);
-        start.outgoingSessionId = current.status.session.sessionId;
-        this.saveStart(start);
-        current.replacementStartId = request.startId;
-        if (current.status.state === 'ending') {
-          this.transition(current, 'ending');
-          this.saveSession(current);
-        } else {
-          this.beginEnding(current, { endId: randomUUID(), reason: 'takeover' }, this.guard.now());
-        }
-        return this.startResult(start);
-      }
-      if (current && !isTerminal(current)) {
-        const expiresAt = new Date(this.guard.now() + VOICE_SESSION_LIMITS.takeoverSeconds * 1000).toISOString();
-        const token = randomUUID();
-        this.database.db.prepare('INSERT INTO voice_session_challenges VALUES (?, ?)').run(
-          token,
-          JSON.stringify({
-            session: current.status.session,
-            statusRevision: current.status.statusRevision,
-            surfaceId: request.surfaceId,
-            startId: request.startId,
-            expiresAt,
-          }),
-        );
-        return { kind: 'conflict', status: current.status, takeover: { token, expiresAt } };
-      }
-      const start = this.newStart(request);
-      this.assign(start);
-      return this.startResult(start);
+      this.expireAdmissions();
+      return this.startWithin(request);
     });
+  }
+
+  replayStart(input: StartRequest): StartResult | undefined {
+    const request = VoiceStartSessionParamsSchema.parse(input);
+    return this.write(() => (this.startRecord(request.startId) ? this.startWithin(request) : undefined));
+  }
+
+  /** Validate and bind prospective ownership before the host disrupts another chat on this surface. */
+  prepareSurfaceStart(input: StartRequest, predecessor?: VoicePluginAuthority) {
+    const request = VoiceStartSessionParamsSchema.parse(input);
+    return this.write(() => {
+      this.expireAdmissions();
+      if (this.startRecord(request.startId)) return { kind: 'replay' as const, result: this.startWithin(request) };
+      // Preserve a legacy takeover's eventual assignment; a new gate cannot overtake its surface reservation.
+      const legacy = this.database.db
+        .prepare(
+          `SELECT 1 FROM voice_session_starts
+        WHERE json_extract(record_json, '$.request.surfaceId') = ?
+        AND json_extract(record_json, '$.surfaceAdmission') IS NULL
+        AND json_extract(record_json, '$.sessionId') IS NULL
+        AND json_extract(record_json, '$.outgoingSessionId') IS NOT NULL
+        AND json_extract(record_json, '$.abandoned') = 0`,
+        )
+        .get(request.surfaceId);
+      if (legacy) return { kind: 'replay' as const, result: { kind: 'pending' as const } };
+      let predecessorDeadline = this.guard.now();
+      if (predecessor) {
+        const row = this.authorized(predecessor, true);
+        if (
+          row.surfaceId !== request.surfaceId ||
+          row.status.session.voiceChatRef.voiceChatId === request.voiceChatRef.voiceChatId
+        )
+          throw new VoiceWriteRejected('stale');
+        predecessorDeadline = row.end?.deadline ?? this.guard.now() + row.policy.endingSeconds * 1000;
+      }
+      const gate = {
+        id: randomUUID(),
+        released: false,
+        ...(predecessor ? { predecessorSessionId: predecessor.session.sessionId } : {}),
+        expiresAt: Math.max(this.guard.now(), predecessorDeadline) + SURFACE_ADMISSION_ALLOWANCE_MS,
+      };
+      const result = this.startWithin(request, gate);
+      const saved = this.startRecord(request.startId);
+      if (saved?.surfaceAdmission?.id !== gate.id) return { kind: 'replay' as const, result };
+      const admission = Object.freeze({ id: gate.id });
+      this.admissions.set(admission, { startId: request.startId, surfaceId: request.surfaceId });
+      return { kind: 'prepared' as const, admission };
+    });
+  }
+
+  /** The host checks its issued surface immediately before this call; T12 proves the predecessor is terminal. */
+  releaseSurfaceStart(admission: VoiceSurfaceAdmission): StartResult {
+    return this.write(() => {
+      const start = this.admittedStart(admission);
+      const gate = required(start.surfaceAdmission);
+      if (start.abandoned || this.guard.now() >= gate.expiresAt) {
+        this.abandonStart(start);
+        return { kind: 'pending' };
+      }
+      if (start.sessionId) return this.startResult(start);
+      if (gate.predecessorSessionId && !isTerminal(required(this.session(gate.predecessorSessionId))))
+        return { kind: 'pending' };
+      if (start.outgoingSessionId) {
+        const outgoing = required(this.session(start.outgoingSessionId));
+        this.expire(outgoing);
+        if (!isTerminal(outgoing)) return this.startResult(start);
+      }
+      gate.released = true;
+      this.saveStart(start);
+      this.assign(start);
+      return this.startResult(required(this.startRecord(start.request.startId)));
+    });
+  }
+
+  abandonSurfaceStart(admission: VoiceSurfaceAdmission): void {
+    this.write(() => this.abandonStart(this.admittedStart(admission)));
+  }
+
+  completeSurfaceStart(admission: VoiceSurfaceAdmission): void {
+    this.write(() => {
+      const start = this.admittedStart(admission);
+      if (start.abandoned) return;
+      if (!start.sessionId || this.guard.now() >= required(start.surfaceAdmission).expiresAt)
+        throw new VoiceWriteRejected('inactive');
+      // Removing the gate is the durable launch acknowledgement; assignment alone does not release the hold.
+      delete start.surfaceAdmission;
+      this.saveStart(start);
+    });
+    this.admissions.delete(admission);
+  }
+
+  private admittedStart(admission: VoiceSurfaceAdmission): StartRecord {
+    const issued = this.admissions.get(admission);
+    if (!issued) throw new VoiceWriteRejected('stale');
+    const start = this.startRecord(issued.startId);
+    if (!start || start.request.surfaceId !== issued.surfaceId || start.surfaceAdmission?.id !== admission.id)
+      throw new VoiceWriteRejected('stale');
+    return start;
+  }
+
+  private startWithin(request: StartRequest, gate?: StartRecord['surfaceAdmission']): StartResult {
+    this.assertLocalChat(request.voiceChatRef);
+    const previous = this.startRecord(request.startId);
+    if (previous) {
+      if (
+        previous.request.surfaceId !== request.surfaceId ||
+        previous.request.voiceChatRef.voiceChatId !== request.voiceChatRef.voiceChatId ||
+        previous.request.voiceChatRef.instanceId !== request.voiceChatRef.instanceId
+      )
+        return { kind: 'idConflict' };
+      const recordedId = previous.sessionId ?? previous.outgoingSessionId;
+      const recorded = recordedId ? this.session(recordedId) : undefined;
+      const owner = this.owner(request.voiceChatRef.voiceChatId);
+      if (recorded && owner?.session_id === recorded.status.session.sessionId) this.expire(recorded);
+      return this.startResult(required(this.startRecord(request.startId)));
+    }
+    const held = this.database.db
+      .prepare(
+        `SELECT 1 FROM voice_session_starts WHERE (chat_id = ? OR json_extract(record_json, '$.request.surfaceId') = ?)
+        AND json_extract(record_json, '$.surfaceAdmission') IS NOT NULL
+        AND json_extract(record_json, '$.abandoned') = 0`,
+      )
+      .get(request.voiceChatRef.voiceChatId, request.surfaceId);
+    if (held) return { kind: 'pending' };
+    let current = this.current(request.voiceChatRef.voiceChatId);
+    if (current) {
+      this.expire(current);
+      current = this.current(request.voiceChatRef.voiceChatId);
+    }
+    if (request.takeover) {
+      const raw = this.database.db
+        .prepare('SELECT record_json FROM voice_session_challenges WHERE token = ?')
+        .get(request.takeover.token) as { record_json: string } | undefined;
+      const challenge = raw && challengeRecordSchema.parse(JSON.parse(raw.record_json));
+      if (!current) throw new VoiceWriteRejected('stale');
+      if (
+        !challenge ||
+        Date.parse(challenge.expiresAt) <= this.guard.now() ||
+        challenge.startId !== request.startId ||
+        challenge.surfaceId !== request.surfaceId ||
+        !sameSession(challenge.session, current.status.session) ||
+        challenge.statusRevision !== current.status.statusRevision ||
+        current.replacementStartId !== undefined ||
+        isTerminal(current)
+      )
+        return { kind: 'conflict', status: current.status };
+      const start = this.newStart(request, gate);
+      if (start.surfaceAdmission)
+        start.surfaceAdmission.expiresAt = Math.max(
+          start.surfaceAdmission.expiresAt,
+          (current.end?.deadline ?? this.guard.now() + current.policy.endingSeconds * 1000) +
+            SURFACE_ADMISSION_ALLOWANCE_MS,
+        );
+      start.outgoingSessionId = current.status.session.sessionId;
+      this.saveStart(start);
+      current.replacementStartId = request.startId;
+      if (current.status.state === 'ending') {
+        this.transition(current, 'ending');
+        this.saveSession(current);
+      } else {
+        this.beginEnding(current, { endId: randomUUID(), reason: 'takeover' }, this.guard.now());
+      }
+      return this.startResult(start);
+    }
+    if (current && !isTerminal(current)) {
+      const expiresAt = new Date(this.guard.now() + VOICE_SESSION_LIMITS.takeoverSeconds * 1000).toISOString();
+      const token = randomUUID();
+      this.database.db.prepare('INSERT INTO voice_session_challenges VALUES (?, ?)').run(
+        token,
+        JSON.stringify({
+          session: current.status.session,
+          statusRevision: current.status.statusRevision,
+          surfaceId: request.surfaceId,
+          startId: request.startId,
+          expiresAt,
+        }),
+      );
+      return { kind: 'conflict', status: current.status, takeover: { token, expiresAt } };
+    }
+    const start = this.newStart(request, gate);
+    this.saveStart(start);
+    this.assign(start);
+    return this.startResult(start);
   }
 
   status(ref: VoiceChatRef): SessionStatusView | undefined {
@@ -154,6 +281,47 @@ export class VoiceSessionRepository {
     const row = this.session(SessionRefSchema.parse(session).sessionId);
     if (!row || !sameSession(row.status.session, session)) throw new VoiceWriteRejected('stale');
     return row;
+  }
+
+  /** Clock-aware read fence; scheduled maintenance is not the authority for an active lease. */
+  assertCurrent(authority: VoicePluginAuthority, ending = false): void {
+    const row = this.authorized(authority, true);
+    const now = this.guard.now();
+    if (row.status.state === 'starting' && now < row.startDeadline) return;
+    if (row.status.state === 'connected' && now < row.leaseUntil) return;
+    if (ending && row.status.state === 'ending' && row.end && now < row.end.deadline) return;
+    throw new VoiceWriteRejected('inactive');
+  }
+
+  /** Completes observed lifecycle evidence on the actual transition transaction. */
+  lifecycle(authority: VoicePluginAuthority, input: unknown): SessionStatusView {
+    const event = VoicePluginSessionEventSchema.parse(input);
+    if (
+      (event.type !== 'pluginReady' && event.type !== 'pluginFailed') ||
+      !sameSession(event.session, authority.session)
+    )
+      throw new VoiceWriteRejected('stale');
+    const outcome = this.write(() => {
+      const row = this.authorized(authority, true);
+      this.expire(row);
+      if (event.type === 'pluginReady') {
+        if (row.status.state !== 'starting' && row.status.state !== 'connected')
+          return { accepted: false, status: row.status };
+        if (row.status.state === 'starting') {
+          this.transition(row, 'connected');
+          row.leaseUntil = this.guard.now() + VOICE_SESSION_LIMITS.heartbeatTimeoutSeconds * 1000;
+          this.saveSession(row);
+        }
+      } else {
+        if (row.status.state !== 'starting' && row.status.state !== 'connected' && row.status.state !== 'ending')
+          return { accepted: false, status: row.status };
+        this.beginEnding(row, { endId: randomUUID(), reason: 'failure' }, this.guard.now());
+      }
+      this.receipts.completeLifecycle(this.database.db, authority.session, event);
+      return { accepted: true, status: row.status };
+    });
+    if (!outcome.accepted) throw new VoiceWriteRejected('inactive');
+    return outcome.status;
   }
 
   ready(authority: VoicePluginAuthority): SessionStatusView {
@@ -259,6 +427,7 @@ export class VoiceSessionRepository {
   /** Explicit timer port: T14 owns scheduling and shutdown quiescence. */
   maintain(): void {
     this.write(() => {
+      this.expireAdmissions();
       for (const row of this.currentSessions()) this.expire(row);
       this.database.db
         .prepare("DELETE FROM voice_session_challenges WHERE json_extract(record_json, '$.expiresAt') <= ?")
@@ -269,6 +438,7 @@ export class VoiceSessionRepository {
   /** Invoke once before admissions after a backend restart. Never revive pre-restart reservations. */
   recover(): void {
     this.write(() => {
+      for (const start of this.pendingAdmissions()) this.abandonStart(start);
       for (const row of this.currentSessions()) {
         if (!isTerminal(row)) {
           if (row.replacementStartId) {
@@ -287,10 +457,46 @@ export class VoiceSessionRepository {
       }
       this.database.db.prepare('DELETE FROM voice_session_challenges').run();
     });
+    this.admissions = new WeakMap();
   }
 
   private write<T>(operation: () => T): T {
     return this.database.durable(() => this.database.db.transaction(operation).immediate());
+  }
+
+  private pendingAdmissions(): StartRecord[] {
+    return (
+      this.database.db
+        .prepare(
+          `SELECT record_json FROM voice_session_starts
+      WHERE json_extract(record_json, '$.surfaceAdmission') IS NOT NULL
+      AND json_extract(record_json, '$.abandoned') = 0`,
+        )
+        .all() as { record_json: string }[]
+    ).map(({ record_json }) => startRecordSchema.parse(JSON.parse(record_json)));
+  }
+
+  private expireAdmissions(): void {
+    for (const start of this.pendingAdmissions())
+      if (this.guard.now() >= required(start.surfaceAdmission).expiresAt) this.abandonStart(start);
+  }
+
+  private abandonStart(start: StartRecord): void {
+    if (start.abandoned) return;
+    start.abandoned = true;
+    this.saveStart(start);
+    if (start.outgoingSessionId) {
+      const outgoing = this.session(start.outgoingSessionId);
+      if (outgoing?.replacementStartId === start.request.startId) {
+        delete outgoing.replacementStartId;
+        this.saveSession(outgoing);
+      }
+    }
+    if (start.sessionId) {
+      const assigned = required(this.session(start.sessionId));
+      if (!isTerminal(assigned))
+        this.beginEnding(assigned, { endId: randomUUID(), reason: 'connectionLost' }, this.guard.now());
+    }
   }
 
   private assertLocalChat(ref: VoiceChatRef): void {
@@ -304,7 +510,7 @@ export class VoiceSessionRepository {
       throw new VoiceWriteRejected('stale');
   }
 
-  private newStart(request: StartRequest): StartRecord {
+  private newStart(request: StartRequest, surfaceAdmission?: StartRecord['surfaceAdmission']): StartRecord {
     const snapshot = this.config(request.voiceChatRef.voiceChatId);
     const policy = this.database.db
       .prepare('SELECT value_json FROM settings WHERE key = ?')
@@ -315,6 +521,7 @@ export class VoiceSessionRepository {
     const { takeover: _takeover, ...identity } = request;
     return startRecordSchema.parse({
       request: identity,
+      ...(surfaceAdmission ? { surfaceAdmission } : {}),
       config: snapshot,
       policy: {
         ...(policy ? JSON.parse(policy.value_json) : {}),
@@ -349,6 +556,19 @@ export class VoiceSessionRepository {
   }
 
   private assign(start: StartRecord): void {
+    if (start.abandoned) return;
+    if (start.surfaceAdmission) {
+      const gate = start.surfaceAdmission;
+      if (this.guard.now() >= gate.expiresAt) {
+        this.abandonStart(start);
+        return;
+      }
+      if (
+        !gate.released ||
+        (gate.predecessorSessionId && !isTerminal(required(this.session(gate.predecessorSessionId))))
+      )
+        return;
+    }
     const chatId = start.request.voiceChatRef.voiceChatId;
     const generation = nextVoiceCounter(this.owner(chatId)?.generation ?? 0);
     const now = this.guard.now();
@@ -384,7 +604,9 @@ export class VoiceSessionRepository {
         startId: start.request.startId,
         status: required(this.session(start.sessionId)).status,
       };
+    if (!start.outgoingSessionId || (start.abandoned && start.surfaceAdmission)) return { kind: 'pending' };
     const outgoing = required(this.session(required(start.outgoingSessionId)));
+    if (start.surfaceAdmission && outgoing.status.state !== 'ending') return { kind: 'pending' };
     if (start.abandoned || outgoing.status.state !== 'ending') {
       return {
         kind: 'conflict',
