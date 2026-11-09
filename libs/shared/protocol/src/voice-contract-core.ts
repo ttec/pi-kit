@@ -133,11 +133,11 @@ export const VoiceErrorCodeSchema = z.enum([
 ]);
 export type VoiceErrorCode = z.infer<typeof VoiceErrorCodeSchema>;
 
-const fieldError = z.object({ path: z.string(), code: z.string(), message: z.string() }).strict();
+export const VoiceFieldErrorSchema = z.object({ path: z.string(), code: z.string(), message: z.string() }).strict();
 const errorFields = {
   message: voiceTextSchema(VOICE_CONTROL_MAX_BYTES),
   recovery: VoiceRecoverySchema,
-  fieldErrors: z.array(fieldError).optional(),
+  fieldErrors: z.array(VoiceFieldErrorSchema).optional(),
 };
 const sessionConflict = z
   .object({

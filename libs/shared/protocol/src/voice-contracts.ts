@@ -33,6 +33,21 @@ import {
   CHAT_HISTORY_LIMITS,
 } from './chat-history';
 
+import {
+  VOICE_PLUGIN_JSON_MAX_DEPTH,
+  VoicePluginConfigCandidateSchema,
+  VoicePluginConfigSnapshotSchema,
+  VoicePluginConfigValuesSchema,
+  VoicePluginManifestSchema,
+  VoicePluginPolicyInputSchema,
+  VoicePluginPolicySchema,
+  VoicePluginSecretChangesSchema,
+  VoicePluginSecretStatusSchema,
+  VoicePluginStoreIdentitySchema,
+  VoiceSettingsFrameMessageSchema,
+  VoiceSettingsHostMessageSchema,
+} from './voice-plugin';
+
 /** Add future owned contracts here only when their schemas and conformance fixtures are published. */
 export const VOICE_CONTRACTS = [
   {
@@ -94,6 +109,36 @@ export const VOICE_CONTRACTS = [
       GetChatHistoryReply: GetChatHistoryReplySchema,
       SearchChatHistoryReply: SearchChatHistoryReplySchema,
       GetStoredToolOutputReply: GetStoredToolOutputReplySchema,
+    },
+  },
+  {
+    name: 'C-P',
+    version: 1,
+    limits: { controlBytes: VOICE_CONTROL_MAX_BYTES, jsonMaxDepth: VOICE_PLUGIN_JSON_MAX_DEPTH },
+    semanticRules: [
+      'Manifest profile/version pairs are unique. Candidate and canonical schema IDs resolve to separate components in the same plugin registration.',
+      'Configuration, secret maps and settings messages are bounded before recursive validation. Count UTF-8 bytes of compact JSON, limit container nesting to 64 (including the root), and reject cycles and own __proto__ properties.',
+      'The host selects the installed plugin and schema version, invokes the registered validator, and strictly validates canonical output against its separate schema before saving.',
+      'Fixed binding includes plugin, profile, schema version and the entire normalized fixedConfig. Object key order is insignificant and array order is significant.',
+      'Only the registered profile schema defines provider fields, defaults and allowed mutable values. Stored snapshots are read without resolving defaults again.',
+      'Host inactivity and countdown policy is independent of provider configuration, audio format and device failure, and is bound when a session starts.',
+      'Secret status contains only present or missing. Replacement values are write-only, and slot actions are checked against the allowed slots for the selected profile.',
+      'Transport validates the frame source, opaque origin and dialog ID, negotiates a common version, and bounds JSON input before parsing. Later messages are bound to the active port and dialog.',
+      'Expected revision, idempotent create ID, options dependencies, and message order are checked by the host against its own dialog and persisted state.',
+      'Opaque store state is scoped to the voice chat, plugin and profile. Checkpoint format and revision are separate from configuration schema version.',
+    ],
+    schemas: {
+      VoicePluginManifest: VoicePluginManifestSchema,
+      VoicePluginConfigCandidate: VoicePluginConfigCandidateSchema,
+      VoicePluginConfigValues: VoicePluginConfigValuesSchema,
+      VoicePluginConfigSnapshot: VoicePluginConfigSnapshotSchema,
+      VoicePluginStoreIdentity: VoicePluginStoreIdentitySchema,
+      VoicePluginPolicyInput: VoicePluginPolicyInputSchema,
+      VoicePluginPolicy: VoicePluginPolicySchema,
+      VoicePluginSecretStatus: VoicePluginSecretStatusSchema,
+      VoicePluginSecretChanges: VoicePluginSecretChangesSchema,
+      VoiceSettingsFrameMessage: VoiceSettingsFrameMessageSchema,
+      VoiceSettingsHostMessage: VoiceSettingsHostMessageSchema,
     },
   },
 ] as const;

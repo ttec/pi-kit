@@ -30,21 +30,44 @@ function json(value) {
   return prettier.format(JSON.stringify(sorted(value)), { ...prettierConfig, parser: 'json' });
 }
 
-export async function createVoiceContractArtifacts() {
+// Installed profile packages contribute their owned schemas and vectors to the C-P catalog.
+export async function createVoiceContractArtifacts(profileRegistrations = []) {
   const entry = join(compiled, 'voice-contracts.js');
   if (!existsSync(entry)) throw new Error('Build shared-protocol first (pnpm exec nx run shared-protocol:build).');
   const { VOICE_CONTRACTS: contracts } = require(entry);
   const { VOICE_CONTRACT_FIXTURES: sourceFixtures } = require(join(compiled, 'voice-contract-fixtures.js'));
+  const { VoicePluginManifestSchema } = require(join(compiled, 'voice-plugin.js'));
   const schemas = new Map();
+  const pluginManifests = new Map();
   for (const contract of contracts) {
-    for (const [name, schema] of Object.entries(contract.schemas)) {
+    const entries = Object.entries(contract.schemas);
+    if (contract.name === 'C-P') {
+      for (const { manifest, schemas: profileSchemas, fixtures } of profileRegistrations) {
+        const plugin = VoicePluginManifestSchema.parse(manifest);
+        assert.ok(!pluginManifests.has(plugin.pluginId), `Duplicate plugin manifest: ${plugin.pluginId}`);
+        for (const profile of plugin.profiles) {
+          for (const id of [profile.candidateSchemaId, profile.canonicalSchemaId]) {
+            assert.ok(
+              Object.hasOwn(profileSchemas, id),
+              `${plugin.pluginId} profile ${profile.profileId} v${profile.configSchemaVersion} references unpublished schema ${id}`,
+            );
+          }
+        }
+        pluginManifests.set(plugin.pluginId, plugin);
+        for (const { schema } of fixtures)
+          assert.ok(Object.hasOwn(profileSchemas, schema), `Unregistered profile fixture schema: ${schema}`);
+        entries.push(...Object.entries(profileSchemas));
+      }
+    }
+    for (const [name, schema] of entries) {
       assert.equal(schema.meta()?.id, name, `Schema ID mismatch: ${name}`);
       assert.ok(!schemas.has(name), `Duplicate schema: ${name}`);
       schemas.set(name, { contract: contract.name, schema });
     }
   }
   const names = new Set();
-  const fixtures = sourceFixtures.map((source) => {
+  const vectors = [...sourceFixtures, ...profileRegistrations.flatMap(({ fixtures }) => fixtures)];
+  const fixtures = vectors.map((source) => {
     const fixture = JSON.parse(JSON.stringify(source));
     assert.ok(!names.has(fixture.name), `Duplicate fixture: ${fixture.name}`);
     names.add(fixture.name);
@@ -63,19 +86,22 @@ export async function createVoiceContractArtifacts() {
   for (const contract of contracts) {
     const file = `${contract.name.toLowerCase()}.schemas.json`;
     const schemaPairs = Object.fromEntries(
-      Object.entries(contract.schemas).map(([name, schema]) => [
-        name,
-        {
-          input: z.toJSONSchema(schema, { io: 'input', target: 'draft-2020-12', unrepresentable: 'throw' }),
-          output: z.toJSONSchema(schema, { io: 'output', target: 'draft-2020-12', unrepresentable: 'throw' }),
-        },
-      ]),
+      [...schemas]
+        .filter(([, registered]) => registered.contract === contract.name)
+        .map(([name, { schema }]) => [
+          name,
+          {
+            input: z.toJSONSchema(schema, { io: 'input', target: 'draft-2020-12', unrepresentable: 'throw' }),
+            output: z.toJSONSchema(schema, { io: 'output', target: 'draft-2020-12', unrepresentable: 'throw' }),
+          },
+        ]),
     );
     artifacts[file] = await json({
       contract: contract.name,
       version: contract.version,
       limits: contract.limits,
       semanticRules: contract.semanticRules,
+      ...(contract.name === 'C-P' ? { pluginManifests: [...pluginManifests.values()] } : {}),
       schemas: schemaPairs,
     });
     const vectors = normalizedFixtures.filter((fixture) => fixture.contract === contract.name);

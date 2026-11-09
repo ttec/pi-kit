@@ -616,5 +616,544 @@
     "name": "outer-problem-is-not-an-inner-reply",
     "schema": "GetChatHistoryReply",
     "valid": false
+  },
+  {
+    "contract": "C-P",
+    "input": {
+      "fixedConfig": { "__proto__": { "action": "keep" } },
+      "mutableConfig": { "voice": "example-voice" },
+      "profileId": "example-profile"
+    },
+    "name": "canonical-config-rejects-own-proto-key",
+    "schema": "VoicePluginConfigValues",
+    "valid": false
+  },
+  {
+    "contract": "C-P",
+    "expected": {
+      "fixedConfig": { "nested": { "__proto__\n": "ordinary-value" } },
+      "mutableConfig": { "voice": "example-voice" },
+      "profileId": "example-profile"
+    },
+    "input": {
+      "fixedConfig": { "nested": { "__proto__\n": "ordinary-value" } },
+      "mutableConfig": { "voice": "example-voice" },
+      "profileId": "example-profile"
+    },
+    "name": "canonical-config-allows-newline-suffixed-proto-key",
+    "schema": "VoicePluginConfigValues",
+    "valid": true
+  },
+  {
+    "contract": "C-P",
+    "input": {
+      "fixedConfig": { "nested": [{ "__proto__": { "action": "keep" } }] },
+      "mutableConfig": { "voice": "example-voice" },
+      "profileId": "example-profile"
+    },
+    "name": "canonical-config-rejects-nested-proto-key",
+    "schema": "VoicePluginConfigValues",
+    "valid": false
+  },
+  {
+    "contract": "C-P",
+    "input": {
+      "fixedConfig": {
+        "nested": {
+          "nested": {
+            "nested": {
+              "nested": {
+                "nested": {
+                  "nested": {
+                    "nested": {
+                      "nested": {
+                        "nested": {
+                          "nested": {
+                            "nested": {
+                              "nested": {
+                                "nested": {
+                                  "nested": {
+                                    "nested": {
+                                      "nested": {
+                                        "nested": {
+                                          "nested": {
+                                            "nested": {
+                                              "nested": {
+                                                "nested": {
+                                                  "nested": {
+                                                    "nested": {
+                                                      "nested": {
+                                                        "nested": {
+                                                          "nested": {
+                                                            "nested": {
+                                                              "nested": {
+                                                                "nested": {
+                                                                  "nested": {
+                                                                    "nested": {
+                                                                      "nested": {
+                                                                        "nested": {
+                                                                          "nested": {
+                                                                            "nested": {
+                                                                              "nested": {
+                                                                                "nested": {
+                                                                                  "nested": {
+                                                                                    "nested": {
+                                                                                      "nested": {
+                                                                                        "nested": {
+                                                                                          "nested": {
+                                                                                            "nested": {
+                                                                                              "nested": {
+                                                                                                "nested": {
+                                                                                                  "nested": {
+                                                                                                    "nested": {
+                                                                                                      "nested": {
+                                                                                                        "nested": {
+                                                                                                          "nested": {
+                                                                                                            "nested": {
+                                                                                                              "nested": {
+                                                                                                                "nested": {
+                                                                                                                  "nested": {
+                                                                                                                    "nested": {
+                                                                                                                      "nested": {
+                                                                                                                        "nested": {
+                                                                                                                          "nested": {
+                                                                                                                            "nested": {
+                                                                                                                              "nested": {
+                                                                                                                                "nested": {
+                                                                                                                                  "nested": {
+                                                                                                                                    "nested": {
+                                                                                                                                      "nested": {
+                                                                                                                                        "nested": {
+                                                                                                                                          "nested": null
+                                                                                                                                        }
+                                                                                                                                      }
+                                                                                                                                    }
+                                                                                                                                  }
+                                                                                                                                }
+                                                                                                                              }
+                                                                                                                            }
+                                                                                                                          }
+                                                                                                                        }
+                                                                                                                      }
+                                                                                                                    }
+                                                                                                                  }
+                                                                                                                }
+                                                                                                              }
+                                                                                                            }
+                                                                                                          }
+                                                                                                        }
+                                                                                                      }
+                                                                                                    }
+                                                                                                  }
+                                                                                                }
+                                                                                              }
+                                                                                            }
+                                                                                          }
+                                                                                        }
+                                                                                      }
+                                                                                    }
+                                                                                  }
+                                                                                }
+                                                                              }
+                                                                            }
+                                                                          }
+                                                                        }
+                                                                      }
+                                                                    }
+                                                                  }
+                                                                }
+                                                              }
+                                                            }
+                                                          }
+                                                        }
+                                                      }
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "mutableConfig": { "voice": "example-voice" },
+      "profileId": "example-profile"
+    },
+    "name": "canonical-config-bounds-json-depth",
+    "schema": "VoicePluginConfigValues",
+    "valid": false
+  },
+  {
+    "contract": "C-P",
+    "input": { "__proto__": { "action": "keep" } },
+    "name": "secret-changes-reject-own-proto-key",
+    "schema": "VoicePluginSecretChanges",
+    "valid": false
+  },
+  {
+    "contract": "C-P",
+    "expected": {
+      "pluginId": "example-plugin",
+      "pluginVersion": "1.0.0",
+      "profiles": [
+        {
+          "candidateSchemaId": "ExampleProfileCandidate",
+          "canonicalSchemaId": "ExampleProfileConfig",
+          "configSchemaVersion": 1,
+          "profileId": "example-profile"
+        }
+      ],
+      "settingsResourceId": "example-editor"
+    },
+    "input": {
+      "pluginId": "example-plugin",
+      "pluginVersion": "1.0.0",
+      "profiles": [
+        {
+          "candidateSchemaId": "ExampleProfileCandidate",
+          "canonicalSchemaId": "ExampleProfileConfig",
+          "configSchemaVersion": 1,
+          "profileId": "example-profile"
+        }
+      ],
+      "settingsResourceId": "example-editor"
+    },
+    "name": "registered-settings-resource",
+    "schema": "VoicePluginManifest",
+    "valid": true
+  },
+  {
+    "contract": "C-P",
+    "input": {
+      "pluginId": "example-plugin",
+      "pluginVersion": "1.0.0",
+      "profiles": [
+        {
+          "candidateSchemaId": "ExampleProfileCandidate",
+          "canonicalSchemaId": "ExampleProfileConfig",
+          "configSchemaVersion": 1,
+          "profileId": "example-profile"
+        }
+      ],
+      "settingsResourceId": "https://example.invalid/editor"
+    },
+    "name": "no-arbitrary-settings-resource-url",
+    "schema": "VoicePluginManifest",
+    "valid": false
+  },
+  {
+    "contract": "C-P",
+    "input": {
+      "pluginId": "example-plugin",
+      "pluginVersion": "1.0.0",
+      "profiles": [
+        {
+          "candidateSchemaId": "ExampleProfileCandidate",
+          "canonicalSchemaId": "ExampleProfileConfig",
+          "configSchemaVersion": 1,
+          "profileId": "example-profile"
+        },
+        {
+          "candidateSchemaId": "ExampleProfileCandidate",
+          "canonicalSchemaId": "ExampleProfileConfig",
+          "configSchemaVersion": 1,
+          "profileId": "example-profile"
+        }
+      ],
+      "settingsResourceId": "example-editor"
+    },
+    "name": "no-duplicate-profile-version",
+    "schema": "VoicePluginManifest",
+    "valid": false
+  },
+  {
+    "contract": "C-P",
+    "input": {
+      "pluginId": "example-plugin",
+      "pluginVersion": "1.0.0",
+      "profiles": [
+        {
+          "candidateSchemaId": "ExampleProfileCandidate",
+          "canonicalSchemaId": "ExampleProfileCandidate",
+          "configSchemaVersion": 1,
+          "profileId": "example-profile"
+        }
+      ],
+      "settingsResourceId": "example-editor"
+    },
+    "name": "different-candidate-and-canonical-schema-ids",
+    "schema": "VoicePluginManifest",
+    "valid": false
+  },
+  {
+    "contract": "C-P",
+    "expected": { "profileId": "example-profile" },
+    "input": { "profileId": "example-profile" },
+    "name": "sparse-profile-candidate",
+    "schema": "VoicePluginConfigCandidate",
+    "valid": true
+  },
+  {
+    "contract": "C-P",
+    "input": { "profileId": "example-profile" },
+    "name": "canonical-values-require-both-parts",
+    "schema": "VoicePluginConfigValues",
+    "valid": false
+  },
+  {
+    "contract": "C-P",
+    "expected": {
+      "configRevision": 1,
+      "configSchemaVersion": 1,
+      "fixedConfig": {
+        "speech": { "credentialSlot": "speech", "model": "example-model", "service": "example-service" }
+      },
+      "mutableConfig": { "voice": "example-voice" },
+      "pluginId": "example-plugin",
+      "profileId": "example-profile",
+      "provenance": { "pluginVersion": "1.0.0", "templateId": "example-template" }
+    },
+    "input": {
+      "configRevision": 1,
+      "configSchemaVersion": 1,
+      "fixedConfig": {
+        "speech": { "credentialSlot": "speech", "model": "example-model", "service": "example-service" }
+      },
+      "mutableConfig": { "voice": "example-voice" },
+      "pluginId": "example-plugin",
+      "profileId": "example-profile",
+      "provenance": { "pluginVersion": "1.0.0", "templateId": "example-template" }
+    },
+    "name": "saved-config-snapshot",
+    "schema": "VoicePluginConfigSnapshot",
+    "valid": true
+  },
+  {
+    "contract": "C-P",
+    "input": {
+      "configRevision": 1,
+      "configSchemaVersion": 0,
+      "fixedConfig": {
+        "speech": { "credentialSlot": "speech", "model": "example-model", "service": "example-service" }
+      },
+      "mutableConfig": { "voice": "example-voice" },
+      "pluginId": "example-plugin",
+      "profileId": "example-profile",
+      "provenance": { "pluginVersion": "1.0.0", "templateId": "example-template" }
+    },
+    "name": "config-schema-version-is-positive",
+    "schema": "VoicePluginConfigSnapshot",
+    "valid": false
+  },
+  {
+    "contract": "C-P",
+    "expected": {
+      "pluginId": "example-plugin",
+      "profileId": "example-profile",
+      "voiceChatRef": {
+        "instanceId": "11111111-1111-4111-8111-111111111111",
+        "voiceChatId": "22222222-2222-4222-8222-222222222222"
+      }
+    },
+    "input": {
+      "pluginId": "example-plugin",
+      "profileId": "example-profile",
+      "voiceChatRef": {
+        "instanceId": "11111111-1111-4111-8111-111111111111",
+        "voiceChatId": "22222222-2222-4222-8222-222222222222"
+      }
+    },
+    "name": "plugin-store-ownership",
+    "schema": "VoicePluginStoreIdentity",
+    "valid": true
+  },
+  {
+    "contract": "C-P",
+    "input": {
+      "path": "/private/checkpoint",
+      "pluginId": "example-plugin",
+      "profileId": "example-profile",
+      "voiceChatRef": {
+        "instanceId": "11111111-1111-4111-8111-111111111111",
+        "voiceChatId": "22222222-2222-4222-8222-222222222222"
+      }
+    },
+    "name": "store-identity-has-no-file-path",
+    "schema": "VoicePluginStoreIdentity",
+    "valid": false
+  },
+  {
+    "contract": "C-P",
+    "expected": { "countdownSeconds": 30, "inactivitySeconds": 120 },
+    "input": {},
+    "name": "host-policy-defaults",
+    "schema": "VoicePluginPolicyInput",
+    "valid": true
+  },
+  {
+    "contract": "C-P",
+    "input": {},
+    "name": "host-policy-canonical-requires-both-values",
+    "schema": "VoicePluginPolicy",
+    "valid": false
+  },
+  {
+    "contract": "C-P",
+    "input": { "deviceFailureSeconds": 10 },
+    "name": "host-policy-excludes-device-failure",
+    "schema": "VoicePluginPolicyInput",
+    "valid": false
+  },
+  {
+    "contract": "C-P",
+    "expected": { "optional": "missing", "speech": "present" },
+    "input": { "optional": "missing", "speech": "present" },
+    "name": "secret-status-round-trip",
+    "schema": "VoicePluginSecretStatus",
+    "valid": true
+  },
+  {
+    "contract": "C-P",
+    "expected": {
+      "optional": { "action": "clear" },
+      "replacement": { "action": "replace", "value": "fixture-replacement" },
+      "speech": { "action": "keep" }
+    },
+    "input": {
+      "optional": { "action": "clear" },
+      "replacement": { "action": "replace", "value": "fixture-replacement" },
+      "speech": { "action": "keep" }
+    },
+    "name": "secret-changes-round-trip",
+    "schema": "VoicePluginSecretChanges",
+    "valid": true
+  },
+  {
+    "contract": "C-P",
+    "input": { "optional": { "action": "clear", "value": "fixture-replacement" } },
+    "name": "clear-secret-has-no-replacement-value",
+    "schema": "VoicePluginSecretChanges",
+    "valid": false
+  },
+  {
+    "contract": "C-P",
+    "expected": {
+      "dialogId": "33333333-3333-4333-8333-333333333333",
+      "messageId": "44444444-4444-4444-8444-444444444444",
+      "payload": { "supportedVersions": [1] },
+      "type": "ready",
+      "v": 1
+    },
+    "input": {
+      "dialogId": "33333333-3333-4333-8333-333333333333",
+      "messageId": "44444444-4444-4444-8444-444444444444",
+      "payload": { "supportedVersions": [1] },
+      "type": "ready",
+      "v": 1
+    },
+    "name": "settings-ready",
+    "schema": "VoiceSettingsFrameMessage",
+    "valid": true
+  },
+  {
+    "contract": "C-P",
+    "expected": {
+      "dialogId": "33333333-3333-4333-8333-333333333333",
+      "messageId": "44444444-4444-4444-8444-444444444444",
+      "payload": {
+        "canonicalValues": {
+          "fixedConfig": {
+            "speech": { "credentialSlot": "speech", "model": "example-model", "service": "example-service" }
+          },
+          "mutableConfig": { "voice": "example-voice" },
+          "profileId": "example-profile"
+        },
+        "revision": 2,
+        "secretStatus": { "optional": "missing", "speech": "present" }
+      },
+      "type": "saved",
+      "v": 1
+    },
+    "input": {
+      "dialogId": "33333333-3333-4333-8333-333333333333",
+      "messageId": "44444444-4444-4444-8444-444444444444",
+      "payload": {
+        "canonicalValues": {
+          "fixedConfig": {
+            "speech": { "credentialSlot": "speech", "model": "example-model", "service": "example-service" }
+          },
+          "mutableConfig": { "voice": "example-voice" },
+          "profileId": "example-profile"
+        },
+        "revision": 2,
+        "secretStatus": { "optional": "missing", "speech": "present" }
+      },
+      "type": "saved",
+      "v": 1
+    },
+    "name": "settings-saved",
+    "schema": "VoiceSettingsHostMessage",
+    "valid": true
+  },
+  {
+    "contract": "C-P",
+    "input": {
+      "dialogId": "33333333-3333-4333-8333-333333333333",
+      "messageId": "44444444-4444-4444-8444-444444444444",
+      "payload": {
+        "canonicalValues": {
+          "fixedConfig": {
+            "speech": { "credentialSlot": "speech", "model": "example-model", "service": "example-service" }
+          },
+          "mutableConfig": { "voice": "example-voice" },
+          "profileId": "example-profile"
+        },
+        "revision": 2,
+        "secretStatus": { "optional": "missing", "speech": "present" }
+      },
+      "type": "saved",
+      "v": 1
+    },
+    "name": "frame-cannot-send-settings-saved",
+    "schema": "VoiceSettingsFrameMessage",
+    "valid": false
+  },
+  {
+    "contract": "C-P",
+    "input": {
+      "dialogId": "33333333-3333-4333-8333-333333333333",
+      "messageId": "44444444-4444-4444-8444-444444444444",
+      "payload": {
+        "canonicalValues": {
+          "fixedConfig": {
+            "speech": { "credentialSlot": "speech", "model": "example-model", "service": "example-service" }
+          },
+          "mutableConfig": { "voice": "example-voice" },
+          "profileId": "example-profile"
+        },
+        "revision": 2,
+        "secretStatus": { "speech": { "value": "fixture-replacement" } }
+      },
+      "type": "saved",
+      "v": 1
+    },
+    "name": "settings-saved-status-does-not-echo-secrets",
+    "schema": "VoiceSettingsHostMessage",
+    "valid": false
   }
 ]

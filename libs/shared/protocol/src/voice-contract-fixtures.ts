@@ -1,3 +1,5 @@
+import { VOICE_PLUGIN_CONTRACT_FIXTURES } from './voice-plugin-fixtures';
+
 const instanceId = '11111111-1111-4111-8111-111111111111';
 const callId = '33333333-3333-4333-8333-333333333333';
 const work = { type: 'work', instanceId, threadId: 'imported-thread' };
@@ -236,4 +238,5 @@ export const VOICE_CONTRACT_FIXTURES = [
     valid: false,
     input: { statusCode: 401, message: 'Unauthorized' },
   },
+  ...VOICE_PLUGIN_CONTRACT_FIXTURES,
 ] as const;
