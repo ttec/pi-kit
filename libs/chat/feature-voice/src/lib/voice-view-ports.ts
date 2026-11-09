@@ -1,0 +1,60 @@
+import type { VoiceSettingsSource } from '@pi-kit/settings/api';
+import type { DeliveryResult, VoiceChatRef, VoicePluginPolicy, VoiceWorkAssignment } from '@pi-kit/protocol';
+
+export interface VoiceConversationDetails {
+  readonly title: string;
+  readonly profile: string;
+  readonly hasPriorSession: boolean;
+  /** Already authorized, display-safe fields. Configuration payloads belong in the isolated dialog. */
+  readonly fixedFields: readonly { label: string; value: string }[];
+  readonly nextSessionPolicy?: VoicePluginPolicy;
+  readonly durationBilling?: true;
+}
+
+/** Reads the display metadata for the exact saved or active conversation. */
+export abstract class VoiceConversationPresentation {
+  abstract details(ref: VoiceChatRef): VoiceConversationDetails | undefined;
+}
+
+export type VoiceSettingsOpener = (ref: VoiceChatRef) => Promise<VoiceSettingsSource | undefined>;
+
+export type VoiceWorkCandidate = VoiceWorkAssignment['chat'];
+export type VoiceWorkRef = VoiceWorkCandidate['chatRef'];
+
+type TargetFailure = 'unavailable' | 'revoked' | 'unknown';
+type PersistentTarget = { status: 'ready'; chat: VoiceWorkCandidate } | { status: 'none' | TargetFailure };
+
+export interface VoiceWorkReceipt {
+  readonly delivery: DeliveryResult;
+  /** Authorized evidence already matched to this exact request and destination. */
+  readonly sdkEvidence?: 'accepted' | 'handled';
+  /** Independent run outcome already matched to this exact request and destination. */
+  readonly workOutcome?: 'finished' | 'error' | 'aborted';
+}
+
+export interface VoiceWorkActivity {
+  readonly access: 'ready' | 'loading' | TargetFailure;
+  readonly target: PersistentTarget;
+  readonly candidates: readonly VoiceWorkCandidate[];
+  readonly assignments: readonly VoiceWorkAssignment[];
+  /** The adapter applies the configured inactivity policy. Current or busy assignments remain visible. */
+  readonly inactiveAssignments?: readonly VoiceWorkAssignment[];
+  readonly receipts: readonly VoiceWorkReceipt[];
+}
+
+/** T34 binds the authorized routing projection. Choosing a destination never sends a work request. */
+export abstract class VoiceWorkRouting {
+  abstract activity(ref: VoiceChatRef): VoiceWorkActivity;
+  abstract setPersistentTarget(ref: VoiceChatRef, target: VoiceWorkRef): Promise<'confirmed' | TargetFailure>;
+  abstract refresh(ref: VoiceChatRef): void;
+  abstract openWork(ref: VoiceWorkRef): void;
+}
+
+export interface VoiceOneOffSelection {
+  readonly voice: VoiceChatRef;
+  readonly destination: VoiceWorkRef | undefined;
+}
+
+export function sameVoiceRef(left: VoiceChatRef | undefined, right: VoiceChatRef): boolean {
+  return left?.voiceChatId === right.voiceChatId && left.instanceId === right.instanceId;
+}

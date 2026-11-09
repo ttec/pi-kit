@@ -1,0 +1,141 @@
+@for (saved of selection(); track saved.ref.instanceId + '/' + saved.ref.voiceChatId) {
+  @let details = selectedDetails();
+  @let active = activeRef();
+  @let phase = store.phase();
+  @let fallback = 'chat.voiceConversationView.view.fallback' | transloco;
+  <div class="voice-surface">
+    <header class="voice-header">
+      <div class="min-w-0">
+        <p class="text-sm opacity-80">{{ 'chat.voiceConversationView.view.viewing' | transloco }}</p>
+        <h1 #heading tabindex="-1" class="text-xl font-semibold wrap-anywhere">{{ details?.title || fallback }}</h1>
+      </div>
+
+      @if (active && !viewingActive()) {
+        <div class="voice-active-strip" data-testid="voice-active-elsewhere">
+          <span class="min-w-0 wrap-anywhere text-sm font-medium">
+            {{
+              (audioLive()
+                ? 'chat.voiceConversationView.view.liveElsewhere'
+                : 'chat.voiceConversationView.view.activeElsewhere'
+              ) | transloco: { title: activeTitle() || fallback }
+            }}
+          </span>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" class="btn btn-sm" (click)="returnToVoice.emit(active)">
+              {{ 'chat.voiceConversationView.return.go' | transloco }}
+            </button>
+            <button type="button" class="btn btn-sm" [disabled]="phase === 'ending'" (click)="end()">
+              {{ 'chat.voiceConversationView.return.end' | transloco }}
+            </button>
+          </div>
+        </div>
+      } @else if (active) {
+        <p data-testid="voice-active-here" class="voice-active-strip text-sm font-medium">
+          {{
+            (audioLive() ? 'chat.voiceConversationView.view.live' : 'chat.voiceConversationView.view.activeHere')
+              | transloco
+          }}
+        </p>
+      }
+
+      <div class="voice-actions">
+        @if (store.reconcilingStart()) {
+          <p role="status" class="text-sm">{{ 'chat.voiceConversationView.view.checking' | transloco }}</p>
+        } @else if (phase === 'starting' || (store.pendingChat() && phase !== 'ending' && phase !== 'takeover')) {
+          <p role="status" class="text-sm">{{ 'chat.voiceConversationView.view.starting' | transloco }}</p>
+          <button #primary type="button" class="btn btn-sm" data-testid="voice-cancel-start" (click)="cancel()">
+            {{ 'chat.voiceConversationView.view.cancel' | transloco }}
+          </button>
+        } @else if (phase === 'ending') {
+          <p role="status" class="text-sm">{{ 'chat.voiceConversationView.view.ending' | transloco }}</p>
+        } @else if (phase === 'connected' && viewingActive()) {
+          <button #primary type="button" class="btn btn-sm" data-testid="voice-end" (click)="end()">
+            {{ 'chat.voiceConversationView.view.end' | transloco }}
+          </button>
+        } @else if (phase !== 'takeover' && details && saved.status === 'ready') {
+          <button
+            #primary
+            type="button"
+            class="btn btn-sm btn-primary"
+            data-testid="voice-start"
+            (click)="start(saved.ref, details.hasPriorSession)"
+          >
+            {{
+              (details.hasPriorSession
+                ? 'chat.voiceConversationView.view.resume'
+                : 'chat.voiceConversationView.view.start'
+              ) | transloco
+            }}
+          </button>
+        }
+        @if (!details && saved.status === 'ready') {
+          <p class="text-sm" role="status">{{ 'chat.voiceConversationView.view.detailsUnavailable' | transloco }}</p>
+        }
+        @if (saved.status === 'unavailable') {
+          <button
+            #primary
+            type="button"
+            class="btn btn-sm"
+            data-testid="voice-reload-history"
+            (click)="reloadHistory(saved.ref)"
+          >
+            {{ 'chat.voiceConversationView.view.reloadHistory' | transloco }}
+          </button>
+        }
+      </div>
+      <pk-voice-session-controls
+        [takeoverTitle]="pendingTitle()"
+        [showTakeover]="true"
+        [showActivePrompts]="!!active && phase === 'connected'"
+        (restoreFocus)="focusPrimary()"
+        (endRequested)="end()"
+      />
+    </header>
+
+    <div class="voice-content">
+      <div class="voice-chat rounded-box border border-base-300 bg-base-100">
+        <copilot-chat-view
+          [hasExplicitThreadId]="true"
+          [autoScroll]="false"
+          [messageViewTemplate]="transcript"
+          [inputContainerTemplate]="composer"
+          [scrollToBottomButtonTemplate]="latest"
+          [featherTemplate]="empty"
+          [disclaimerTemplate]="empty"
+        />
+        <ng-template #transcript>
+          <pk-voice-transcript [status]="saved.status" [page]="saved.history" />
+        </ng-template>
+        <ng-template #composer>
+          <div class="voice-composer">
+            <pk-voice-composer [ref]="saved.ref" />
+          </div>
+        </ng-template>
+        <ng-template #latest let-scroll="onClick">
+          <button class="btn btn-sm" type="button" (click)="scroll()">
+            {{ 'chat.voiceConversationView.view.latest' | transloco }}
+          </button>
+        </ng-template>
+        <ng-template #empty></ng-template>
+      </div>
+
+      <aside class="voice-details">
+        @if (details) {
+          <div class="voice-card">
+            <pk-voice-profile
+              [ref]="saved.ref"
+              [details]="details"
+              [opener]="openSettings()"
+              (settingsSaved)="settingsSaved.emit($event)"
+            />
+          </div>
+        }
+        <div class="voice-card">
+          <pk-voice-work-activity [ref]="saved.ref" (oneOffChanged)="oneOffChanged.emit($event)" />
+        </div>
+      </aside>
+    </div>
+  </div>
+} @empty {
+  <p class="p-4 text-sm">{{ 'chat.voiceConversationView.view.waiting' | transloco }}</p>
+}

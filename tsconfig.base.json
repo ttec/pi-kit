@@ -52,6 +52,7 @@
       "@pi-kit/chat/ui/effort": ["./libs/chat/ui/src/effort.ts"],
       "@pi-kit/chat/feature-chat": ["./libs/chat/feature-chat/src/index.ts"],
       "@pi-kit/chat/feature-composer": ["./libs/chat/feature-composer/src/index.ts"],
+      "@pi-kit/chat/feature-voice": ["./libs/chat/feature-voice/src/index.ts"],
       "@pi-kit/chat/feature-interrupts": ["./libs/chat/feature-interrupts/src/index.ts"],
       "@pi-kit/chat/feature-genui": ["./libs/chat/feature-genui/src/index.ts"],
       "@pi-kit/review/api": ["./libs/review/api/src/index.ts"],
