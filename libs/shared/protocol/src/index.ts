@@ -59,3 +59,5 @@ export * from './voice-plugin';
 export * from './voice-session';
 export * from './voice-config-rest';
 export * from './work-delivery';
+export * from './voice-audio';
+export * from './voice-audio-framing';

@@ -30,6 +30,27 @@ function json(value) {
   return prettier.format(JSON.stringify(sorted(value)), { ...prettierConfig, parser: 'json' });
 }
 
+function checkedSemanticFixtures(fixtures) {
+  assert.ok(Array.isArray(fixtures) && fixtures.length > 0, 'Expected an array of semantic fixtures');
+  const serialized = JSON.stringify(fixtures);
+  assert.ok(Buffer.byteLength(serialized) <= 128 * 1024, 'Semantic fixture metadata exceeds its publication budget');
+  const parsed = JSON.parse(serialized);
+  assert.deepEqual(parsed, fixtures, 'Semantic fixtures must contain only lossless JSON data');
+  const names = new Set();
+  const label = /^[a-z][A-Za-z0-9-]{0,95}(?![\s\S])/;
+  for (const fixture of parsed) {
+    assert.ok(fixture && typeof fixture === 'object' && !Array.isArray(fixture), 'Expected a semantic fixture object');
+    const { kind, name } = fixture;
+    assert.ok(typeof kind === 'string' && label.test(kind), 'Invalid semantic fixture kind');
+    assert.ok(
+      typeof name === 'string' && label.test(name) && !names.has(name),
+      'Invalid or duplicate semantic fixture name',
+    );
+    names.add(name);
+  }
+  return parsed;
+}
+
 // Installed profile packages contribute their owned schemas and vectors to the C-P catalog.
 export async function createVoiceContractArtifacts(profileRegistrations = []) {
   const entry = join(compiled, 'voice-contracts.js');
@@ -101,6 +122,9 @@ export async function createVoiceContractArtifacts(profileRegistrations = []) {
       version: contract.version,
       limits: contract.limits,
       semanticRules: contract.semanticRules,
+      ...(contract.semanticFixtures === undefined
+        ? {}
+        : { semanticFixtures: checkedSemanticFixtures(contract.semanticFixtures) }),
       ...(contract.name === 'C-P' ? { pluginManifests: [...pluginManifests.values()] } : {}),
       schemas: schemaPairs,
     });

@@ -4,7 +4,9 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import { test } from 'node:test';
+import prettier from 'prettier';
 import { z } from 'zod';
+import prettierConfig from '../prettier.config.mjs';
 import { createVoiceContractArtifacts, verifyOrWriteVoiceContracts } from './voice-contracts.mjs';
 
 function withDirectory(run) {
@@ -24,7 +26,7 @@ test('exports deterministic schemas, normalized conformance vectors and content-
   const manifest = JSON.parse(first['manifest.json']);
   assert.deepEqual(
     manifest.contracts.map((contract) => contract.name),
-    ['C-0', 'C-H', 'C-P', 'C-L', 'C-D'],
+    ['C-0', 'C-H', 'C-P', 'C-L', 'C-D', 'C-A'],
   );
   for (const [file, hash] of Object.entries(manifest.files))
     assert.equal(createHash('sha256').update(first[file]).digest('hex'), hash);
@@ -42,6 +44,72 @@ test('exports deterministic schemas, normalized conformance vectors and content-
       assert.equal(pair.output.$schema, 'https://json-schema.org/draft/2020-12/schema');
     }
   }
+});
+
+test('includes binary and runtime observations in the C-A hash without changing prior contract publications', async () => {
+  const artifacts = await createVoiceContractArtifacts();
+  const manifest = JSON.parse(artifacts['manifest.json']);
+  const fixtures = JSON.parse(artifacts['fixtures.json']);
+  const priorFiles = new URL('../doc/voice/contracts/v1/', import.meta.url);
+  const checkedIn = JSON.parse(readFileSync(new URL('manifest.json', priorFiles), 'utf8'));
+  const checkedInFixtures = JSON.parse(readFileSync(new URL('fixtures.json', priorFiles), 'utf8'));
+  const previous = manifest.contracts.filter(({ name }) => name !== 'C-A');
+  assert.deepEqual(
+    previous,
+    checkedIn.contracts.filter(({ name }) => name !== 'C-A'),
+  );
+  assert.deepEqual(
+    fixtures.filter(({ contract }) => contract !== 'C-A'),
+    checkedInFixtures.filter(({ contract }) => contract !== 'C-A'),
+  );
+  for (const { file } of previous) assert.equal(artifacts[file], readFileSync(new URL(file, priorFiles), 'utf8'));
+
+  const audio = manifest.contracts.find(({ name }) => name === 'C-A');
+  const { semanticFixtures, ...withoutVectors } = JSON.parse(artifacts[audio.file]);
+  assert.ok(semanticFixtures.some(({ kind }) => kind === 'binary'));
+  assert.ok(semanticFixtures.some(({ kind }) => kind === 'desktopGrant'));
+  const fixtureJson = JSON.stringify(fixtures.filter(({ contract }) => contract === 'C-A'));
+  const withoutMetadata = await prettier.format(JSON.stringify(withoutVectors), { ...prettierConfig, parser: 'json' });
+  assert.notEqual(
+    audio.sha256,
+    createHash('sha256')
+      .update(withoutMetadata + '\n' + fixtureJson)
+      .digest('hex'),
+  );
+});
+
+test('publishes audio connection epoch checks and bounded ingress and sender-role observations', async () => {
+  const artifacts = await createVoiceContractArtifacts();
+  const audio = JSON.parse(artifacts['c-a.schemas.json']);
+  const fixtureByName = new Map(audio.semanticFixtures.map((fixture) => [fixture.name, fixture]));
+  const schemaByName = new Map(JSON.parse(artifacts['fixtures.json']).map((fixture) => [fixture.name, fixture]));
+
+  assert.deepEqual(audio.limits.streamControl, { maxBytes: 4096, messagesPerSecond: 20, messageBurst: 40 });
+  assert.ok(
+    audio.semanticRules.some(
+      (rule) => rule.includes('VoiceSidecarAudioBinding.audio') && rule.includes('must be absent'),
+    ),
+  );
+  for (const name of [
+    'audio-connection-missing-capture-epoch',
+    'audio-connection-missing-playback-epoch',
+    'audio-sidecar-connection-missing-epoch',
+    'audio-sidecar-connection-unnegotiated-epoch',
+  ])
+    assert.equal(schemaByName.get(name)?.valid, false, name);
+  for (const name of [
+    'pairing-first-control-too-large-before-decode',
+    'pairing-first-control-too-late',
+    'pairing-first-control-no-second-attempt',
+    'stream-control-too-large-before-decode',
+    'stream-control-rate-overflow',
+    'desktop-cannot-send-playback',
+    'sidecar-cannot-advance-playback-epoch',
+    'desktop-cannot-advance-playback-epoch',
+    'sidecar-audio-rejects-stale-control-identity',
+    'sidecar-audio-fences-on-control-loss',
+  ])
+    assert.equal(fixtureByName.get(name)?.expected, 'reject', name);
 });
 
 test('publishes plugin-owned candidate and strict canonical schemas with their conformance vectors', async () => {
