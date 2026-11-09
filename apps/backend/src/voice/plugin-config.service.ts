@@ -1,4 +1,5 @@
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { performance } from 'node:perf_hooks';
 import { Injectable } from '@nestjs/common';
 import {
   hasSameVoicePluginConfigBinding,
@@ -28,6 +29,7 @@ import {
   type VoiceConfigCommit,
   type VoiceConfigPlan,
   type VoiceConfigSaveResult,
+  type VoiceCleanupCursor,
 } from '../db/plugin-config.repository';
 import { SecretsService } from '../secrets/secrets.service';
 import { VoiceChatsService } from './voice-chats.service';
@@ -71,6 +73,22 @@ export interface VoiceConfigDialog {
   readonly settingsResourceId: string;
   readonly init: InitMessage;
 }
+
+export interface VoiceCleanupResult {
+  attempted: number;
+  pending: number;
+  failed: number;
+  inFlight: number;
+  saturated: boolean;
+  stopped: boolean;
+  hasMore: boolean;
+}
+interface NativeDeletion {
+  state: 'pending' | 'deleted' | 'failed';
+}
+// Unresolved native calls outlive a stopped service instance; the capacity limit belongs to this process.
+const nativeDeletions = new Map<string, NativeDeletion>();
+const deletionWaiters = new Set<() => void>();
 interface DialogContext {
   token: string;
   secretSlots: readonly string[];
@@ -111,6 +129,10 @@ function sameFingerprint(left: string, right: string): boolean {
 @Injectable()
 export class PluginConfigService {
   private readonly dialogs = new WeakMap<VoiceConfigDialog, DialogContext>();
+  private stopping = false;
+  private cleanupCursor: VoiceCleanupCursor = {};
+  private cleanupPass?: Promise<VoiceCleanupResult>;
+  private cleanupWake?: () => void;
 
   constructor(
     private readonly registry: VoicePluginRegistry,
@@ -121,6 +143,7 @@ export class PluginConfigService {
 
   /** Trusted host selection only. Transport adapters must never construct this binding from frame metadata. */
   open(input: unknown): VoiceConfigDialog {
+    this.requireRunning();
     const binding = bindingSchema.parse(input);
     if (binding.scope === 'voiceChat' && binding.mode === 'create' && !this.chats.ownsProject(binding.projectRef))
       throw new VoiceConfigConflict();
@@ -212,6 +235,7 @@ export class PluginConfigService {
 
   /** Host-only restoration input, with no replacement values or provider accounts. */
   binding(dialog: VoiceConfigDialog): DialogBinding {
+    this.requireRunning();
     const context = this.dialogs.get(dialog);
     if (!context) throw new VoiceConfigConflict();
     return structuredClone(context.binding);
@@ -220,12 +244,14 @@ export class PluginConfigService {
   close(dialog: VoiceConfigDialog): void {
     const context = this.dialogs.get(dialog);
     if (!context) return;
-    this.repository.closeDialog(context.binding.dialogId, context.token);
+    // The lifecycle owner must durably close handles before quiesce; after it, close only drops memory.
+    if (!this.stopping) this.repository.closeDialog(context.binding.dialogId, context.token);
     this.dialogs.delete(dialog);
   }
 
   /** Host-selected retention cutoff; operation receipts survive abandoned-dialog cleanup. */
   discardDialogsBefore(timestamp: number): void {
+    this.requireRunning();
     if (!Number.isSafeInteger(timestamp) || timestamp < 0) throw new Error('Invalid dialog retention cutoff.');
     this.repository.discardDialogsBefore(timestamp);
   }
@@ -239,6 +265,7 @@ export class PluginConfigService {
   }
 
   private async saveBound(dialog: VoiceConfigDialog, input: unknown): Promise<VoiceConfigSaveResult> {
+    this.requireRunning();
     const context = this.dialogs.get(dialog);
     const parsed = VoiceSettingsFrameMessageSchema.safeParse(input);
     if (
@@ -354,6 +381,7 @@ export class PluginConfigService {
           plan,
           Object.values(changes).some((change) => change.action === 'replace'),
         );
+        this.requireRunning();
         if (!(await this.matches(operation, identityRequest))) return this.failure(binding.dialogId, 'ID_CONFLICT');
         this.requireActiveDialog(context);
         if (operation.result) return operation.result;
@@ -366,6 +394,7 @@ export class PluginConfigService {
         const change = changes[slot];
         if (change.action !== 'replace') throw new VoiceConfigConflict();
         await this.secrets.writeVoiceVersion(account, change.value);
+        this.requireRunning();
         this.repository.readyCredential(commit, account);
       }
       const config = operation.plan.config;
@@ -390,7 +419,7 @@ export class PluginConfigService {
       if (!completed) throw new VoiceConfigConflict();
       return completed;
     } catch (error) {
-      if (commit) {
+      if (commit && !this.stopping) {
         try {
           this.repository.abandon(commit);
         } catch {
@@ -410,42 +439,143 @@ export class PluginConfigService {
     plan: VoiceConfigPlan,
     replacements: boolean,
   ): Promise<ConfigOperation> {
+    this.requireRunning();
     if (!replacements) return this.repository.claim(id, digest(input), undefined, plan);
     const account = this.repository.reserveIdentity(id);
     try {
       const key = randomBytes(32).toString('hex');
       await this.secrets.writeVoiceVersion(account, key);
+      this.requireRunning();
       this.repository.readyIdentity(account);
       return this.repository.claim(id, mac(input, key), account, plan);
     } catch (error) {
-      this.repository.retireIdentity(account);
+      if (!this.stopping) this.repository.retireIdentity(account);
       throw error;
     }
   }
 
   private requireActiveDialog(context: DialogContext): void {
+    this.requireRunning();
     if (!this.repository.dialogActive(context.binding.dialogId, context.token)) throw new VoiceConfigConflict();
   }
 
   private async matches(operation: ConfigOperation, input: unknown): Promise<boolean> {
+    this.requireRunning();
     const fingerprint = operation.identityAccount
       ? mac(input, await this.secrets.readVoiceIdentityKey(operation.identityAccount))
       : digest(input);
+    this.requireRunning();
     return sameFingerprint(operation.fingerprint, fingerprint);
   }
 
-  /** Explicit recovery/maintenance; tombstones stay retryable after partial deletion or a delayed old write. */
-  async cleanup(recover = false): Promise<{ pending: number }> {
-    if (recover) this.repository.recover();
-    let pending = 0;
-    for (const account of this.repository.claimCleanup()) {
-      try {
-        await this.secrets.deleteVoiceVersion(account);
-      } catch {
-        pending++;
-      }
+  /** Startup recovery is synchronous and durable, and never initiates native credential operations. */
+  recover(): void {
+    this.requireRunning();
+    this.repository.recover();
+  }
+
+  /** One-way fence. Close host handles first; after return no continuation may access the database. */
+  quiesce(): void {
+    this.stopping = true;
+    this.cleanupWake?.();
+  }
+
+  private requireRunning(): void {
+    if (this.stopping) throw new Error('Plugin configuration is stopping.');
+  }
+
+  /** Compatibility wrapper: one bounded maintenance pass, not a promise to drain all tombstones. */
+  async cleanup(recover = false): Promise<VoiceCleanupResult> {
+    if (recover) this.recover();
+    return this.cleanupBatch();
+  }
+
+  /** waitMs bounds asynchronous waiting/admission; JavaScript cannot preempt a synchronous native store call. */
+  async cleanupBatch(options: { limit?: number; waitMs?: number } = {}): Promise<VoiceCleanupResult> {
+    this.requireRunning();
+    const { limit = 32, waitMs = 250 } = options;
+    if (
+      !Number.isSafeInteger(limit) ||
+      limit < 1 ||
+      limit > 32 ||
+      !Number.isSafeInteger(waitMs) ||
+      waitMs < 1 ||
+      waitMs > 1000
+    )
+      throw new Error('Invalid cleanup budget.');
+    if (this.cleanupPass) return this.cleanupPass;
+    const pending = this.runCleanupBatch(limit, waitMs);
+    this.cleanupPass = pending;
+    try {
+      return await pending;
+    } finally {
+      if (this.cleanupPass === pending) this.cleanupPass = undefined;
     }
-    return { pending };
+  }
+
+  private async runCleanupBatch(limit: number, waitMs: number): Promise<VoiceCleanupResult> {
+    const deadline = performance.now() + waitMs;
+    const page = this.repository.claimCleanupBatch(this.cleanupCursor, limit);
+    this.cleanupCursor.operationAfter = page.operationAfter;
+    const selected = new Map<string, NativeDeletion>();
+    let index = 0;
+    let attempted = 0;
+    while (!this.stopping && performance.now() < deadline) {
+      while (index < page.accounts.length && !this.stopping && performance.now() < deadline) {
+        const account = page.accounts[index];
+        const existing = nativeDeletions.get(account);
+        if (existing) selected.set(account, existing);
+        else {
+          if (nativeDeletions.size >= 4) break;
+          const record: NativeDeletion = { state: 'pending' };
+          selected.set(account, record);
+          nativeDeletions.set(account, record);
+          attempted++;
+          // Completion callbacks own memory only, including after quiesce/database shutdown.
+          void this.secrets.deleteVoiceVersion(account).then(
+            () => this.finishDeletion(account, record, 'deleted'),
+            () => this.finishDeletion(account, record, 'failed'),
+          );
+        }
+        this.cleanupCursor.accountAfter = account;
+        index++;
+      }
+      const unresolved = [...selected.values()].some((record) => record.state === 'pending');
+      if (index === page.accounts.length && !unresolved) break;
+      if (this.stopping || performance.now() >= deadline) break;
+      await this.waitForCleanupChange(deadline);
+    }
+    if (index === page.accounts.length && !page.hasMoreAccounts) this.cleanupCursor.accountAfter = undefined;
+    const records = [...selected.values()];
+    return {
+      attempted,
+      pending: page.accounts.length - records.filter((record) => record.state === 'deleted').length,
+      failed: records.filter((record) => record.state === 'failed').length,
+      inFlight: nativeDeletions.size,
+      saturated: nativeDeletions.size >= 4,
+      stopped: this.stopping,
+      hasMore: index < page.accounts.length || page.hasMoreAccounts || page.hasMoreOperations,
+    };
+  }
+
+  private finishDeletion(account: string, record: NativeDeletion, state: 'deleted' | 'failed'): void {
+    record.state = state;
+    nativeDeletions.delete(account);
+    for (const wake of deletionWaiters) wake();
+  }
+
+  private waitForCleanupChange(deadline: number): Promise<void> {
+    return new Promise((resolve) => {
+      const wake = () => {
+        clearTimeout(timer);
+        deletionWaiters.delete(wake);
+        if (this.cleanupWake === wake) this.cleanupWake = undefined;
+        resolve();
+      };
+      const timer = setTimeout(wake, Math.max(0, deadline - performance.now()));
+      this.cleanupWake = wake;
+      deletionWaiters.add(wake);
+    });
   }
 
   private failure(

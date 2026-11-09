@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { performance } from 'node:perf_hooks';
 import { MemorySecretStore } from '@pi-kit/secret-store';
 import type { VoicePluginSecretStatus } from '@pi-kit/protocol';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -648,4 +649,277 @@ it('refuses a changed installed slot list instead of silently dropping a saved r
   expect(
     Object.keys(f.repository.getReferences(f.repository.getChatOwner(created.voiceChatRef!.voiceChatId)!)),
   ).toEqual(['speech']);
+});
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((yes, no) => {
+    resolve = yes;
+    reject = no;
+  });
+  return { promise, resolve, reject };
+}
+
+function observeMethods(target: object) {
+  return Object.entries(Object.getOwnPropertyDescriptors(Object.getPrototypeOf(target)))
+    .filter(([name, descriptor]) => name !== 'constructor' && typeof descriptor.value === 'function')
+    .map(([name]) => vi.spyOn(target as Record<string, (...args: unknown[]) => unknown>, name));
+}
+
+it.each(['identity-set', 'identity-read', 'credential-set'] as const)(
+  'quiesces a paused %s before database shutdown, for both native resolution and rejection',
+  async (stage) => {
+    for (const outcome of ['resolve', 'reject']) {
+      const f = setup();
+      const create = f.create();
+      const created = await f.service.save(
+        create,
+        candidate(create, undefined, { action: 'replace', value: 'old-provider-value' }),
+      );
+      const owner = f.repository.getChatOwner(created.voiceChatRef!.voiceChatId)!;
+      const active = f.repository.getReferences(owner).speech;
+      const dialog = f.service.open({
+        ...f.common,
+        scope: 'voiceChat',
+        mode: 'edit',
+        voiceChatRef: created.voiceChatRef!,
+        expectedRevision: 0,
+      });
+      const started = deferred<void>();
+      const native = deferred<void>();
+      const nativeSet = f.store.set.bind(f.store);
+      const nativeGet = f.store.get.bind(f.store);
+      const set = vi.spyOn(f.secrets.store, 'set').mockImplementation(async (account, value) => {
+        if (
+          (stage === 'identity-set' && account.startsWith('voice-identity-')) ||
+          (stage === 'credential-set' && account.startsWith('voice-credential-'))
+        ) {
+          started.resolve();
+          await native.promise;
+        }
+        nativeSet(account, value);
+      });
+      const get = vi.spyOn(f.secrets.store, 'get').mockImplementation(async (account) => {
+        if (stage === 'identity-read') {
+          started.resolve();
+          await native.promise;
+        }
+        return nativeGet(account);
+      });
+      const pending = f.service.save(
+        dialog,
+        candidate(dialog, dialog.init.payload.values, { action: 'replace', value: 'late-provider-value' }),
+      );
+      await started.promise;
+      f.service.close(dialog);
+      f.service.quiesce();
+      const calls = [...observeMethods(f.repository), ...observeMethods(f.chats)];
+      f.database.onApplicationShutdown();
+      if (outcome === 'resolve') native.resolve();
+      else native.reject(new Error('native rejection'));
+      expect((await pending).reply.type).toBe('saveFailed');
+      f.service.close(dialog);
+      expect(() => f.service.open(f.common)).toThrow();
+      expect(() => f.service.binding(dialog)).toThrow();
+      expect(() => f.service.discardDialogsBefore(Date.now())).toThrow();
+      expect(() => f.service.recover()).toThrow();
+      await expect(f.service.cleanupBatch()).rejects.toThrow();
+      expect((await f.service.save(dialog, candidate(dialog))).reply.type).toBe('saveFailed');
+      for (const call of calls) expect(call).not.toHaveBeenCalled();
+      set.mockRestore();
+      get.mockRestore();
+      const restarted = setup(f.dir, f.store);
+      expect(restarted.service.recover()).toBeUndefined();
+      await restarted.service.cleanupBatch();
+      expect(restarted.repository.getReferences(owner).speech).toBe(active);
+      expect(await restarted.store.get(active)).toBe('old-provider-value');
+      expect(restarted.chats.getConfig(created.voiceChatRef!)?.configRevision).toBe(0);
+    }
+  },
+);
+
+async function orphanIdentities(f: ReturnType<typeof setup>, count: number) {
+  const accounts: string[] = [];
+  for (let i = 0; i < count; i++) {
+    const account = f.repository.reserveIdentity(randomUUID());
+    await f.secrets.writeVoiceVersion(account, 'a'.repeat(64));
+    f.repository.retireIdentity(account);
+    accounts.push(account);
+  }
+  return accounts.sort();
+}
+
+it('recovers synchronously without native deletion and fairly cleans beyond failed and stalled early accounts', async () => {
+  const f = setup();
+  const accounts = await orphanIdentities(f, 13);
+  const stalled = deferred<void>();
+  const nativeDelete = f.store.delete.bind(f.store);
+  const attempted: string[] = [];
+  const remove = vi.spyOn(f.secrets.store, 'delete').mockImplementation(async (account) => {
+    attempted.push(account);
+    if (account === accounts[0]) {
+      await stalled.promise;
+      return nativeDelete(account);
+    }
+    if (account === accounts[1]) throw new Error('repeated native failure');
+    return nativeDelete(account);
+  });
+  expect(f.service.recover()).toBeUndefined();
+  expect(remove).not.toHaveBeenCalled();
+  for (let page = 0; page < 6; page++) {
+    const result = await f.service.cleanupBatch({ limit: 3, waitMs: 5 });
+    expect(result.attempted).toBeLessThanOrEqual(3);
+    expect(result.inFlight).toBeLessThanOrEqual(4);
+  }
+  expect(new Set(attempted)).toEqual(new Set(accounts));
+  expect(attempted.filter((account) => account === accounts[0])).toHaveLength(1);
+  expect(attempted.filter((account) => account === accounts[1]).length).toBeGreaterThan(1);
+  expect(
+    f.database.db.prepare("SELECT COUNT(*) AS n FROM voice_credential_versions WHERE state = 'tombstone'").get(),
+  ).toEqual({ n: accounts.length });
+  stalled.resolve();
+  await Promise.resolve();
+});
+
+it('caps unresolved deletion calls at four, joins overlapping batches, and recovers capacity without duplicate admission', async () => {
+  const f = setup();
+  const accounts = await orphanIdentities(f, 10);
+  const releases = new Map<string, ReturnType<typeof deferred<void>>>();
+  const nativeDelete = f.store.delete.bind(f.store);
+  const remove = vi.spyOn(f.secrets.store, 'delete').mockImplementation(async (account) => {
+    const gate = deferred<void>();
+    releases.set(account, gate);
+    await gate.promise;
+    return nativeDelete(account);
+  });
+  const first = f.service.cleanupBatch({ limit: 8, waitMs: 5 });
+  const overlapping = f.service.cleanupBatch({ limit: 8, waitMs: 5 });
+  expect(await overlapping).toEqual(await first);
+  expect(remove).toHaveBeenCalledTimes(4);
+  const saturated = await f.service.cleanupBatch({ limit: 8, waitMs: 5 });
+  expect(saturated.saturated).toBe(true);
+  expect(saturated.attempted).toBe(0);
+  expect(remove).toHaveBeenCalledTimes(4);
+  const another = setup();
+  await orphanIdentities(another, 1);
+  expect((await another.service.cleanupBatch({ waitMs: 5 })).attempted).toBe(0);
+  another.service.quiesce();
+  releases.get(accounts[0])!.resolve();
+  await Promise.resolve();
+  await Promise.resolve();
+  await f.service.cleanupBatch({ limit: 8, waitMs: 5 });
+  expect(remove).toHaveBeenCalledTimes(5);
+  expect(new Set(remove.mock.calls.map(([account]) => account)).size).toBe(5);
+  f.service.quiesce();
+  const calls = observeMethods(f.repository);
+  f.database.onApplicationShutdown();
+  for (const gate of releases.values()) gate.reject(new Error('late deletion rejection'));
+  await Promise.resolve();
+  await Promise.resolve();
+  await Promise.resolve();
+  for (const call of calls) expect(call).not.toHaveBeenCalled();
+});
+
+it('stops an active cleanup immediately on quiesce and keeps late deletion callbacks away from a closed database', async () => {
+  const f = setup();
+  await orphanIdentities(f, 6);
+  const native = deferred<void>();
+  const remove = vi.spyOn(f.secrets.store, 'delete').mockImplementation(async () => {
+    await native.promise;
+    return true;
+  });
+  const pending = f.service.cleanupBatch({ limit: 6, waitMs: 1000 });
+  f.service.quiesce();
+  const calls = observeMethods(f.repository);
+  f.database.onApplicationShutdown();
+  const stopped = await pending;
+  expect(stopped.stopped).toBe(true);
+  expect(remove).toHaveBeenCalledTimes(4);
+  native.resolve();
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(remove).toHaveBeenCalledTimes(4);
+  for (const call of calls) expect(call).not.toHaveBeenCalled();
+});
+
+it('checks the monotonic admission deadline again after a synchronous native call returns', async () => {
+  const f = setup();
+  await orphanIdentities(f, 6);
+  let now = 1000;
+  const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+  const nativeDelete = f.store.delete.bind(f.store);
+  const remove = vi.spyOn(f.secrets.store, 'delete').mockImplementation((account) => {
+    now += 20;
+    return nativeDelete(account);
+  });
+  try {
+    const result = await f.service.cleanupBatch({ limit: 6, waitMs: 10 });
+    expect(result.attempted).toBe(1);
+    expect(remove).toHaveBeenCalledTimes(1);
+    expect(result.hasMore).toBe(true);
+  } finally {
+    clock.mockRestore();
+  }
+});
+
+it('pages abandoned operation retirement while preserving active credentials and retained receipt keys', async () => {
+  const f = setup();
+  const create = f.create();
+  const saved = await f.service.save(
+    create,
+    candidate(create, undefined, { action: 'replace', value: 'retained-provider' }),
+  );
+  const before = (await f.store.list()).sort();
+  const nativeSet = f.store.set.bind(f.store);
+  const set = vi.spyOn(f.secrets.store, 'set').mockImplementation((account, value) => {
+    if (account.startsWith('voice-credential-')) throw new Error('native failure');
+    nativeSet(account, value);
+  });
+  for (let i = 0; i < 7; i++) {
+    const dialog = f.create();
+    expect(
+      (await f.service.save(dialog, candidate(dialog, undefined, { action: 'replace', value: 'abandoned-value' })))
+        .reply.type,
+    ).toBe('saveFailed');
+    f.service.close(dialog);
+  }
+  set.mockRestore();
+  for (let i = 0; i < 20; i++) await f.service.cleanupBatch({ limit: 2 });
+  expect(
+    f.database.db.prepare('SELECT COUNT(*) AS n FROM voice_config_operations WHERE result_json IS NULL').get(),
+  ).toEqual({ n: 0 });
+  expect((await f.store.list()).sort()).toEqual(before);
+  expect(f.chats.getConfig(saved.voiceChatRef!)?.configRevision).toBe(0);
+});
+
+it.each(['resolve', 'reject'])('fences terminal receipt identity-key replay on late native %s', async (outcome) => {
+  const f = setup();
+  const dialog = f.create();
+  const request = candidate(dialog, undefined, { action: 'replace', value: 'committed-provider-value' });
+  const saved = await f.service.save(dialog, request);
+  const native = deferred<void>();
+  const started = deferred<void>();
+  const nativeGet = f.store.get.bind(f.store);
+  const get = vi.spyOn(f.secrets.store, 'get').mockImplementation(async (account) => {
+    started.resolve();
+    await native.promise;
+    return nativeGet(account);
+  });
+  const pending = f.service.save(dialog, request);
+  await started.promise;
+  f.service.close(dialog);
+  f.service.quiesce();
+  const calls = [...observeMethods(f.repository), ...observeMethods(f.chats)];
+  f.database.onApplicationShutdown();
+  if (outcome === 'resolve') native.resolve();
+  else native.reject(new Error('native refusal'));
+  expect((await pending).reply.type).toBe('saveFailed');
+  for (const call of calls) expect(call).not.toHaveBeenCalled();
+  get.mockRestore();
+  const restarted = setup(f.dir, f.store);
+  restarted.service.recover();
+  await restarted.service.cleanupBatch();
+  expect(restarted.repository.getOperation(request.messageId)?.result).toEqual(saved);
+  expect(restarted.chats.getConfig(saved.voiceChatRef!)?.configRevision).toBe(0);
 });
