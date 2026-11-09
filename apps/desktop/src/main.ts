@@ -61,6 +61,7 @@ import { RemoteAccessIpc } from './remote-access-ipc';
 import { RemoteAccessSetup } from './remote-access-setup';
 import { SafeStorageEncryption } from './instance-key-encryption';
 import { VoiceSettingsGuard, configureVoiceSettingsConfinement } from './voice-settings-guard';
+import { mayAuthorizeAppRequest, voiceAudioWebSocketUrl } from './voice-audio-requests';
 
 /** Set by `pnpm run dev` to the Angular dev server. Unset in production: the static build is served. */
 const DEV_URL = process.env['PI_KIT_DEV_URL'];
@@ -630,11 +631,14 @@ function authorizeAppRequests({ url, token }: BackendEndpoint): void {
   session.defaultSession.webRequest.onBeforeRequest((details, callback) => {
     callback({ cancel: voiceSettingsGuard.blocksRequest(details) });
   });
-  session.defaultSession.webRequest.onBeforeSendHeaders({ urls: [`${url}/*`] }, (details, callback) => {
-    const headers = details.requestHeaders;
-    if ((headers['Origin'] ?? headers['origin']) === RENDERER_ORIGIN) headers['Authorization'] = `Bearer ${token}`;
-    callback({ requestHeaders: headers });
-  });
+  session.defaultSession.webRequest.onBeforeSendHeaders(
+    { urls: [`${url}/*`, voiceAudioWebSocketUrl(url)] },
+    (details, callback) => {
+      const headers = details.requestHeaders;
+      if (mayAuthorizeAppRequest(details, url, RENDERER_ORIGIN)) headers['Authorization'] = `Bearer ${token}`;
+      callback({ requestHeaders: headers });
+    },
+  );
 }
 
 /** Stops whichever host owns the data folder and waits until it is gone. */

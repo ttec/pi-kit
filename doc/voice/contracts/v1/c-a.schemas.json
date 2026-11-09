@@ -13,10 +13,18 @@
     "grantLifetimeMs": 30000,
     "headerBytes": 28,
     "maxFrameBytes": 4828,
+    "nativeControl": {
+      "fragmentsPerMessage": 64,
+      "messageBurst": 8,
+      "messagesPerSecond": 4,
+      "pendingWireBytes": 8192,
+      "readChunkBytes": 4096
+    },
     "overflowLimit": 3,
     "overflowWindowMs": 10000,
     "pairingControlConnectionsPerProcess": 1,
     "pairingLifetimeMs": 60000,
+    "pairingProof": { "domain": "pi-kit:voice-sidecar-pairing:v1", "header": "x-pi-voice-pairing-proof" },
     "playbackQueueMs": 200,
     "playbackStartMs": 60,
     "playbackTargetMs": { "max": 100, "min": 40 },
@@ -30,6 +38,7 @@
     "reframingRemainderMs": 100,
     "relayQueueMsPerDirection": 200,
     "sampleBytes": 2,
+    "sidecarAudio": { "concurrentConnections": 64, "identitiesPerProcess": 4096, "pendingLifetimeMs": 5000 },
     "streamControl": { "maxBytes": 4096, "messageBurst": 40, "messagesPerSecond": 20 }
   },
   "schemas": {
@@ -1095,6 +1104,354 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema"
       }
     },
+    "VoiceSidecarAudioControl": {
+      "input": {
+        "$defs": {
+          "SessionRef": {
+            "additionalProperties": false,
+            "properties": {
+              "generation": { "maximum": 9007199254740991, "minimum": 1, "type": "integer" },
+              "sessionId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              },
+              "voiceChatRef": { "$ref": "#/$defs/VoiceChatRef" }
+            },
+            "required": ["voiceChatRef", "sessionId", "generation"],
+            "type": "object"
+          },
+          "VoiceAudioConnection": {
+            "additionalProperties": false,
+            "properties": {
+              "captureEpoch": { "const": 0, "type": "number" },
+              "connectionId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              },
+              "negotiation": { "$ref": "#/$defs/VoiceAudioNegotiation" },
+              "playbackEpoch": { "const": 0, "type": "number" },
+              "session": { "$ref": "#/$defs/SessionRef" }
+            },
+            "required": ["connectionId", "session", "negotiation"],
+            "type": "object"
+          },
+          "VoiceAudioFormat": {
+            "additionalProperties": false,
+            "properties": {
+              "captureBlockSamples": { "const": 480, "type": "number" },
+              "channels": { "const": 1, "type": "number" },
+              "codec": { "const": "pcm16le", "type": "string" },
+              "formatVersion": { "const": 1, "type": "number" },
+              "playbackMaxSamples": { "const": 2400, "type": "number" },
+              "sampleRateHz": { "const": 24000, "type": "number" }
+            },
+            "required": [
+              "formatVersion",
+              "codec",
+              "sampleRateHz",
+              "channels",
+              "captureBlockSamples",
+              "playbackMaxSamples"
+            ],
+            "type": "object"
+          },
+          "VoiceAudioGrant": {
+            "maxLength": 64,
+            "minLength": 64,
+            "pattern": "^[a-f0-9]{64}$",
+            "secret": true,
+            "type": "string"
+          },
+          "VoiceAudioHandshake": {
+            "additionalProperties": false,
+            "properties": {
+              "grant": { "$ref": "#/$defs/VoiceAudioGrant" },
+              "kind": { "const": "redeemAudioGrant", "type": "string" }
+            },
+            "required": ["kind", "grant"],
+            "type": "object"
+          },
+          "VoiceAudioNegotiation": {
+            "additionalProperties": false,
+            "properties": {
+              "directions": { "enum": ["capture", "playback", "duplex"], "type": "string" },
+              "format": { "$ref": "#/$defs/VoiceAudioFormat" },
+              "framingVersion": { "const": 1, "type": "number" }
+            },
+            "required": ["framingVersion", "format", "directions"],
+            "type": "object"
+          },
+          "VoiceChatRef": {
+            "additionalProperties": false,
+            "properties": {
+              "instanceId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              },
+              "voiceChatId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              }
+            },
+            "required": ["instanceId", "voiceChatId"],
+            "type": "object"
+          },
+          "VoiceSidecarAudioBinding": {
+            "additionalProperties": false,
+            "properties": {
+              "audio": { "$ref": "#/$defs/VoiceAudioConnection" },
+              "paired": { "$ref": "#/$defs/VoiceSidecarPairedConnection" }
+            },
+            "required": ["paired", "audio"],
+            "type": "object"
+          },
+          "VoiceSidecarAudioControl": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "binding": { "$ref": "#/$defs/VoiceSidecarAudioBinding" },
+                  "handshake": { "$ref": "#/$defs/VoiceAudioHandshake" },
+                  "kind": { "const": "bindAudio", "type": "string" }
+                },
+                "required": ["kind", "binding", "handshake"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "connectionId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "kind": { "const": "retireAudio", "type": "string" }
+                },
+                "required": ["kind", "connectionId"],
+                "type": "object"
+              }
+            ]
+          },
+          "VoiceSidecarPairedConnection": {
+            "additionalProperties": false,
+            "properties": {
+              "backendConnectionId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              },
+              "endpoint": {
+                "maxLength": 256,
+                "pattern": "^wss?:\\/\\/(?:127\\.0\\.0\\.1|\\[::1\\]):([1-9][0-9]{0,4})(?:\\/[a-zA-Z0-9_-]+)+(?![\\s\\S])",
+                "type": "string"
+              },
+              "processStartId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              }
+            },
+            "required": ["processStartId", "endpoint", "backendConnectionId"],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/VoiceSidecarAudioControl",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "output": {
+        "$defs": {
+          "SessionRef": {
+            "additionalProperties": false,
+            "properties": {
+              "generation": { "maximum": 9007199254740991, "minimum": 1, "type": "integer" },
+              "sessionId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              },
+              "voiceChatRef": { "$ref": "#/$defs/VoiceChatRef" }
+            },
+            "required": ["voiceChatRef", "sessionId", "generation"],
+            "type": "object"
+          },
+          "VoiceAudioConnection": {
+            "additionalProperties": false,
+            "properties": {
+              "captureEpoch": { "const": 0, "type": "number" },
+              "connectionId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              },
+              "negotiation": { "$ref": "#/$defs/VoiceAudioNegotiation" },
+              "playbackEpoch": { "const": 0, "type": "number" },
+              "session": { "$ref": "#/$defs/SessionRef" }
+            },
+            "required": ["connectionId", "session", "negotiation"],
+            "type": "object"
+          },
+          "VoiceAudioFormat": {
+            "additionalProperties": false,
+            "properties": {
+              "captureBlockSamples": { "const": 480, "type": "number" },
+              "channels": { "const": 1, "type": "number" },
+              "codec": { "const": "pcm16le", "type": "string" },
+              "formatVersion": { "const": 1, "type": "number" },
+              "playbackMaxSamples": { "const": 2400, "type": "number" },
+              "sampleRateHz": { "const": 24000, "type": "number" }
+            },
+            "required": [
+              "formatVersion",
+              "codec",
+              "sampleRateHz",
+              "channels",
+              "captureBlockSamples",
+              "playbackMaxSamples"
+            ],
+            "type": "object"
+          },
+          "VoiceAudioGrant": {
+            "maxLength": 64,
+            "minLength": 64,
+            "pattern": "^[a-f0-9]{64}$",
+            "secret": true,
+            "type": "string"
+          },
+          "VoiceAudioHandshake": {
+            "additionalProperties": false,
+            "properties": {
+              "grant": { "$ref": "#/$defs/VoiceAudioGrant" },
+              "kind": { "const": "redeemAudioGrant", "type": "string" }
+            },
+            "required": ["kind", "grant"],
+            "type": "object"
+          },
+          "VoiceAudioNegotiation": {
+            "additionalProperties": false,
+            "properties": {
+              "directions": { "enum": ["capture", "playback", "duplex"], "type": "string" },
+              "format": { "$ref": "#/$defs/VoiceAudioFormat" },
+              "framingVersion": { "const": 1, "type": "number" }
+            },
+            "required": ["framingVersion", "format", "directions"],
+            "type": "object"
+          },
+          "VoiceChatRef": {
+            "additionalProperties": false,
+            "properties": {
+              "instanceId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              },
+              "voiceChatId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              }
+            },
+            "required": ["instanceId", "voiceChatId"],
+            "type": "object"
+          },
+          "VoiceSidecarAudioBinding": {
+            "additionalProperties": false,
+            "properties": {
+              "audio": { "$ref": "#/$defs/VoiceAudioConnection" },
+              "paired": { "$ref": "#/$defs/VoiceSidecarPairedConnection" }
+            },
+            "required": ["paired", "audio"],
+            "type": "object"
+          },
+          "VoiceSidecarAudioControl": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "binding": { "$ref": "#/$defs/VoiceSidecarAudioBinding" },
+                  "handshake": { "$ref": "#/$defs/VoiceAudioHandshake" },
+                  "kind": { "const": "bindAudio", "type": "string" }
+                },
+                "required": ["kind", "binding", "handshake"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "connectionId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "kind": { "const": "retireAudio", "type": "string" }
+                },
+                "required": ["kind", "connectionId"],
+                "type": "object"
+              }
+            ]
+          },
+          "VoiceSidecarPairedConnection": {
+            "additionalProperties": false,
+            "properties": {
+              "backendConnectionId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              },
+              "endpoint": {
+                "maxLength": 256,
+                "pattern": "^wss?:\\/\\/(?:127\\.0\\.0\\.1|\\[::1\\]):([1-9][0-9]{0,4})(?:\\/[a-zA-Z0-9_-]+)+(?![\\s\\S])",
+                "type": "string"
+              },
+              "processStartId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              }
+            },
+            "required": ["processStartId", "endpoint", "backendConnectionId"],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/VoiceSidecarAudioControl",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "VoiceSidecarCaptureEpochReady": {
+      "input": {
+        "$defs": {
+          "VoiceSidecarCaptureEpochReady": {
+            "additionalProperties": false,
+            "properties": {
+              "kind": { "const": "captureEpochReady", "type": "string" },
+              "streamEpoch": { "maximum": 4294967295, "minimum": 1, "type": "integer" }
+            },
+            "required": ["kind", "streamEpoch"],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/VoiceSidecarCaptureEpochReady",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "output": {
+        "$defs": {
+          "VoiceSidecarCaptureEpochReady": {
+            "additionalProperties": false,
+            "properties": {
+              "kind": { "const": "captureEpochReady", "type": "string" },
+              "streamEpoch": { "maximum": 4294967295, "minimum": 1, "type": "integer" }
+            },
+            "required": ["kind", "streamEpoch"],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/VoiceSidecarCaptureEpochReady",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
     "VoiceSidecarPairedConnection": {
       "input": {
         "$defs": {
@@ -1260,6 +1617,38 @@
           }
         },
         "$ref": "#/$defs/VoiceSidecarPairingHandshake",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "VoiceSidecarPlaybackEpochReady": {
+      "input": {
+        "$defs": {
+          "VoiceSidecarPlaybackEpochReady": {
+            "additionalProperties": false,
+            "properties": {
+              "kind": { "const": "playbackEpochReady", "type": "string" },
+              "streamEpoch": { "maximum": 4294967295, "minimum": 1, "type": "integer" }
+            },
+            "required": ["kind", "streamEpoch"],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/VoiceSidecarPlaybackEpochReady",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "output": {
+        "$defs": {
+          "VoiceSidecarPlaybackEpochReady": {
+            "additionalProperties": false,
+            "properties": {
+              "kind": { "const": "playbackEpochReady", "type": "string" },
+              "streamEpoch": { "maximum": 4294967295, "minimum": 1, "type": "integer" }
+            },
+            "required": ["kind", "streamEpoch"],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/VoiceSidecarPlaybackEpochReady",
         "$schema": "https://json-schema.org/draft/2020-12/schema"
       }
     }
@@ -3579,7 +3968,157 @@
       "name": "queue-counts-incoming-block",
       "queuedSamples": 4321
     },
-    { "expected": "admit", "incomingSamples": 480, "kind": "queue", "name": "queue-at-capacity", "queuedSamples": 4320 }
+    {
+      "expected": "admit",
+      "incomingSamples": 480,
+      "kind": "queue",
+      "name": "queue-at-capacity",
+      "queuedSamples": 4320
+    },
+    {
+      "command": "redeem",
+      "elapsedMs": 5000,
+      "expected": "reject",
+      "kind": "sidecarAudioControl",
+      "name": "sidecar-bind-expires-at-exact-deadline",
+      "state": "pending"
+    },
+    {
+      "command": "bindAudio",
+      "elapsedMs": 1,
+      "expected": "reject",
+      "kind": "sidecarAudioControl",
+      "name": "sidecar-bind-refuses-used-identity",
+      "state": "retired"
+    },
+    {
+      "command": "redeem",
+      "elapsedMs": 1,
+      "expected": "reject",
+      "kind": "sidecarAudioControl",
+      "name": "sidecar-audio-refuses-consumed-secret",
+      "state": "active"
+    },
+    {
+      "command": "redeem",
+      "controlState": "lost",
+      "elapsedMs": 1,
+      "expected": "reject",
+      "kind": "sidecarAudioControl",
+      "name": "sidecar-bind-is-revoked-by-control-loss",
+      "state": "pending"
+    },
+    {
+      "command": "retireAudio",
+      "connectionId": "66666666-6666-4666-8666-666666666666",
+      "expected": "retire-exact-connection",
+      "independentConnectionId": "77777777-7777-4777-8777-777777777777",
+      "kind": "sidecarAudioControl",
+      "name": "sidecar-retire-preserves-independent-audio"
+    },
+    {
+      "control": { "kind": "playbackEpochReady", "streamEpoch": 1 },
+      "expected": "admit",
+      "kind": "sidecarPlaybackReady",
+      "name": "sidecar-playback-ready-matches-pending-epoch",
+      "pendingEpoch": 1
+    },
+    {
+      "control": { "kind": "playbackEpochReady", "streamEpoch": 2 },
+      "expected": "reject",
+      "kind": "sidecarPlaybackReady",
+      "name": "sidecar-playback-ready-cannot-skip-epoch",
+      "pendingEpoch": 1
+    },
+    {
+      "expected": "translate-to-desktop-epoch",
+      "kind": "sidecarCaptureReady",
+      "name": "sidecar-capture-overflow-before-ready",
+      "readyState": "not-started",
+      "reportedEpoch": 0,
+      "sentEpoch": 1
+    },
+    {
+      "expected": "ready-before-report",
+      "kind": "sidecarCaptureReady",
+      "name": "sidecar-capture-overflow-during-ready-drain",
+      "readyState": "started",
+      "reportedEpoch": 1,
+      "sentEpoch": 1
+    },
+    {
+      "control": { "kind": "captureEpochReady", "streamEpoch": 2 },
+      "expected": "reject",
+      "kind": "sidecarCaptureReady",
+      "name": "sidecar-capture-ready-cannot-skip-epoch",
+      "sentEpoch": 1
+    },
+    {
+      "control": { "kind": "captureEpochReady", "streamEpoch": 1 },
+      "expected": "no-cursor-or-write-commit",
+      "kind": "sidecarCaptureReady",
+      "name": "sidecar-capture-late-ready-after-terminal-report",
+      "sentEpoch": 1,
+      "terminal": true
+    },
+    {
+      "admission": "current",
+      "desktopWrite": "in-flight",
+      "expected": "finish-predecessor-then-one-report",
+      "kind": "sidecarTerminalDelivery",
+      "name": "sidecar-eof-preserves-accepted-desktop-terminal-order",
+      "sidecarAudio": "closed",
+      "terminalReport": "accepted"
+    },
+    {
+      "code": "bcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbc",
+      "endpoint": "ws://127.0.0.1:8013/control",
+      "expected": "admit-proof-only",
+      "kind": "sidecarPairingProof",
+      "name": "sidecar-pairing-proof-binds-physical-nonce",
+      "processStartId": "44444444-4444-4444-8444-444444444444",
+      "proof": "55970276234b81bda081a977ff11899517d2ce3454ac9f9efdc90d3ae5f96f1a",
+      "websocketKey": "dGhlIHNhbXBsZSBub25jZQ=="
+    },
+    {
+      "code": "bcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbc",
+      "endpoint": "ws://127.0.0.1:8013/control",
+      "expected": "reject",
+      "kind": "sidecarPairingProof",
+      "name": "sidecar-pairing-proof-rejects-other-physical-nonce",
+      "processStartId": "44444444-4444-4444-8444-444444444444",
+      "proof": "55970276234b81bda081a977ff11899517d2ce3454ac9f9efdc90d3ae5f96f1a",
+      "websocketKey": "AAAAAAAAAAAAAAAAAAAAAA=="
+    },
+    {
+      "elapsedMs": 0,
+      "expected": "retire",
+      "kind": "nativeControl",
+      "name": "native-ping-burst-rejects-next",
+      "received": 9
+    },
+    {
+      "expected": "retire",
+      "incomingBytes": 3,
+      "kind": "nativeControl",
+      "name": "native-write-counts-incoming-bytes",
+      "pendingBytes": 8190
+    },
+    {
+      "expected": "AUDIO_DISCONTINUITY",
+      "inFlightSamples": 480,
+      "incomingSamples": 480,
+      "kind": "sidecarReceiveQueue",
+      "name": "coalesced-capture-counts-held-echo",
+      "queuedSamples": 4320
+    },
+    {
+      "expected": "no-desktop-advance",
+      "kind": "sidecarPlaybackReady",
+      "name": "desktop-advance-waits-for-ready",
+      "pendingEpoch": 1,
+      "ready": false
+    }
   ],
   "semanticRules": [
     "Every Zod/JSON Schema parse checks shape and consistency. Issuer records, IDs, parsed metadata, booleans, brands and casts carry no authority by themselves. The receiving runtime must establish the authenticated local desktop principal and actual surface from trusted transport and ownership state.",
@@ -3602,7 +4141,14 @@
     "For each admitted connection and direction use dual token budgets, starting full once and replenished by monotonic elapsed time up to their burst capacities. Debit the sample count and complete binary message bytes, including the PKAU header, before admission; reject if either budget lacks credit. The PCM rate is 24000 samples or 48000 payload bytes per second with a 4800-sample burst (200 ms). One-sample playback costs 30 binary message bytes; the worst legal overhead yields 720000 binary message bytes per second and a 144000-byte burst. These count message bytes and exclude WebSocket/TLS transport envelopes. Normal capture is 50 packets per second. Interruption and epoch changes do not refill the budgets.",
     "Bound capture/send and each relay direction to 200 ms, including the incoming block. Reframing keeps at most 100 ms of remainder. Playback starts after 60 ms of buffered audio (target range 40–100 ms); its 200 ms hard limit includes scheduled unplayed samples and the arriving block. Overflow stops affected output, clears the affected queue and reports AUDIO_DISCONTINUITY while preserving the conversation for audio reconnect. Three overflows within 10 seconds abort the measurement. Do not persist raw audio.",
     "The capture port is injected for one authenticated surface. Both live voice and dictation acquire it before device access, fail as busy when held, and release only their own claim idempotently. It has no cross-surface session ownership, persistence or grant authority. T22 uses a fixture, T31 owns the surface arbiter, and T34 integrates both modes.",
-    "Binary vectors expand hex into exact bytes then append trailingZeroBytes zero bytes. Binary expectedHeader null means reject framing. Stream and epoch vectors assume a current authenticated physical connection and trusted control; reconnect means the current packet is last and there is no next cursor. Grant, pairing and transport observations are inputs for runtime conformance tests, never wire messages or positive authority. T23 proves actual issuance, upgrade authentication, redemption, revocation and bounded transport; T24 measures the candidate."
+    "Binary vectors expand hex into exact bytes then append trailingZeroBytes zero bytes. Binary expectedHeader null means reject framing. Stream and epoch vectors assume a current authenticated physical connection and trusted control; reconnect means the current packet is last and there is no next cursor. Grant, pairing and transport observations are inputs for runtime conformance tests, never wire messages or positive authority. T23 proves actual issuance, upgrade authentication, redemption, revocation and bounded transport; T24 measures the candidate.",
+    "On paired control, bindAudio installs one fresh VoiceSidecarAudioBinding and one fresh VoiceAudioHandshake secret. The sidecar replies with the exact VoiceSidecarAudioBinding only after installation. The backend checks current desktop admission and limits the complete preparation to five seconds. The sidecar uses its own five-second monotonic expiry. The separate physical audio socket redeems that secret once, and the sidecar replies with the exact VoiceAudioConnection before stream effects. Refuse duplicate or conflicting IDs or secrets, unknown or retired capabilities and unsolicited or mismatched replies. An ordered partial write retires its connection. Keep at most 64 pending or active audio connections and 4096 distinct audio identities per process start; fail closed at capacity. One audio attempt per live session may be pending or active. Never reuse an ID or secret.",
+    "On the same paired control socket retireAudio revokes only its exact connection ID, including any pending secret and active stream; repeating it is harmless. Loss of that physical control revokes all its capabilities. All text on both physical sockets has an independent bound on raw bytes and received messages. After sending an authoritative playback advance, the backend drops any preceding ordered sidecar packets before the exact VoiceSidecarPlaybackEpochReady arrives on that audio socket. Sidecar clears old production before ready; only the backend assigns epochs. A ready acknowledgement cannot initiate a transition or certify provider behavior. The relay uses independent per-hop cursors, assigning downstream wire sequence at ordered commit after any discard.",
+    "Before sending the pairing code in first application control, the backend verifies that the exact /control upgrade peer knows it. A sidecar with a current unused code sets one x-pi-voice-pairing-proof response header. Its value is the lowercase 64-character hex HMAC-SHA256 using the 32 decoded code bytes as key. The message is UTF-8 encoding of pi-kit:voice-sidecar-pairing:v1, the exact endpoint, the process-start UUID and the actual request Sec-WebSocket-Key, joined with single LF bytes and no terminal LF. Backend compares in constant time using that physical request key and sends no code when the proof is absent, malformed or mismatched. The sidecar still validates and atomically consumes the first application pairing handshake. The proof alone establishes no control or audio capability.",
+    "Native WebSocket Ping and Pong are bounded separately on each physical connection before and after admission. Start with eight message credits, refill at four messages per second, and retire the socket on excess. Bound local pending wire writes to 8192 bytes including the next write. The sidecar checks automatically serialized native Pong writes before the transport can enqueue them. Cap receive processing chunks at 4096 bytes on the sidecar and bound a fragmented message to 64 fragments. The sidecar reserves binary capacity before its assembler, including incoming fragments, queued frames and the currently processed echo until its write drains. The over-budget frame is not enqueued and the affected audio connection stops with a bounded discontinuity report when its physical transport is still writable.",
+    "Playback advance is published to the desktop only after the exact ready acknowledgement is received on the bound sidecar audio connection. Before that barrier, clear old pending desktop playback and consume ordered old sidecar positions without forwarding. Commit the desktop advance before newly admitted playback on its ordered connection. Retirement or deadline of one binding cannot retire another on healthy paired control. A bounded retired-binding record can absorb one late exact acknowledgement; a duplicate, unknown or conflicting acknowledgement remains invalid.",
+    "After sending a desktop capture advance, hold new capture data and its final marker in the bounded sidecar writer until the exact VoiceSidecarCaptureEpochReady arrives on that audio socket. The sidecar reports its prior epoch if overflow prevents the ready write from starting. A started ready must drain before a report for the new epoch. An uncertain ready write retires the connection. Only the one matching sent transition can commit the backend cursor. Reject wrong-role, unsolicited, duplicate or mismatched ready while running. The backend translates an exact sidecar discontinuity to the current desktop epoch.",
+    "After validating a sidecar terminal discontinuity, seal audio effects and cancel both epoch barriers. Deliver one report in order after the single in-flight desktop write, while the desktop socket, session, paired control and host remain current. Sidecar audio EOF alone cannot revoke this bounded desktop delivery. Late audio and ready messages cannot commit new work. End the admission after delivery or write failure."
   ],
   "version": 1
 }

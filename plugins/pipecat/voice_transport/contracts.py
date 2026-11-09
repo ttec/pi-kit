@@ -1,0 +1,118 @@
+"""Pinned generated shape validation with explicit portable semantic checks."""
+
+import hashlib
+import json
+import re
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from jsonschema import Draft202012Validator, FormatChecker, ValidationError, validators
+
+
+ARTIFACTS = Path(__file__).resolve().parents[3] / "doc" / "voice" / "contracts" / "v1"
+DIALECT = "https://json-schema.org/draft/2020-12/schema"
+PINS = {
+    "C-0": ("9e2fbe42b5bdc6132852cd042cdd3beef1e59a2923b91bb01e80dd94347ab501",
+            "ae178391c3c006b283aa5f7f152c104c9a8b7e2ee713bf1c1637572fce0ce68f"),
+    "C-A": ("057c5c593a94edaf5be4c95efa13e1f9918c531842301033e4bf156b48eebf68",
+            "8c7b90a99fed7ff13043afb5bebabf6ea8492494b3dd2f010d9916a3908582ef"),
+    "C-H": ("8605fdd12bf3f82221fd0cb51805e5aabc2de10c1f3a3815f61c3c287e4708f3",
+            "6159b98bf375f7923dbfdc1f30e0d5c99090862367fc06c70324664c824d0f21"),
+    "C-L": ("6f49b3647d048e510f30f36d5e0fd0112dd43bd78074e106a0ac46d714514cab",
+            "e20164e06223d49f4c5d19885e3b3e26949aabd586c7195d10961ecbb25d50f1"),
+    "C-P": ("764de049d93e0bbfb1702afd398ad8f7ed68852175e5a53c96ab07bb807922c8",
+            "e71c19592506827853babaa93bfc2194e95a4fd7900ce6d09ca6124c36ee194f"),
+}
+AUDIO_SCHEMAS = frozenset({
+    "VoiceAudioConnection", "VoiceAudioHandshake", "VoiceAudioHeader", "VoiceAudioStreamControl",
+    "VoiceSidecarAudioBinding", "VoiceSidecarAudioControl", "VoiceSidecarPairedConnection",
+    "VoiceSidecarPairingBinding", "VoiceSidecarPairingHandshake", "VoiceSidecarPlaybackEpochReady",
+    "VoiceSidecarCaptureEpochReady",
+})
+
+
+class ContractError(ValueError):
+    """Generic rejection that can safely cross the adapter boundary."""
+
+
+def _pattern(_validator, pattern, value, _schema):
+    if isinstance(value, str):
+        # Generated JavaScript patterns in these bundles use ASCII digit/word classes and strict end anchors.
+        if pattern.endswith("$"):
+            pattern = pattern[:-1] + r"\Z"
+        if re.search(pattern, value, flags=re.ASCII) is None:
+            yield ValidationError("Invalid string pattern.")
+
+
+PortableValidator = validators.extend(Draft202012Validator, {"pattern": _pattern})
+
+
+class Contracts:
+    def __init__(self, root=ARTIFACTS):
+        manifest = json.loads((root / "manifest.json").read_bytes())
+        if manifest["formatVersion"] != 1 or manifest["schemaDialect"] != DIALECT:
+            raise ContractError("Unsupported contract manifest.")
+        records = {entry["name"]: entry for entry in manifest["contracts"]}
+        self._bundles = {}
+        self._validators = {}
+        for name, (digest, byte_digest) in PINS.items():
+            entry = records.get(name)
+            file = f"{name.lower()}.schemas.json"
+            if entry != {"name": name, "version": 1, "file": file, "sha256": digest}:
+                raise ContractError("Unsupported contract digest or version.")
+            raw = (root / file).read_bytes()
+            if hashlib.sha256(raw).hexdigest() != byte_digest or manifest["files"][file] != byte_digest:
+                raise ContractError("Contract artifact differs from the manifest.")
+            bundle = json.loads(raw)
+            if bundle["contract"] != name or bundle["version"] != 1:
+                raise ContractError("Unexpected contract bundle.")
+            self._bundles[name] = bundle
+        self.audio_limits = self._bundles["C-A"]["limits"]
+
+    def validate(self, contract, schema, value, *, version=1):
+        if type(version) is not int or version != 1 or contract != "C-A" or schema not in AUDIO_SCHEMAS:
+            raise ContractError("Unsupported contract boundary.")
+        key = (contract, schema)
+        if key not in self._validators:
+            entry = self._bundles[contract]["schemas"].get(schema)
+            if not entry or entry["input"].get("$schema") != DIALECT:
+                raise ContractError("Unsupported contract schema.")
+            self._validators[key] = PortableValidator(entry["input"], format_checker=FormatChecker())
+        try:
+            json.dumps(value, ensure_ascii=False, allow_nan=False).encode("utf-8")
+            self._validators[key].validate(value)
+            self._audio_semantics(schema, value)
+        except (UnicodeError, ValueError, ValidationError, RecursionError, TypeError):
+            raise ContractError("Invalid contract value.") from None
+        return value
+
+    def _audio_semantics(self, schema, value):
+        if schema in {"VoiceSidecarPairingBinding", "VoiceSidecarPairedConnection"}:
+            # Shape has already limited this to a literal loopback URL with an explicit port.
+            if urlsplit(value["endpoint"]).port is None:
+                raise ContractError("Invalid endpoint.")
+        if schema == "VoiceSidecarPairingBinding":
+            _lifetime(value, self.audio_limits["pairingLifetimeMs"])
+        if schema == "VoiceAudioConnection":
+            directions = value["negotiation"]["directions"]
+            if ("captureEpoch" in value) != (directions != "playback") or (
+                ("playbackEpoch" in value) != (directions != "capture")
+            ):
+                raise ContractError("Invalid initial epochs.")
+        if schema == "VoiceSidecarAudioBinding":
+            self._audio_semantics("VoiceSidecarPairedConnection", value["paired"])
+            self._audio_semantics("VoiceAudioConnection", value["audio"])
+        if schema == "VoiceSidecarAudioControl" and value["kind"] == "bindAudio":
+            self._audio_semantics("VoiceSidecarAudioBinding", value["binding"])
+        if schema == "VoiceAudioHeader" or (schema == "VoiceAudioStreamControl" and value["kind"] == "captureFinal"):
+            _offset(value["sampleOffset"])
+
+
+def _lifetime(value, maximum):
+    if not 0 < value["expiresAtMs"] - value["issuedAtMs"] <= maximum:
+        raise ContractError("Invalid capability lifetime.")
+
+
+def _offset(value):
+    if int(value) > 0xFFFFFFFFFFFFFFFF:
+        raise ContractError("Sample offset overflows u64.")

@@ -2,6 +2,7 @@ import { protocol, net } from 'electron';
 import { existsSync, statSync } from 'node:fs';
 import { join, normalize, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { voiceAudioWebSocketUrl } from './voice-audio-requests';
 
 export const APP_SCHEME = 'app';
 export const APP_ORIGIN = `${APP_SCHEME}://pi-kit`;
@@ -24,7 +25,7 @@ export function serveRenderer(root: string, backendUrl: string): void {
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "font-src 'self' https://fonts.gstatic.com",
     "img-src 'self' data:",
-    `connect-src 'self' ${backendUrl}`,
+    `connect-src 'self' ${backendUrl} ${voiceAudioWebSocketUrl(backendUrl)}`,
     // MCP Apps: only the backend's sandbox proxy may be framed, never a page the app does not serve.
     `frame-src ${backendUrl}`,
     "object-src 'none'",

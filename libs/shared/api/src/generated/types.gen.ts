@@ -2982,6 +2982,49 @@ export type VerifyPlan = {
     busy: boolean;
 };
 
+export type VoiceAudioFormat = {
+    formatVersion: 1;
+    codec: 'pcm16le';
+    sampleRateHz: 24000;
+    channels: 1;
+    captureBlockSamples: 480;
+    playbackMaxSamples: 2400;
+};
+
+export type VoiceAudioGrant = string;
+
+export type VoiceAudioGrantRequest = {
+    session: SessionRef;
+    negotiation: VoiceAudioNegotiation;
+};
+
+export type VoiceAudioGrantResult = {
+    grant: VoiceAudioGrant;
+    endpoint: string;
+    negotiation: VoiceAudioNegotiation;
+    expiresAtMs: number;
+};
+
+export type VoiceAudioInterruptRequest = {
+    session: SessionRef;
+    connectionId: string;
+};
+
+export type VoiceAudioInterruptResult = {
+    streamEpoch: number;
+};
+
+export type VoiceAudioNegotiation = {
+    framingVersion: 1;
+    format: VoiceAudioFormat;
+    directions: 'capture' | 'playback' | 'duplex';
+};
+
+export type VoiceAudioPairRequest = {
+    endpoint: string;
+    processStartId: string;
+};
+
 export type VoiceCapabilities = {
     ownerInstanceId: string;
     contracts: Array<{
@@ -3266,6 +3309,14 @@ export type VoiceSessionHeartbeatEvent = {
         [key: string]: never;
     };
 };
+
+export type VoiceSidecarPairedConnection = {
+    processStartId: string;
+    endpoint: string;
+    backendConnectionId: string;
+};
+
+export type VoiceSidecarPairingCode = VoiceAudioGrant;
 
 export type VoiceStartSessionCall = {
     v: 1;
@@ -3614,6 +3665,24 @@ export type McpServerCreateWritable = {
 export type PeerConnectWritable = {
     invitation: string;
     allowRelay: boolean;
+};
+
+export type VoiceAudioGrantRequestWritable = {
+    handle: string;
+    session: SessionRef;
+    negotiation: VoiceAudioNegotiation;
+};
+
+export type VoiceAudioInterruptRequestWritable = {
+    handle: string;
+    session: SessionRef;
+    connectionId: string;
+};
+
+export type VoiceAudioPairRequestWritable = {
+    endpoint: string;
+    processStartId: string;
+    code: VoiceSidecarPairingCode;
 };
 
 export type VoiceConfigCandidateWritable = {
@@ -10600,6 +10669,125 @@ export type HistoryToolOutputResponses = {
 };
 
 export type HistoryToolOutputResponse = HistoryToolOutputResponses[keyof HistoryToolOutputResponses];
+
+export type AudioSessionPairData = {
+    body: VoiceAudioPairRequestWritable;
+    path?: never;
+    query?: never;
+    url: '/api/voice-audio/pair';
+};
+
+export type AudioSessionPairErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Audio control JSON exceeds the size limit.
+     */
+    413: Problem;
+    /**
+     * Local audio sidecar pairing is unavailable.
+     */
+    503: Problem;
+};
+
+export type AudioSessionPairError = AudioSessionPairErrors[keyof AudioSessionPairErrors];
+
+export type AudioSessionPairResponses = {
+    /**
+     * OK
+     */
+    200: VoiceSidecarPairedConnection;
+};
+
+export type AudioSessionPairResponse = AudioSessionPairResponses[keyof AudioSessionPairResponses];
+
+export type AudioSessionGrantData = {
+    body: VoiceAudioGrantRequestWritable;
+    path?: never;
+    query?: never;
+    url: '/api/voice-audio/grant';
+};
+
+export type AudioSessionGrantErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * The live voice session is unavailable.
+     */
+    409: Problem;
+    /**
+     * Audio control JSON exceeds the size limit.
+     */
+    413: Problem;
+    /**
+     * The local audio sidecar is unavailable.
+     */
+    503: Problem;
+};
+
+export type AudioSessionGrantError = AudioSessionGrantErrors[keyof AudioSessionGrantErrors];
+
+export type AudioSessionGrantResponses = {
+    /**
+     * OK
+     */
+    200: VoiceAudioGrantResult;
+};
+
+export type AudioSessionGrantResponse = AudioSessionGrantResponses[keyof AudioSessionGrantResponses];
+
+export type AudioSessionInterruptData = {
+    body: VoiceAudioInterruptRequestWritable;
+    path?: never;
+    query?: never;
+    url: '/api/voice-audio/interrupt';
+};
+
+export type AudioSessionInterruptErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Playback is unavailable.
+     */
+    409: Problem;
+    /**
+     * Audio control JSON exceeds the size limit.
+     */
+    413: Problem;
+    /**
+     * Live voice is unavailable.
+     */
+    503: Problem;
+};
+
+export type AudioSessionInterruptError = AudioSessionInterruptErrors[keyof AudioSessionInterruptErrors];
+
+export type AudioSessionInterruptResponses = {
+    /**
+     * OK
+     */
+    200: VoiceAudioInterruptResult;
+};
+
+export type AudioSessionInterruptResponse = AudioSessionInterruptResponses[keyof AudioSessionInterruptResponses];
 
 export type AttendantStatusData = {
     body?: never;

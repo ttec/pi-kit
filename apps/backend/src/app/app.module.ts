@@ -76,6 +76,6 @@ const config = loadConfig();
     PeersModule,
   ],
   controllers: [HealthController, InstanceController, ...(config.dev ? [DevController] : [])],
-  providers: [ParentProcessMonitor, { provide: APP_GUARD, useClass: BearerTokenGuard }],
+  providers: [ParentProcessMonitor, BearerTokenGuard, { provide: APP_GUARD, useExisting: BearerTokenGuard }],
 })
 export class AppModule {}

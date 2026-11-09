@@ -90,6 +90,14 @@ interface SurfaceReservation {
   predecessor?: Runtime;
 }
 
+export interface VoiceRuntimeLease {
+  readonly session: Readonly<SessionRef>;
+  readonly surfaceId: string;
+  readonly principalId: string;
+  assertCurrent(): void;
+  onRevoke(callback: () => void): () => void;
+}
+
 /** Owns live runtime provenance and asynchronous lifetime; durable ownership remains in T12. */
 @Injectable()
 export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
@@ -122,6 +130,21 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
     this.ready = true;
     this.timer = setInterval(() => this.maintain(), 250);
     this.timer.unref();
+  }
+
+  /** Give a local transport a lifetime fence after T14 has assigned ownership to this exact surface. */
+  leaseLocalRuntime(request: Request, handle: string, session: SessionRef): VoiceRuntimeLease {
+    this.requireReady();
+    const surface = this.surfaces.resolve(request, handle);
+    const runtime = this.runtime(surface, session);
+    const current = runtime.authority.session;
+    return Object.freeze({
+      session: Object.freeze({ ...current, voiceChatRef: Object.freeze({ ...current.voiceChatRef }) }),
+      surfaceId: surface.surfaceId,
+      principalId: surface.epoch,
+      assertCurrent: () => this.assertRuntime(runtime),
+      onRevoke: (callback: () => void) => this.subscribeRevocation(runtime, callback),
+    });
   }
 
   start(request: Request, value: Start): Promise<z.infer<typeof VoiceStartSessionReplySchema>> {
@@ -416,11 +439,7 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
       },
       credential: (slot: string) => this.credential(runtime, slot),
       onRevoke: (callback: () => void) => {
-        this.assertRuntime(runtime);
-        runtime.revoke.add(callback);
-        return () => {
-          runtime.revoke.delete(callback);
-        };
+        return this.subscribeRevocation(runtime, callback);
       },
     });
   }
@@ -650,6 +669,13 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
       throw new VoiceRecordConflict('ID_CONFLICT');
     if (!runtime.endingProducerFailed) this.sessions.finish(runtime.authority, result.finish);
     this.reconcile();
+  }
+  private subscribeRevocation(runtime: Runtime, callback: () => void): () => void {
+    this.assertRuntime(runtime);
+    runtime.revoke.add(callback);
+    return () => {
+      runtime.revoke.delete(callback);
+    };
   }
   private revoke(runtime: Runtime): void {
     for (const callback of runtime.revoke) {
