@@ -8,6 +8,13 @@ import { AguiController } from './agui.controller';
 import { AguiService } from './agui.service';
 import { PiAgentRunner } from './pi-agent-runner';
 import { GenUiSandboxController } from './genui-sandbox.controller';
+import {
+  WorkDeliveryRuntime,
+  WorkDeliveryService,
+  WorkRetryIssuer,
+  unavailableWorkRuntime,
+  unavailableWorkRetryIssuer,
+} from './work-delivery.service';
 
 /**
  * The AG-UI module: CopilotKit's runtime route (`AguiController`, `AguiService`), the `PiAgentRunner` that runs pi
@@ -17,8 +24,14 @@ import { GenUiSandboxController } from './genui-sandbox.controller';
 @Module({
   imports: [PiModule, DbModule, ThreadsModule, McpModule, SnapshotsModule],
   controllers: [AguiController, GenUiSandboxController],
-  providers: [AguiService, PiAgentRunner],
+  providers: [
+    AguiService,
+    PiAgentRunner,
+    WorkDeliveryService,
+    { provide: WorkDeliveryRuntime, useValue: unavailableWorkRuntime },
+    { provide: WorkRetryIssuer, useValue: unavailableWorkRetryIssuer },
+  ],
   // `AguiService.runHeadless` starts a run without a browser (a skill verification thread); the runner takes the `pi-bg` agent's runner.
-  exports: [AguiService, PiAgentRunner],
+  exports: [AguiService, PiAgentRunner, WorkDeliveryService],
 })
 export class AguiModule {}

@@ -15,12 +15,13 @@
 // dist/stage/<platform>-<arch>/natives.json   the natives table of that target (module, file, where the binary came from)
 import { execFileSync } from 'node:child_process';
 import { constants, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createRequire, isBuiltin } from 'node:module';
+import { createRequire } from 'node:module';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { TRIPLES, dirSize, provisionNatives, tripleOf, verifyStaged } from './natives.mjs';
 import runtime from './backend-runtime.cjs';
+import { stageBackendEntrypoints } from './backend-entrypoints.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const { values } = parseArgs({
@@ -98,27 +99,13 @@ const baseRoot = join(stageRoot, '_base');
 rmSync(baseRoot, { recursive: true, force: true });
 const backendOut = join(baseRoot, 'backend');
 mkdirSync(backendOut, { recursive: true });
-cpSync(join(dist, 'apps/backend/main.js'), join(backendOut, 'main.js'));
+stageBackendEntrypoints(join(dist, 'apps/backend'), backendOut);
 cpSync(join(dist, 'apps/backend/migrations'), join(backendOut, 'migrations'), { recursive: true });
 cpSync(join(dist, 'apps/backend/assets'), join(backendOut, 'assets'), { recursive: true });
 // The pi packages that ship with the app: @pi-kit/learn, @pi-kit/meat-proxy and @pi-kit/computer-use. The backend adds them to the user's pi settings the first
 // time it starts (`pi list` shows them, `pi remove` takes one away).
 cpSync(join(dist, 'apps/backend/packages'), join(backendOut, 'packages'), { recursive: true });
 
-// Nx's generated package.json describes the source project graph, including
-// packages already bundled. The esbuild output graph is the runtime authority.
-const meta = JSON.parse(readFileSync(join(dist, 'apps/backend/meta.json'), 'utf8'));
-const main = Object.values(meta.outputs).find((output) => output.entryPoint === 'apps/backend/src/main.ts');
-if (!main) throw new Error('No backend main entry in esbuild metadata; build the backend before staging.');
-const external = main.imports.filter((entry) => entry.external && !isBuiltin(entry.path)).map((entry) => entry.path);
-const isPackage = (specifier, name) => specifier === name || specifier.startsWith(`${name}/`);
-const required = external.filter((specifier) => !runtime.optionalImports.some((name) => isPackage(specifier, name)));
-for (const specifier of required) {
-  if (![...runtime.nativePackages, ...runtime.optionalNativePackages].some((name) => isPackage(specifier, name)))
-    throw new Error(
-      `Unexpected runtime import ${specifier}: bundle its JavaScript or explicitly document why it must stay external.`,
-    );
-}
 // Core JavaScript comes from Nx/esbuild outputs. The self-contained keychain-store
 // vendor loader is provisioned with its native prebuild; no JavaScript dependency closure is copied.
 cpSync(join(dist, 'apps/backend-runtime/assets'), join(backendOut, 'assets'), { recursive: true });

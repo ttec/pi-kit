@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -52,6 +52,36 @@ function fakeKeyring(options: { failOn?: 'set' | 'load' } = {}) {
 }
 
 describe('the operating system store', () => {
+  it('reads existing keyring entries without mutation and preserves missing or locked state', () => {
+    const keyring = fakeKeyring();
+    keyring.data.set('pi-kit/pi-kit/db', 'original');
+    const store = new KeyringSecretStore(keyring.load, 'win32');
+    expect(store.getExisting('pi-kit/db')).toBe('original');
+    expect(store.getExisting('missing')).toBeUndefined();
+    expect([...keyring.data]).toEqual([['pi-kit/pi-kit/db', 'original']]);
+    const locked = new KeyringSecretStore(keyring.load, 'linux', () => true);
+    const priorCalls = keyring.calls.length;
+    expect(() => locked.getExisting('pi-kit/db')).toThrow(/locked/);
+    expect(keyring.calls).toHaveLength(priorCalls);
+  });
+
+  it('reads existing file/memory/no-store entries without creating or rewriting storage', () => {
+    const path = join(scratch(), 'missing', 'keys.json');
+    const file = new FileSecretStore(path);
+    expect(file.getExisting('pi-kit/db')).toBeUndefined();
+    expect(existsSync(path)).toBe(false);
+    file.set('pi-kit/db', 'original');
+    const bytes = readFileSync(path);
+    expect(file.getExisting('pi-kit/db')).toBe('original');
+    expect(readFileSync(path)).toEqual(bytes);
+    const memory = new MemorySecretStore();
+    memory.set('pi-kit/db', 'original');
+    expect(memory.getExisting('pi-kit/db')).toBe('original');
+    expect(memory.getExisting('missing')).toBeUndefined();
+    expect(memory.list()).toEqual(['pi-kit/db']);
+    expect(new NoSecretStore().getExisting()).toBeUndefined();
+  });
+
   it('names itself for the platform', () => {
     expect(osStoreLabel('darwin')).toBe('macOS Keychain');
     expect(osStoreLabel('win32')).toBe('Windows Credential Manager');

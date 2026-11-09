@@ -196,6 +196,12 @@ export class MacKeychainSecretStore implements SecretStore {
     return value;
   }
 
+  /** Never migrates a legacy key or creates an unattended copy; missing selected entries remain missing. */
+  getExisting(account: string): Promise<string | undefined> {
+    if (this.unattended) return this.readCopy(account);
+    return this.operate(account, async () => (await this.entry(account).get(account, 'string')) ?? undefined);
+  }
+
   private protectedGet(account: string): Promise<string | undefined> {
     return this.operate(account, async () => {
       const entry = this.entry(account);

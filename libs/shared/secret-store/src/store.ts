@@ -27,6 +27,8 @@ export interface SecretStore {
   /** An explicit user retry allows native access again after a failed operation. Does not probe. */
   retryAccess?(): void;
   get(account: string): StoreResult<string | undefined>;
+  /** Read only the selected existing entry: no credential/registry writes, migration, copying or store fallback. */
+  getExisting?(account: string): StoreResult<string | undefined>;
   set(account: string, value: string): StoreResult<void>;
   /** Whether there was an entry to delete. */
   delete(account: string): StoreResult<boolean>;
@@ -193,6 +195,10 @@ export class KeyringSecretStore implements SecretStore {
     return this.operate(account, () => this.entry(account).getPassword() ?? undefined);
   }
 
+  getExisting(account: string): string | undefined {
+    return this.operate(account, () => this.entry(account).getPassword() ?? undefined);
+  }
+
   set(account: string, value: string): void {
     this.operate(account, () => this.entry(account).setPassword(value));
   }
@@ -247,6 +253,10 @@ export class FileSecretStore implements SecretStore {
     return this.read()[account];
   }
 
+  getExisting(account: string): string | undefined {
+    return this.read()[account];
+  }
+
   set(account: string, value: string): void {
     this.write({ ...this.read(), [account]: value });
   }
@@ -276,6 +286,9 @@ export class MemorySecretStore implements SecretStore {
   get(account: string): string | undefined {
     return this.data.get(account);
   }
+  getExisting(account: string): string | undefined {
+    return this.data.get(account);
+  }
   set(account: string, value: string): void {
     this.data.set(account, value);
   }
@@ -296,6 +309,9 @@ export class NoSecretStore implements SecretStore {
     return false;
   }
   get(): undefined {
+    return undefined;
+  }
+  getExisting(): undefined {
     return undefined;
   }
   set(): never {
