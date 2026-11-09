@@ -58,3 +58,4 @@ export * from './chat-history';
 export * from './voice-plugin';
 export * from './voice-session';
 export * from './voice-config-rest';
+export * from './work-delivery';

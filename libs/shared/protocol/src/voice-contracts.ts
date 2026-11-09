@@ -1,4 +1,5 @@
 import { ProjectRefSchema, ThreadRefSchema } from './environments';
+import { WORK_DELIVERY_CONTRACT } from './work-delivery-contract';
 import {
   ChatRefSchema,
   DeliveryStatusSchema,
@@ -228,4 +229,5 @@ export const VOICE_CONTRACTS = [
       VoiceSessionActivity: VoiceSessionActivitySchema,
     },
   },
+  WORK_DELIVERY_CONTRACT,
 ] as const;
