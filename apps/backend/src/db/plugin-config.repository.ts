@@ -24,6 +24,18 @@ export interface VoiceConfigCommit {
   readonly operationId: string;
   readonly attemptId: string;
 }
+
+export interface VoiceCleanupCursor {
+  accountAfter?: string;
+  operationAfter?: string;
+}
+
+export interface VoiceCleanupPage {
+  accounts: string[];
+  hasMoreAccounts: boolean;
+  operationAfter?: string;
+  hasMoreOperations: boolean;
+}
 interface OperationRow {
   id: string;
   fingerprint: string;
@@ -330,20 +342,29 @@ export class PluginConfigRepository {
     });
   }
 
-  claimCleanup(): string[] {
+  claimCleanupBatch(cursor: VoiceCleanupCursor, limit: number): VoiceCleanupPage {
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 32) throw new Error('Invalid cleanup batch size.');
     return this.transaction(() => {
-      this.retireAbandoned();
-      // Permanent tombstones fence activation even while an asynchronous native delete is in progress.
-      this.db
+      const operations = this.db
+        .prepare('SELECT * FROM voice_config_operations WHERE result_json IS NULL AND id > ? ORDER BY id LIMIT ?')
+        .all(cursor.operationAfter ?? '', limit + 1) as OperationRow[];
+      const selectedOperations = operations.slice(0, limit);
+      this.retireOperations(selectedOperations);
+      const versions = this.db
         .prepare(
-          "UPDATE voice_credential_versions SET state = 'tombstone' WHERE state IN ('retired', 'live') AND NOT EXISTS (SELECT 1 FROM voice_credential_references r WHERE r.account = voice_credential_versions.account) AND NOT EXISTS (SELECT 1 FROM voice_config_operations o WHERE o.identity_account = voice_credential_versions.account)",
+          "SELECT account FROM voice_credential_versions WHERE account > ? AND state IN ('retired', 'live', 'tombstone') AND NOT EXISTS (SELECT 1 FROM voice_credential_references r WHERE r.account = voice_credential_versions.account) AND NOT EXISTS (SELECT 1 FROM voice_config_operations o WHERE o.identity_account = voice_credential_versions.account) ORDER BY account LIMIT ?",
         )
-        .run();
-      return (
-        this.db.prepare("SELECT account FROM voice_credential_versions WHERE state = 'tombstone'").all() as {
-          account: string;
-        }[]
-      ).map(({ account }) => account);
+        .all(cursor.accountAfter ?? '', limit + 1) as { account: string }[];
+      const accounts = versions.slice(0, limit).map(({ account }) => account);
+      // Permanent tombstones fence activation even while an asynchronous native delete is in progress.
+      for (const account of accounts)
+        this.db.prepare("UPDATE voice_credential_versions SET state = 'tombstone' WHERE account = ?").run(account);
+      return {
+        accounts,
+        hasMoreAccounts: versions.length > limit,
+        hasMoreOperations: operations.length > limit,
+        ...(operations.length > limit ? { operationAfter: selectedOperations.at(-1)?.id } : {}),
+      };
     });
   }
 
@@ -352,6 +373,10 @@ export class PluginConfigRepository {
     const rows = this.db
       .prepare('SELECT * FROM voice_config_operations WHERE result_json IS NULL')
       .all() as OperationRow[];
+    this.retireOperations(rows);
+  }
+
+  private retireOperations(rows: readonly OperationRow[]): void {
     for (const row of rows) {
       const plan = row.plan_json && (JSON.parse(row.plan_json) as VoiceConfigPlan);
       if (plan && this.dialogActive(plan.dialog.id, plan.dialog.token)) continue;
