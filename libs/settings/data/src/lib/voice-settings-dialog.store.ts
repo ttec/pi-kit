@@ -26,6 +26,7 @@ export interface VoiceSettingsSource {
   init: HostPayload<'init'>;
   save(candidate: FramePayload<'candidate'>, signal: AbortSignal): Promise<VoiceSettingsSaveResult>;
   options(request: FramePayload<'options'>, signal: AbortSignal): Promise<HostPayload<'optionsResult'>['options']>;
+  close?(): Promise<void>;
 }
 
 type Phase = 'loading' | 'ready' | 'collecting' | 'saving' | 'saved' | 'failed' | 'closed';
@@ -39,6 +40,7 @@ export const VoiceSettingsDialogStore = signalStore(
     let send: ((message: VoiceSettingsHostMessage) => void) | undefined;
     let seen = new Set<string>();
     let pendingChanges: FramePayload<'candidate'>['secretChanges'] | undefined;
+    let closeSource: (() => Promise<void>) | undefined;
     const clearChanges = (changes: FramePayload<'candidate'>['secretChanges'] | undefined) => {
       for (const change of Object.values(changes ?? {})) {
         if (change.action === 'replace') change.value = '';
@@ -58,6 +60,9 @@ export const VoiceSettingsDialogStore = signalStore(
     };
     const close = () => {
       generation++;
+      const release = closeSource;
+      closeSource = undefined;
+      if (release) void release().catch(() => undefined);
       abort?.abort();
       clearChanges(pendingChanges);
       pendingChanges = undefined;
@@ -79,6 +84,7 @@ export const VoiceSettingsDialogStore = signalStore(
       },
       start(source: VoiceSettingsSource, locale: LanguageCode, post: (message: VoiceSettingsHostMessage) => void) {
         close();
+        closeSource = source.close?.bind(source);
         const current = generation;
         const controller = new AbortController();
         abort = controller;
