@@ -4307,6 +4307,17 @@
       "unattendedHint": "Legt von jedem Schlüssel eine Kopie in deinem Schlüsselbund ab, die nur pi-kit ohne Touch ID lesen kann, damit der Hintergrunddienst nicht auf deinen Fingerabdruck wartet. Einschalten fragt einmal pro Schlüssel nach Touch ID; Ausschalten entfernt die Kopien.",
       "unattendedBusy": "Schlüsselkopien werden aktualisiert…",
       "unattendedFailed": "„Schlüssel lesen, während ich weg bin“ konnte nicht geändert werden: {{value1}}"
+    },
+    "voiceEditor": {
+      "optionsFailed": "Die Optionen konnten nicht geladen werden.",
+      "loading": "Einstellungen werden geladen…",
+      "saveFailed": "Die Einstellungen konnten nicht gespeichert werden. Prüfe die Felder und versuche es erneut.",
+      "save": "Speichern",
+      "cancel": "Schließen",
+      "saving": "Wird gespeichert…",
+      "unavailable": "Der isolierte Einstellungseditor ist nicht verfügbar. Schließe diesen Dialog und versuche es erneut in der Desktop-App.",
+      "title": "Einstellungen des Sprach-Plugins",
+      "saved": "Einstellungen gespeichert."
     }
   },
   "agents": {

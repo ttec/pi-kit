@@ -26,6 +26,7 @@ import { ThreadsModule } from '../threads/threads.module';
 import { TreeModule } from '../tree/tree.module';
 import { UpdateModule } from '../update/update.module';
 import { TranscribeModule } from '../transcribe/transcribe.module';
+import { VoiceSettingsModule } from '../voice-settings/voice-settings.module';
 import { BearerTokenGuard } from './auth.guard';
 import { loadConfig } from './config';
 import { ConfigModule } from './config.module';
@@ -62,6 +63,7 @@ const config = loadConfig();
     AguiModule,
     UpdateModule,
     TranscribeModule,
+    VoiceSettingsModule,
     AttendantModule,
     LearnModule,
     ScoreModule,

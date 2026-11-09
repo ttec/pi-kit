@@ -11,3 +11,5 @@ export * from './lib/local-runtime.store';
 export * from './lib/litellm.store';
 export * from './lib/background-service.store';
 export * from './lib/computer-use.store';
+export * from './lib/voice-settings-dialog.store';
+export * from './lib/voice-settings-channel';

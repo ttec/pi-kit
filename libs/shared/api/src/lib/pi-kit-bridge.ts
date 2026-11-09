@@ -79,6 +79,8 @@ export interface PiKitBridge {
   rejectRemotePairing?(id: string): Promise<RemoteAccessStatus>;
   revokeRemoteDevice?(id: string): Promise<RemoteAccessStatus>;
   getBackendUrl(): Promise<string>;
+  /** Confirms main-process navigation and network confinement before a settings frame receives configuration. */
+  confirmVoiceSettingsFrame?(dialogId: string, resourceId: string): Promise<boolean>;
   /** Async native UI cache; undefined in development, where browser storage is used. */
   getUiStorage?(): Promise<Record<string, string> | undefined>;
   setUiStorage?(key: string, value: string): Promise<void>;

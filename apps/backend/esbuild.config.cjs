@@ -1,6 +1,7 @@
 const { readFile } = require('node:fs/promises');
 const ts = require('typescript');
 const { nativePackages, optionalImports } = require('../../scripts/backend-runtime.cjs');
+const { voiceSettingsRuntimePlugin } = require('./voice-settings-build.cjs');
 
 module.exports = {
   outExtension: { '.js': '.js' },
@@ -17,6 +18,7 @@ module.exports = {
   define: { 'import.meta.url': '__piKitModuleUrl' },
   banner: { js: 'const __piKitModuleUrl = require("node:url").pathToFileURL(__filename).href;' },
   plugins: [
+    voiceSettingsRuntimePlugin,
     {
       name: 'nest-decorator-metadata',
       setup(build) {
