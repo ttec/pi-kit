@@ -14,6 +14,7 @@ import { HistorySnapshots } from './history-snapshots';
 import { OutcomesController } from './outcomes.controller';
 import { OutcomesService } from './outcomes.service';
 import { ThreadStatusService } from './thread-status.service';
+import { StoredToolOutputService } from './stored-tool-output.service';
 import { ThreadsController } from './threads.controller';
 import { ThreadsService } from './threads.service';
 import { WorkspacesController } from './workspaces.controller';
@@ -44,7 +45,20 @@ import { WorkHistorySource } from './work-history-source.service';
       inject: [HistorySnapshots, WorkHistorySource],
       useFactory: (snapshots: HistorySnapshots, source: WorkHistorySource) => new ChatHistoryService(snapshots, source),
     },
+    {
+      provide: StoredToolOutputService,
+      inject: [HistorySnapshots, WorkHistorySource],
+      useFactory: (snapshots: HistorySnapshots, source: WorkHistorySource) =>
+        new StoredToolOutputService(snapshots, source),
+    },
   ],
-  exports: [ThreadsService, ThreadStatusService, WorktreeService, OutcomesService, ChatHistoryService],
+  exports: [
+    ThreadsService,
+    ThreadStatusService,
+    WorktreeService,
+    OutcomesService,
+    ChatHistoryService,
+    StoredToolOutputService,
+  ],
 })
 export class ThreadsModule {}
