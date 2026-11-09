@@ -15,6 +15,7 @@ import {
   type VoiceFinishSessionResult,
   type VoiceStartSessionResult,
 } from '@pi-kit/protocol';
+import type Database from 'better-sqlite3-multiple-ciphers';
 import { z } from 'zod';
 import { DatabaseService } from './database.service';
 import {
@@ -38,6 +39,26 @@ export interface VoicePluginAuthority {
   surfaceId: string;
   pluginId: string;
   fixedConfigHash: string;
+}
+interface StoredVoiceConfig {
+  pluginId: string;
+  profileId: string;
+  configSchemaVersion: number;
+  fixed_config: string;
+  mutable_config: string;
+  configRevision: number;
+  provenance: string;
+}
+interface SessionOwner {
+  generation: number;
+  session_id: string | null;
+}
+interface AudioAuthorityRow extends StoredVoiceConfig {
+  workspace_cwd: unknown;
+  instance_id: string | null;
+  record_json: string | null;
+  generation: number | null;
+  session_id: string | null;
 }
 type StartRequest = z.infer<typeof VoiceStartSessionParamsSchema>;
 type StartResult =
@@ -63,6 +84,7 @@ const SURFACE_ADMISSION_ALLOWANCE_MS = 5000;
  */
 export class VoiceSessionRepository {
   private admissions = new WeakMap<VoiceSurfaceAdmission, { startId: string; surfaceId: string }>();
+  private audioAuthorityRead?: Database.Statement<[sessionId: string, chatId: string], AudioAuthorityRow>;
   constructor(
     private readonly database: DatabaseService,
     private readonly guard: VoiceSessionWriteGuard,
@@ -285,12 +307,37 @@ export class VoiceSessionRepository {
 
   /** Clock-aware read fence; scheduled maintenance is not the authority for an active lease. */
   assertCurrent(authority: VoicePluginAuthority, ending = false): void {
-    const row = this.authorized(authority, true);
-    const now = this.guard.now();
-    if (row.status.state === 'starting' && now < row.startDeadline) return;
-    if (row.status.state === 'connected' && now < row.leaseUntil) return;
-    if (ending && row.status.state === 'ending' && row.end && now < row.end.deadline) return;
-    throw new VoiceWriteRejected('inactive');
+    this.assertDeadline(this.authorized(authority, true), ending);
+  }
+
+  /** Audio callback fence. False means the local chat or its known workspace is unavailable. */
+  assertCurrentAudio(authority: VoicePluginAuthority): boolean {
+    const session = SessionRefSchema.parse(authority.session);
+    const { instanceId, voiceChatId } = session.voiceChatRef;
+    // Reuse only the statement on this repository's owning connection. Each callback reads fresh rows.
+    this.audioAuthorityRead ??= this.database.db.prepare<[sessionId: string, chatId: string], AudioAuthorityRow>(
+      `SELECT c.plugin_id AS pluginId, c.profile_id AS profileId, c.config_schema_version AS configSchemaVersion,
+        c.fixed_config, c.mutable_config, c.config_revision AS configRevision, c.provenance,
+        w.cwd AS workspace_cwd, i.instance_id, s.record_json, o.session_id, o.generation
+      FROM voice_chats c
+      LEFT JOIN workspaces w ON w.cwd = c.project_cwd COLLATE BINARY AND w.forgotten = 0
+      LEFT JOIN instance_identity i ON i.singleton = 1
+      LEFT JOIN voice_sessions s ON s.session_id = ?
+      LEFT JOIN voice_session_owners o ON o.chat_id = c.id
+      WHERE c.id = ?`,
+    );
+    const raw = this.audioAuthorityRead.get(session.sessionId, voiceChatId);
+    if (!raw) return false;
+    const config = decodeConfig(raw);
+    if (typeof raw.workspace_cwd !== 'string') return false;
+    if (fixedVoiceConfigHash(config) !== authority.fixedConfigHash || raw.instance_id !== instanceId)
+      throw new VoiceWriteRejected('stale');
+    const row = raw.record_json === null ? undefined : decodeSession(raw.record_json);
+    // The record hash must equal the same authority hash just compared with the current config.
+    assertSessionBinding(row, session, authority);
+    if (!isCurrentOwner(raw, session)) throw new VoiceWriteRejected('stale');
+    this.assertDeadline(row, false);
+    return true;
   }
 
   /** Completes observed lifecycle evidence on the actual transition transaction. */
@@ -537,22 +584,8 @@ export class VoiceSessionRepository {
       config_schema_version AS configSchemaVersion, fixed_config, mutable_config, config_revision AS configRevision, provenance
       FROM voice_chats WHERE id = ?`,
       )
-      .get(chatId) as {
-      pluginId: string;
-      profileId: string;
-      configSchemaVersion: number;
-      fixed_config: string;
-      mutable_config: string;
-      configRevision: number;
-      provenance: string;
-    };
-    const { fixed_config, mutable_config, provenance, ...identityConfig } = config;
-    return VoicePluginConfigSnapshotSchema.parse({
-      ...identityConfig,
-      fixedConfig: JSON.parse(fixed_config),
-      mutableConfig: JSON.parse(mutable_config),
-      provenance: JSON.parse(provenance),
-    });
+      .get(chatId) as StoredVoiceConfig;
+    return decodeConfig(config);
   }
 
   private assign(start: StartRecord): void {
@@ -621,15 +654,8 @@ export class VoiceSessionRepository {
     this.assertLocalChat(session.voiceChatRef);
     const row = this.session(session.sessionId);
     const owner = this.owner(session.voiceChatRef.voiceChatId);
-    if (
-      !row ||
-      !sameSession(row.status.session, session) ||
-      row.surfaceId !== authority.surfaceId ||
-      row.config.pluginId !== authority.pluginId ||
-      row.fixedConfigHash !== authority.fixedConfigHash ||
-      (current && (owner?.session_id !== session.sessionId || owner.generation !== session.generation))
-    )
-      throw new VoiceWriteRejected('stale');
+    assertSessionBinding(row, session, authority);
+    if (current && !isCurrentOwner(owner, session)) throw new VoiceWriteRejected('stale');
     // Re-read immutable metadata as well as the server-bound assignment.
     if (fixedVoiceConfigHash(this.config(session.voiceChatRef.voiceChatId)) !== row.fixedConfigHash) {
       throw new VoiceWriteRejected('stale');
@@ -642,6 +668,14 @@ export class VoiceSessionRepository {
     this.transition(row, 'ending');
     row.end = { ...request, deadline: at + row.policy.endingSeconds * 1000 };
     this.saveSession(row);
+  }
+
+  private assertDeadline(row: SessionRecord, ending: boolean): void {
+    const now = this.guard.now();
+    if (row.status.state === 'starting' && now < row.startDeadline) return;
+    if (row.status.state === 'connected' && now < row.leaseUntil) return;
+    if (ending && row.status.state === 'ending' && row.end && now < row.end.deadline) return;
+    throw new VoiceWriteRejected('inactive');
   }
 
   private expire(row: SessionRecord): void {
@@ -688,7 +722,7 @@ export class VoiceSessionRepository {
   private owner(chatId: string) {
     return this.database.db
       .prepare('SELECT generation, session_id FROM voice_session_owners WHERE chat_id = ?')
-      .get(chatId) as { generation: number; session_id: string | null } | undefined;
+      .get(chatId) as SessionOwner | undefined;
   }
   private current(chatId: string) {
     const owner = this.owner(chatId);
@@ -701,12 +735,12 @@ export class VoiceSessionRepository {
           'SELECT s.record_json FROM voice_sessions s JOIN voice_session_owners o ON o.session_id = s.session_id',
         )
         .all() as { record_json: string }[]
-    ).map((row) => sessionRecordSchema.parse(JSON.parse(row.record_json)));
+    ).map((row) => decodeSession(row.record_json));
   }
   private session(id: string): SessionRecord | undefined {
     const row = this.database.db.prepare('SELECT record_json FROM voice_sessions WHERE session_id = ?').get(id) as
       { record_json: string } | undefined;
-    return row && sessionRecordSchema.parse(JSON.parse(row.record_json));
+    return row && decodeSession(row.record_json);
   }
   private startRecord(id: string): StartRecord | undefined {
     const row = this.database.db.prepare('SELECT record_json FROM voice_session_starts WHERE start_id = ?').get(id) as
@@ -731,6 +765,49 @@ export class VoiceSessionRepository {
       )
       .run(row.request.startId, row.request.voiceChatRef.voiceChatId, JSON.stringify(startRecordSchema.parse(row)));
   }
+}
+
+function decodeConfig({
+  pluginId,
+  profileId,
+  configSchemaVersion,
+  fixed_config,
+  mutable_config,
+  configRevision,
+  provenance,
+}: StoredVoiceConfig) {
+  return VoicePluginConfigSnapshotSchema.parse({
+    pluginId,
+    profileId,
+    configSchemaVersion,
+    fixedConfig: JSON.parse(fixed_config),
+    mutableConfig: JSON.parse(mutable_config),
+    configRevision,
+    provenance: JSON.parse(provenance),
+  });
+}
+
+function decodeSession(json: string): SessionRecord {
+  return sessionRecordSchema.parse(JSON.parse(json));
+}
+
+function assertSessionBinding(
+  row: SessionRecord | undefined,
+  session: SessionRef,
+  authority: VoicePluginAuthority,
+): asserts row is SessionRecord {
+  if (
+    !row ||
+    !sameSession(row.status.session, session) ||
+    row.surfaceId !== authority.surfaceId ||
+    row.config.pluginId !== authority.pluginId ||
+    row.fixedConfigHash !== authority.fixedConfigHash
+  )
+    throw new VoiceWriteRejected('stale');
+}
+
+function isCurrentOwner(owner: Pick<AudioAuthorityRow, 'session_id' | 'generation'> | undefined, session: SessionRef) {
+  return owner?.session_id === session.sessionId && owner.generation === session.generation;
 }
 
 function isTerminal(row: SessionRecord): boolean {
