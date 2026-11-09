@@ -139,7 +139,7 @@ const errorFields = {
   recovery: VoiceRecoverySchema,
   fieldErrors: z.array(VoiceFieldErrorSchema).optional(),
 };
-const sessionConflict = z
+export const VoiceSessionConflictErrorSchema = z
   .object({
     ...errorFields,
     code: z.literal('SESSION_CONFLICT'),
@@ -153,7 +153,7 @@ const sessionConflict = z
       .optional(),
   })
   .strict();
-const revisionConflict = z
+export const VoiceRevisionConflictErrorSchema = z
   .object({
     ...errorFields,
     code: z.literal('REVISION_CONFLICT'),
@@ -179,7 +179,12 @@ const ordinaryError = z
 
 /** HTTP authentication/validation errors still use Problem; this is the inner plugin/domain failure. */
 export const VoiceApiErrorSchema = z
-  .discriminatedUnion('code', [ordinaryError, sessionConflict, revisionConflict, historyChanged])
+  .discriminatedUnion('code', [
+    ordinaryError,
+    VoiceSessionConflictErrorSchema,
+    VoiceRevisionConflictErrorSchema,
+    historyChanged,
+  ])
   .meta({ id: 'VoiceApiError' });
 export type VoiceApiError = z.infer<typeof VoiceApiErrorSchema>;
 
@@ -192,14 +197,15 @@ export const VoiceContextFreeErrorSchema = z
   .meta({ id: 'VoiceContextFreeError' });
 export type VoiceContextFreeError = z.infer<typeof VoiceContextFreeErrorSchema>;
 
-export function voiceCallSchema<Op extends VoiceOperation, Params extends z.ZodType>(op: Op, params: Params) {
+export function voiceCallSchema<Op extends VoiceOperation, Params extends z.ZodType>(
+  op: Op,
+  params: Params,
+  maxBytes = VOICE_CONTROL_MAX_BYTES,
+) {
   return z
     .object({ v: z.literal(VOICE_PROTOCOL_VERSION), callId: z.uuid(), op: z.literal(op), params })
     .strict()
-    .refine(
-      (value) => utf8Length(JSON.stringify(value)) <= VOICE_CONTROL_MAX_BYTES,
-      'The control message is too large.',
-    );
+    .refine((value) => utf8Length(JSON.stringify(value)) <= maxBytes, 'The control message is too large.');
 }
 
 export function voiceReplySchema<Result extends z.ZodType, Failure extends z.ZodType>(
