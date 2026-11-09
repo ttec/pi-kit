@@ -18,6 +18,7 @@ import { z } from 'zod';
 import { InstanceRepository } from '../db/instance.repository';
 import { MetaRepository } from '../db/meta.repository';
 import { VoiceChatsRepository } from '../db/voice-chats.repository';
+import type { VoiceConfigCommit } from '../db/plugin-config.repository';
 
 // Reuse the snapshot's bounded JSON check while keeping revision assignment with the host.
 const canonicalConfig = z.pipe(
@@ -58,19 +59,26 @@ export class VoiceChatsService {
     private readonly meta: MetaRepository,
   ) {}
 
-  create(input: z.output<typeof createInput>): CreateVoiceChatResult {
+  ownsProject(ref: ProjectRef): boolean {
+    return ProjectRefSchema.parse(ref).instanceId === this.instance.instanceId;
+  }
+
+  create(input: z.output<typeof createInput>, commit?: VoiceConfigCommit): CreateVoiceChatResult {
     const { createId, projectRef, title, config } = createInput.parse(input);
     if (projectRef.instanceId !== this.instance.instanceId) throw new Error('The project belongs to another instance.');
     const snapshot = snapshotForWrite(config, 0);
-    const result = this.chats.create({
-      ...snapshot,
-      id: randomUUID(),
-      createId,
-      createFingerprint: createFingerprint({ projectRef, title, config }),
-      projectCwd: projectRef.cwd,
-      title,
-      createdAt: Date.now(),
-    });
+    const result = this.chats.create(
+      {
+        ...snapshot,
+        id: randomUUID(),
+        createId,
+        createFingerprint: createFingerprint({ projectRef, title, config }),
+        projectCwd: projectRef.cwd,
+        title,
+        createdAt: Date.now(),
+      },
+      commit,
+    );
     if (result.kind === 'idConflict') return result;
     return { kind: result.kind, chat: this.visible(result.row) };
   }
@@ -89,7 +97,7 @@ export class VoiceChatsService {
     return row && VoicePluginConfigSnapshotSchema.parse(row);
   }
 
-  updateConfig(input: z.output<typeof updateInput>): UpdateVoiceChatConfigResult {
+  updateConfig(input: z.output<typeof updateInput>, commit?: VoiceConfigCommit): UpdateVoiceChatConfigResult {
     const { voiceChatRef, expectedRevision, config } = updateInput.parse(input);
     const saved = this.getConfig(voiceChatRef);
     if (!saved) return { kind: 'notFound' };
@@ -99,7 +107,7 @@ export class VoiceChatsService {
     if (!hasSameVoicePluginConfigBinding(saved, config)) return { kind: 'bindingConflict' };
 
     const next = snapshotForWrite({ ...saved, mutableConfig: config.mutableConfig }, expectedRevision + 1);
-    if (this.chats.updateConfig(voiceChatRef.voiceChatId, expectedRevision, next)) {
+    if (this.chats.updateConfig(voiceChatRef.voiceChatId, expectedRevision, next, commit)) {
       return { kind: 'updated', config: next };
     }
     const latest = this.getConfig(voiceChatRef);

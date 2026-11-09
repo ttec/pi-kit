@@ -1,0 +1,651 @@
+import { randomUUID } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { MemorySecretStore } from '@pi-kit/secret-store';
+import type { VoicePluginSecretStatus } from '@pi-kit/protocol';
+import { afterEach, expect, it, vi } from 'vitest';
+import { z } from 'zod';
+import { DatabaseService } from '../db/database.service';
+import { InstanceRepository } from '../db/instance.repository';
+import { MetaRepository } from '../db/meta.repository';
+import { PluginConfigRepository } from '../db/plugin-config.repository';
+import { VoiceChatsRepository } from '../db/voice-chats.repository';
+import { SecretsService } from '../secrets/secrets.service';
+import { PluginConfigService } from './plugin-config.service';
+import { VoicePluginRegistry } from './plugin-registry';
+import { VoiceChatsService } from './voice-chats.service';
+
+const dispose: (() => void)[] = [];
+afterEach(() => {
+  for (const cleanup of dispose.splice(0).reverse()) cleanup();
+});
+const canonical = z.strictObject({
+  profileId: z.literal('fake'),
+  fixedConfig: z.strictObject({ model: z.string(), credentialSlot: z.literal('speech') }),
+  mutableConfig: z.strictObject({ voice: z.string() }),
+});
+
+function setup(directory?: string, store = new MemorySecretStore()) {
+  const dir = directory ?? mkdtempSync(join(tmpdir(), 'pk-plugin-config-'));
+  if (!directory) dispose.push(() => rmSync(dir, { recursive: true, force: true }));
+  const database = new DatabaseService({ dataDir: dir });
+  dispose.push(() => database.onApplicationShutdown());
+  const instance = new InstanceRepository(database);
+  const meta = new MetaRepository(database);
+  const chats = new VoiceChatsService(new VoiceChatsRepository(database), instance, meta);
+  const secrets = new SecretsService(store, { dataDir: dir }, database, meta);
+  const repository = new PluginConfigRepository(database);
+  const registry = new VoicePluginRegistry();
+  let defaultModel = 'model-one';
+  const normalize = vi.fn((input: unknown, _status: VoicePluginSecretStatus) =>
+    z
+      .strictObject({
+        profileId: z.literal('fake'),
+        fixedConfig: canonical.shape.fixedConfig.default({ model: defaultModel, credentialSlot: 'speech' }),
+        mutableConfig: canonical.shape.mutableConfig.default({ voice: 'voice-one' }),
+      })
+      .parse(input),
+  );
+  registry.register(
+    {
+      pluginId: 'fake-plugin',
+      pluginVersion: '1',
+      settingsResourceId: 'fake-editor',
+      profiles: [
+        {
+          profileId: 'fake',
+          configSchemaVersion: 1,
+          candidateSchemaId: 'FakeCandidate',
+          canonicalSchemaId: 'FakeCanonical',
+        },
+      ],
+    },
+    [{ profileId: 'fake', configSchemaVersion: 1, secretSlots: ['speech'], normalize, canonicalSchema: canonical }],
+  );
+  const service = new PluginConfigService(registry, chats, repository, secrets);
+  const common = {
+    dialogId: randomUUID(),
+    pluginId: 'fake-plugin',
+    profileId: 'fake',
+    configSchemaVersion: 1,
+    uiLanguage: 'en' as const,
+  };
+  const create = (extra = {}) =>
+    service.open({
+      ...common,
+      dialogId: randomUUID(),
+      scope: 'voiceChat',
+      mode: 'create',
+      createId: randomUUID(),
+      projectRef: { instanceId: instance.instanceId, cwd: '/project' },
+      title: 'Voice',
+      ...extra,
+    });
+  return {
+    dir,
+    store,
+    database,
+    instance,
+    repository,
+    registry,
+    service,
+    secrets,
+    chats,
+    common,
+    create,
+    normalize,
+    changeDefault: () => {
+      defaultModel = 'model-two';
+    },
+  };
+}
+
+function candidate(
+  dialog: { dialogId: string },
+  config: unknown = { profileId: 'fake' },
+  action: unknown = { action: 'keep' },
+) {
+  return {
+    v: 1,
+    dialogId: dialog.dialogId,
+    messageId: randomUUID(),
+    type: 'candidate',
+    payload: { config, secretChanges: { speech: action } },
+  };
+}
+
+it('normalizes once, persists canonical snapshots, and never reads credentials while opening', async () => {
+  const f = setup();
+  const read = vi.spyOn(f.store, 'get');
+  const dialog = f.create();
+  const request = candidate(dialog);
+  const saved = await f.service.save(dialog, request);
+  expect(saved.reply.type).toBe('saved');
+  expect(f.normalize).toHaveBeenCalledTimes(1);
+  expect(await f.service.save(dialog, request)).toEqual(saved);
+  expect(f.normalize).toHaveBeenCalledTimes(1);
+  f.changeDefault();
+  expect(f.chats.getConfig(saved.voiceChatRef!)?.fixedConfig.model).toBe('model-one');
+  const edit = f.service.open({
+    ...f.common,
+    scope: 'voiceChat',
+    mode: 'edit',
+    voiceChatRef: saved.voiceChatRef!,
+    expectedRevision: 0,
+  });
+  expect(edit.init.payload.secretStatus).toEqual({ speech: 'missing' });
+  expect(read).not.toHaveBeenCalled();
+  expect((await f.service.save(edit, candidate(edit))).reply.type).toBe('saveFailed');
+  expect(f.normalize).toHaveBeenCalledTimes(1);
+});
+
+it('rejects malformed canonical results, forged bindings and unknown or omitted secret slots', async () => {
+  const f = setup();
+  const dialog = f.create();
+  const message = candidate(dialog);
+  expect((await f.service.save({ ...dialog }, message)).reply.type).toBe('saveFailed');
+  expect((await f.service.save(dialog, { ...message, dialogId: randomUUID() })).reply.type).toBe('saveFailed');
+  expect(
+    (await f.service.save(dialog, { ...message, payload: { ...message.payload, secretChanges: {} } })).reply.type,
+  ).toBe('saveFailed');
+  expect(
+    (
+      await f.service.save(dialog, {
+        ...message,
+        payload: { ...message.payload, secretChanges: { other: { action: 'clear' } } },
+      })
+    ).reply.type,
+  ).toBe('saveFailed');
+  f.normalize.mockReturnValueOnce({
+    profileId: 'fake',
+    fixedConfig: { model: 'm', credentialSlot: 'speech' },
+    mutableConfig: { voice: 'v' },
+    unexpected: true,
+  } as never);
+  expect((await f.service.save(dialog, candidate(dialog))).reply.type).toBe('saveFailed');
+  expect(f.database.db.prepare('SELECT count(*) AS n FROM voice_chats').get()).toEqual({ n: 0 });
+});
+
+it('binds retry identity to replacement values, returns only statuses, and retains it after restart', async () => {
+  const f = setup();
+  const dialog = f.create();
+  const request = candidate(dialog, undefined, { action: 'replace', value: 'private-value-one' });
+  const saved = await f.service.save(dialog, request);
+  expect(saved.reply.type).toBe('saved');
+  expect(JSON.stringify(saved)).not.toContain('private-value');
+  expect(await f.service.save(dialog, request)).toEqual(saved);
+  expect(
+    (
+      await f.service.save(dialog, {
+        ...request,
+        payload: { ...request.payload, secretChanges: { speech: { action: 'replace', value: 'private-value-two' } } },
+      })
+    ).reply.type,
+  ).toBe('saveFailed');
+  const rows = f.database.db.prepare('SELECT * FROM voice_config_operations').all();
+  expect(JSON.stringify(rows)).not.toContain('private-value');
+  const second = setup(f.dir, f.store);
+  const restored = second.service.open(f.service.binding(dialog));
+  expect(await second.service.save(restored, request)).toEqual(saved);
+  expect(second.normalize).not.toHaveBeenCalled();
+});
+
+it('fails closed on credential denial and keeps legacy keep behavior separate', async () => {
+  const f = setup();
+  const keep = vi.spyOn(f.secrets, 'keep');
+  vi.spyOn(f.store, 'set').mockImplementation(() => {
+    throw new Error('denied private-value');
+  });
+  const dialog = f.create();
+  const result = await f.service.save(
+    dialog,
+    candidate(dialog, undefined, { action: 'replace', value: 'private-value' }),
+  );
+  expect(result.reply.type).toBe('saveFailed');
+  expect(JSON.stringify(result)).not.toContain('private-value');
+  expect(keep).not.toHaveBeenCalled();
+  expect(f.database.db.prepare('SELECT count(*) AS n FROM voice_chats').get()).toEqual({ n: 0 });
+});
+
+it('seeds defaults references without reading credentials and isolates later rotations', async () => {
+  const f = setup();
+  const defaults = f.service.open({ ...f.common, scope: 'pluginDefaults', mode: 'edit', expectedRevision: 0 });
+  expect(
+    (await f.service.save(defaults, candidate(defaults, undefined, { action: 'replace', value: 'default-secret' })))
+      .reply.type,
+  ).toBe('saved');
+  const read = vi.spyOn(f.store, 'get');
+  const chat = f.create({ defaultsRevision: 1 });
+  const saved = await f.service.save(chat, candidate(chat, chat.init.payload.values));
+  expect(saved.reply.type).toBe('saved');
+  expect(read).not.toHaveBeenCalled();
+  const stale = f.create({ defaultsRevision: 1 });
+  const edit = f.service.open({
+    ...f.common,
+    dialogId: randomUUID(),
+    scope: 'pluginDefaults',
+    mode: 'edit',
+    expectedRevision: 1,
+  });
+  expect(
+    (
+      await f.service.save(
+        edit,
+        candidate(
+          edit,
+          {
+            profileId: 'fake',
+            fixedConfig: { model: 'model-two', credentialSlot: 'speech' },
+            mutableConfig: { voice: 'other' },
+          },
+          { action: 'replace', value: 'rotated-secret' },
+        ),
+      )
+    ).reply.type,
+  ).toBe('saved');
+  expect((await f.service.save(stale, candidate(stale, stale.init.payload.values))).reply.type).toBe('saveFailed');
+  await f.service.cleanup();
+  expect(f.chats.getConfig(saved.voiceChatRef!)?.fixedConfig.model).toBe('model-one');
+  const values = await Promise.all((await f.store.list()).map((account) => f.store.get(account)));
+  expect(values).toContain('default-secret');
+  expect(values).toContain('rotated-secret');
+});
+
+it('revokes closed and expired bindings, including a pending native write and a reopened UUID', async () => {
+  const f = setup();
+  const dialog = f.create();
+  const hostBinding = f.service.binding(dialog);
+  const nativeSet = f.store.set.bind(f.store);
+  let release!: () => void;
+  let entered!: () => void;
+  const started = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  vi.spyOn(f.store, 'set').mockImplementation(async (account, value) => {
+    if (account.startsWith('voice-credential-')) {
+      entered();
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+    }
+    nativeSet(account, value);
+  });
+  const pending = f.service.save(dialog, candidate(dialog, undefined, { action: 'replace', value: 'late-secret' }));
+  await started;
+  f.service.close(dialog);
+  expect(() => f.service.open(hostBinding)).toThrow();
+  release();
+  expect((await pending).reply.type).toBe('saveFailed');
+  expect(f.database.db.prepare('SELECT count(*) AS n FROM voice_chats').get()).toEqual({ n: 0 });
+  f.service.discardDialogsBefore(Date.now() + 1);
+  const reopened = f.service.open(hostBinding);
+  expect((await f.service.save(dialog, candidate(dialog))).reply.type).toBe('saveFailed');
+  expect((await f.service.save(reopened, candidate(reopened))).reply.type).toBe('saved');
+});
+
+it('preserves the winning reference on competing edits and refuses another operation for one createId', async () => {
+  const f = setup();
+  const first = f.create();
+  const created = await f.service.save(
+    first,
+    candidate(first, undefined, { action: 'replace', value: 'original-secret' }),
+  );
+  const originalOwner = f.repository.getChatOwner(created.voiceChatRef!.voiceChatId)!;
+  const original = f.repository.getReferences(originalOwner).speech;
+  const duplicate = f.service.open({ ...f.service.binding(first), dialogId: randomUUID() });
+  expect(
+    (await f.service.save(duplicate, candidate(duplicate, undefined, { action: 'replace', value: 'duplicate-secret' })))
+      .reply.type,
+  ).toBe('saveFailed');
+  expect(f.repository.getReferences(originalOwner).speech).toBe(original);
+  const editBinding = {
+    ...f.common,
+    scope: 'voiceChat',
+    mode: 'edit',
+    voiceChatRef: created.voiceChatRef!,
+    expectedRevision: 0,
+  };
+  const left = f.service.open({ ...editBinding, dialogId: randomUUID() });
+  const right = f.service.open({ ...editBinding, dialogId: randomUUID() });
+  const results = await Promise.all([
+    f.service.save(left, candidate(left, left.init.payload.values, { action: 'replace', value: 'left-secret' })),
+    f.service.save(right, candidate(right, right.init.payload.values, { action: 'replace', value: 'right-secret' })),
+  ]);
+  expect(results.filter((result) => result.reply.type === 'saved')).toHaveLength(1);
+  expect(f.chats.getConfig(created.voiceChatRef!)?.configRevision).toBe(1);
+  const active = f.repository.getReferences(originalOwner).speech;
+  await f.service.cleanup(true);
+  expect(await f.store.get(active)).toBe(results[0].reply.type === 'saved' ? 'left-secret' : 'right-secret');
+  expect(await f.store.get(original)).toBeUndefined();
+});
+
+it('recovers a partial staged write after restart without changing the old usable reference', async () => {
+  const f = setup();
+  const first = f.create();
+  const created = await f.service.save(first, candidate(first, undefined, { action: 'replace', value: 'old-secret' }));
+  const owner = f.repository.getChatOwner(created.voiceChatRef!.voiceChatId)!;
+  const previous = f.repository.getReferences(owner).speech;
+  const edit = f.service.open({
+    ...f.common,
+    scope: 'voiceChat',
+    mode: 'edit',
+    voiceChatRef: created.voiceChatRef!,
+    expectedRevision: 0,
+  });
+  const request = candidate(edit, edit.init.payload.values, { action: 'replace', value: 'new-secret' });
+  const nativeSet = f.store.set.bind(f.store);
+  const set = vi.spyOn(f.store, 'set').mockImplementation((account, value) => {
+    nativeSet(account, value);
+    if (account.startsWith('voice-credential-')) throw new Error('failure after native write');
+  });
+  expect((await f.service.save(edit, request)).reply.type).toBe('saveFailed');
+  expect(f.repository.getReferences(owner).speech).toBe(previous);
+  expect(await f.store.get(previous)).toBe('old-secret');
+  set.mockRestore();
+  const reopened = setup(f.dir, f.store);
+  await reopened.service.cleanup(true);
+  const restored = reopened.service.open(f.service.binding(edit));
+  expect((await reopened.service.save(restored, request)).reply.type).toBe('saved');
+  expect(reopened.normalize).not.toHaveBeenCalled();
+  expect(await f.store.get(reopened.repository.getReferences(owner).speech)).toBe('new-secret');
+});
+
+it('keeps a delayed superseded write tombstoned and deletes it on a later cleanup', async () => {
+  const f = setup();
+  const dialog = f.create();
+  const request = candidate(dialog, undefined, { action: 'replace', value: 'delayed-secret' });
+  const nativeSet = f.store.set.bind(f.store);
+  let release!: () => void;
+  let entered!: () => void;
+  let delayedAccount = '';
+  const started = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  const set = vi.spyOn(f.store, 'set').mockImplementation(async (account, value) => {
+    if (account.startsWith('voice-credential-') && !delayedAccount) {
+      delayedAccount = account;
+      entered();
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+    }
+    nativeSet(account, value);
+  });
+  const pending = f.service.save(dialog, request);
+  await started;
+  const reopened = setup(f.dir, f.store);
+  await reopened.service.cleanup(true);
+  const restored = reopened.service.open(f.service.binding(dialog));
+  const winner = await reopened.service.save(restored, request);
+  expect(winner.reply.type).toBe('saved');
+  release();
+  expect((await pending).reply.type).toBe('saveFailed');
+  set.mockRestore();
+  expect(await f.store.get(delayedAccount)).toBe('delayed-secret');
+  await reopened.service.cleanup();
+  expect(await f.store.get(delayedAccount)).toBeUndefined();
+  const active = reopened.repository.getReferences(
+    reopened.repository.getChatOwner(winner.voiceChatRef!.voiceChatId)!,
+  ).speech;
+  expect(await f.store.get(active)).toBe('delayed-secret');
+});
+
+it('rolls back config and references together when completion fails, then replays a lost acknowledgement', async () => {
+  const f = setup();
+  const create = f.create();
+  const created = await f.service.save(
+    create,
+    candidate(create, undefined, { action: 'replace', value: 'initial-key' }),
+  );
+  const owner = f.repository.getChatOwner(created.voiceChatRef!.voiceChatId)!;
+  const previous = f.repository.getReferences(owner).speech;
+  const edit = f.service.open({
+    ...f.common,
+    scope: 'voiceChat',
+    mode: 'edit',
+    voiceChatRef: created.voiceChatRef!,
+    expectedRevision: 0,
+  });
+  const request = candidate(
+    edit,
+    { ...edit.init.payload.values, mutableConfig: { voice: 'changed-voice' } },
+    { action: 'replace', value: 'updated-key' },
+  );
+  f.database.db.exec(
+    "CREATE TRIGGER stop_commit BEFORE UPDATE OF result_json ON voice_config_operations BEGIN SELECT RAISE(ABORT, 'interrupted'); END",
+  );
+  expect((await f.service.save(edit, request)).reply.type).toBe('saveFailed');
+  expect(f.repository.getReferences(owner).speech).toBe(previous);
+  expect(f.chats.getConfig(created.voiceChatRef!)?.configRevision).toBe(0);
+  f.database.db.exec('DROP TRIGGER stop_commit');
+  const update = f.chats.updateConfig.bind(f.chats);
+  const interrupted = vi.spyOn(f.chats, 'updateConfig').mockImplementationOnce((...args) => {
+    update(...args);
+    throw new Error('lost acknowledgement after commit');
+  });
+  expect((await f.service.save(edit, request)).reply.type).toBe('saveFailed');
+  interrupted.mockRestore();
+  const restarted = setup(f.dir, f.store);
+  await restarted.service.cleanup(true);
+  const replay = await restarted.service.save(restarted.service.open(f.service.binding(edit)), request);
+  expect(replay.reply.type).toBe('saved');
+  expect(restarted.chats.getConfig(created.voiceChatRef!)?.configRevision).toBe(1);
+  expect(restarted.chats.getConfig(created.voiceChatRef!)?.mutableConfig.voice).toBe('changed-voice');
+  expect(await f.store.get(restarted.repository.getReferences(owner).speech)).toBe('updated-key');
+  expect(restarted.normalize).not.toHaveBeenCalled();
+});
+
+it('rejects changed replacement values while the original request is still staged', async () => {
+  const f = setup();
+  const dialog = f.create();
+  const message = candidate(dialog, undefined, { action: 'replace', value: 'first-value' });
+  const nativeSet = f.store.set.bind(f.store);
+  let release!: () => void;
+  let entered!: () => void;
+  const enteredStore = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  vi.spyOn(f.store, 'set').mockImplementation(async (account, value) => {
+    if (account.startsWith('voice-credential-')) {
+      entered();
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+    }
+    nativeSet(account, value);
+  });
+  const pending = f.service.save(dialog, message);
+  await enteredStore;
+  const conflict = await f.service.save(dialog, {
+    ...message,
+    payload: { ...message.payload, secretChanges: { speech: { action: 'replace', value: 'different-value' } } },
+  });
+  expect(conflict.reply.type === 'saveFailed' && conflict.reply.payload.code).toBe('ID_CONFLICT');
+  release();
+  expect((await pending).reply.type).toBe('saved');
+});
+
+it('rejects fixed mutation and plugin output that embeds a replacement credential', async () => {
+  const f = setup();
+  const create = f.create();
+  const created = await f.service.save(create, candidate(create));
+  const edit = f.service.open({
+    ...f.common,
+    scope: 'voiceChat',
+    mode: 'edit',
+    voiceChatRef: created.voiceChatRef!,
+    expectedRevision: 0,
+  });
+  const changed = { ...edit.init.payload.values, fixedConfig: { model: 'different', credentialSlot: 'speech' } };
+  expect((await f.service.save(edit, candidate(edit, changed))).reply.type).toBe('saveFailed');
+  expect(f.normalize).toHaveBeenCalledTimes(1);
+  const other = f.create();
+  f.normalize.mockReturnValueOnce({
+    profileId: 'fake',
+    fixedConfig: { model: 'secret-in-config', credentialSlot: 'speech' },
+    mutableConfig: { voice: 'voice' },
+  });
+  const result = await f.service.save(
+    other,
+    candidate(other, undefined, { action: 'replace', value: 'secret-in-config' }),
+  );
+  expect(result.reply.type).toBe('saveFailed');
+  expect(JSON.stringify(result)).not.toContain('secret-in-config');
+  expect(f.database.db.prepare('SELECT count(*) AS n FROM voice_chats').get()).toEqual({ n: 1 });
+});
+
+it('gives the authoritative validator prospective statuses for required and dependent options', async () => {
+  const f = setup();
+  const dialog = f.create();
+  f.normalize.mockImplementationOnce((input, status) => {
+    if (status.speech !== 'present') throw new Error('Required speech credential');
+    return canonical.parse(input);
+  });
+  expect((await f.service.save(dialog, candidate(dialog))).reply.type).toBe('saveFailed');
+  const canonicalValues = {
+    profileId: 'fake',
+    fixedConfig: { model: 'model-one', credentialSlot: 'speech' },
+    mutableConfig: { voice: 'valid-dependent-voice' },
+  };
+  f.normalize.mockImplementationOnce((input, status) => {
+    expect(status).toEqual({ speech: 'present' });
+    const parsed = canonical.parse(input);
+    if (parsed.fixedConfig.model === 'model-one' && parsed.mutableConfig.voice !== 'valid-dependent-voice')
+      throw new Error('Unsupported dependent voice');
+    return parsed;
+  });
+  expect(
+    (await f.service.save(dialog, candidate(dialog, canonicalValues, { action: 'replace', value: 'provider-key' })))
+      .reply.type,
+  ).toBe('saved');
+  expect(f.normalize).toHaveBeenCalledTimes(2);
+});
+
+it('keeps and clears credentials explicitly without reading values, and retains operation identity keys', async () => {
+  const f = setup();
+  const dialog = f.create();
+  const created = await f.service.save(
+    dialog,
+    candidate(dialog, undefined, { action: 'replace', value: 'clearable-key' }),
+  );
+  const owner = f.repository.getChatOwner(created.voiceChatRef!.voiceChatId)!;
+  const account = f.repository.getReferences(owner).speech;
+  const read = vi.spyOn(f.store, 'get');
+  const keep = f.service.open({
+    ...f.common,
+    scope: 'voiceChat',
+    mode: 'edit',
+    voiceChatRef: created.voiceChatRef!,
+    expectedRevision: 0,
+  });
+  expect((await f.service.save(keep, candidate(keep, keep.init.payload.values))).reply.type).toBe('saved');
+  expect(f.repository.getReferences(owner).speech).toBe(account);
+  const clear = f.service.open({
+    ...f.common,
+    dialogId: randomUUID(),
+    scope: 'voiceChat',
+    mode: 'edit',
+    voiceChatRef: created.voiceChatRef!,
+    expectedRevision: 1,
+  });
+  const cleared = await f.service.save(clear, candidate(clear, clear.init.payload.values, { action: 'clear' }));
+  expect(cleared.reply.type === 'saved' && cleared.reply.payload.secretStatus.speech).toBe('missing');
+  expect(read).not.toHaveBeenCalled();
+  await f.service.cleanup();
+  expect(await f.store.get(account)).toBeUndefined();
+  const identity = f.database.db
+    .prepare('SELECT identity_account FROM voice_config_operations WHERE identity_account IS NOT NULL')
+    .get() as { identity_account: string };
+  expect(await f.store.get(identity.identity_account)).toMatch(/^[0-9a-f]{64}$/);
+  expect(
+    f.database.db.prepare('SELECT count(*) AS n FROM voice_config_operations WHERE plan_json IS NOT NULL').get(),
+  ).toEqual({ n: 0 });
+});
+
+it('cleans the losing identity account without deleting the winning concurrent request key', async () => {
+  const f = setup();
+  const dialog = f.create();
+  const message = candidate(dialog, undefined, { action: 'replace', value: 'concurrent-key' });
+  const nativeSet = f.store.set.bind(f.store);
+  let release!: () => void;
+  let entered!: () => void;
+  let delayedAccount = '';
+  const started = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  vi.spyOn(f.store, 'set').mockImplementation(async (account, value) => {
+    if (account.startsWith('voice-identity-') && !delayedAccount) {
+      delayedAccount = account;
+      entered();
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+    }
+    nativeSet(account, value);
+  });
+  const pending = f.service.save(dialog, message);
+  await started;
+  const winner = await f.service.save(dialog, message);
+  expect(winner.reply.type).toBe('saved');
+  release();
+  expect(await pending).toEqual(winner);
+  await f.service.cleanup();
+  expect(await f.store.get(delayedAccount)).toBeUndefined();
+  expect(await f.service.save(dialog, message)).toEqual(winner);
+});
+
+it('fences cancelled saves after identity access and retires abandoned operation keys', async () => {
+  const f = setup();
+  const dialog = f.create();
+  const get = f.store.get.bind(f.store);
+  let release!: () => void;
+  let entered!: () => void;
+  const started = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  vi.spyOn(f.secrets.store, 'get').mockImplementation(async (account) => {
+    entered();
+    await new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return get(account);
+  });
+  const set = vi.spyOn(f.store, 'set');
+  const request = candidate(dialog, undefined, { action: 'replace', value: 'cancelled-key' });
+  const pending = f.service.save(dialog, request);
+  await started;
+  f.service.close(dialog);
+  release();
+  expect((await pending).reply.type).toBe('saveFailed');
+  expect(set.mock.calls.some(([account]) => account.startsWith('voice-credential-'))).toBe(false);
+  await f.service.cleanup(true);
+  expect(await f.store.list()).toEqual([]);
+  expect(f.repository.getOperation(request.messageId)).toBeUndefined();
+});
+
+it('refuses a changed installed slot list instead of silently dropping a saved reference', async () => {
+  const f = setup();
+  const dialog = f.create();
+  const created = await f.service.save(
+    dialog,
+    candidate(dialog, undefined, { action: 'replace', value: 'retained-key' }),
+  );
+  const selected = f.registry.get('fake-plugin', 'fake', 1)!;
+  const registry = new VoicePluginRegistry();
+  registry.register(selected.manifest, [{ ...selected.profile, secretSlots: [] }]);
+  const service = new PluginConfigService(registry, f.chats, f.repository, f.secrets);
+  expect(() =>
+    service.open({
+      ...f.common,
+      scope: 'voiceChat',
+      mode: 'edit',
+      voiceChatRef: created.voiceChatRef!,
+      expectedRevision: 0,
+    }),
+  ).toThrow();
+  expect(() => service.open(f.service.binding(dialog))).toThrow();
+  expect(
+    Object.keys(f.repository.getReferences(f.repository.getChatOwner(created.voiceChatRef!.voiceChatId)!)),
+  ).toEqual(['speech']);
+});

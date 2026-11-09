@@ -1,0 +1,62 @@
+import { Injectable } from '@nestjs/common';
+import {
+  VoicePluginManifestSchema,
+  VoicePluginSecretStatusSchema,
+  type VoicePluginConfigCandidate,
+  type VoicePluginManifest,
+  type VoicePluginSecretStatus,
+} from '@pi-kit/protocol';
+import type { z } from 'zod';
+
+export interface VoiceProfileValidator {
+  readonly profileId: string;
+  readonly configSchemaVersion: number;
+  readonly secretSlots: readonly string[];
+  /** The installed plugin owns required fields, dependent choices and all defaults. */
+  readonly normalize: (candidate: VoicePluginConfigCandidate, status: VoicePluginSecretStatus) => unknown;
+  /** Canonical validation must not supply defaults or transform the normalized result. */
+  readonly canonicalSchema: z.ZodType;
+}
+
+@Injectable()
+export class VoicePluginRegistry {
+  private readonly installed = new Map<
+    string,
+    { manifest: VoicePluginManifest; profiles: readonly VoiceProfileValidator[] }
+  >();
+
+  register(input: unknown, profiles: readonly VoiceProfileValidator[]): void {
+    const manifest = VoicePluginManifestSchema.parse(input);
+    if (this.installed.has(manifest.pluginId) || manifest.profiles.length !== profiles.length)
+      throw new Error('Invalid plugin registration.');
+    const registered = manifest.profiles.map((identity) => {
+      const matches = profiles.filter(
+        (profile) =>
+          profile.profileId === identity.profileId && profile.configSchemaVersion === identity.configSchemaVersion,
+      );
+      if (matches.length !== 1) throw new Error('Invalid profile registration.');
+      const profile = matches[0];
+      const status = Object.fromEntries(profile.secretSlots.map((slot) => [slot, 'missing']));
+      if (
+        !VoicePluginSecretStatusSchema.safeParse(status).success ||
+        new Set(profile.secretSlots).size !== profile.secretSlots.length
+      )
+        throw new Error('Invalid credential slot registration.');
+      return Object.freeze({ ...profile, secretSlots: Object.freeze([...profile.secretSlots]) });
+    });
+    this.installed.set(manifest.pluginId, { manifest, profiles: Object.freeze(registered) });
+  }
+
+  get(pluginId: string, profileId: string, version: number) {
+    const plugin = this.installed.get(pluginId);
+    const profile = plugin?.profiles.find(
+      (entry) => entry.profileId === profileId && entry.configSchemaVersion === version,
+    );
+    return plugin && profile ? { manifest: structuredClone(plugin.manifest), profile } : undefined;
+  }
+
+  getManifest(pluginId: string): VoicePluginManifest | undefined {
+    const manifest = this.installed.get(pluginId)?.manifest;
+    return manifest && structuredClone(manifest);
+  }
+}

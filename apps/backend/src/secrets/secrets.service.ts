@@ -30,6 +30,7 @@ import { readMovableKeys } from '../setup/detect';
 import { detectDiskEncryption } from './disk-encryption';
 import { SECRET_STORE } from './tokens';
 import { plaintextCredentialFile } from './plaintext-credentials';
+import { isVoiceIdentityAccount, isVoiceVersionAccount } from './voice-secret-accounts';
 import type { MoveKeysResult } from '@pi-kit/protocol';
 
 /** Where a key went: the credential store (`auth.json` then holds a resolver) or, when there is none, pi's own file. */
@@ -160,6 +161,45 @@ export class SecretsService implements OnModuleInit {
   }
 
   // ---- keys
+
+  /** Explicit voice save only. Unlike legacy keep(), refusal never becomes plaintext storage. */
+  async writeVoiceVersion(account: string, value: string): Promise<void> {
+    try {
+      this.requireVoiceStore(account);
+      await this.store.set(account, value);
+    } catch {
+      throw new Error('Secure credential storage failed.');
+    }
+  }
+
+  /** A retry may read its operation-signing key; provider credentials have no read method here. */
+  async readVoiceIdentityKey(account: string): Promise<string> {
+    try {
+      if (!isVoiceIdentityAccount(account)) throw new Error();
+      this.requireVoiceStore(account);
+      const key = await this.store.get(account);
+      if (!key || !/^[0-9a-f]{64}$/.test(key)) throw new Error();
+      return key;
+    } catch {
+      throw new Error('Secure operation identity is unavailable.');
+    }
+  }
+
+  /** The reference repository must tombstone the version before this explicit cleanup call. */
+  async deleteVoiceVersion(account: string): Promise<void> {
+    try {
+      this.requireVoiceStore(account);
+      await this.store.delete(account);
+    } catch {
+      throw new Error('Secure credential cleanup failed.');
+    }
+  }
+
+  private requireVoiceStore(account: string): void {
+    if (!isVoiceVersionAccount(account) || !this.credentialsEnabled() || !this.store.available()) throw new Error();
+    const state = this.store.accessStatus?.().state;
+    if (state && state !== 'ready' && state !== 'unknown') throw new Error();
+  }
 
   /**
    * The resolver `auth.json` gets for a provider, or undefined when there is no store to keep the key in. A scratch store (tests: `file`, `memory`) is read by the helper only,
