@@ -1,4 +1,5 @@
 import { parentPort, workerData } from 'node:worker_threads';
+import { HistoryItemSchema, redactText } from '@pi-kit/protocol';
 import { HistoryBudget } from './history-budget';
 import { HistoryError } from './history-errors';
 import type { HistoryJobReply } from './history-processing';
@@ -17,6 +18,21 @@ const jobs: {
     budget: HistoryBudget,
   ) => HistoryProcessingJobs[Job]['output'];
 } = {
+  projectPresentation: ({ items, patterns }, budget) => {
+    budget.check(items.length);
+    const decoded = decodeHistoryPatterns(patterns);
+    let bytes = 0;
+    return items.map((source) => {
+      budget.check();
+      const item = HistoryItemSchema.parse(source);
+      item.text = redactText(item.text, decoded).text;
+      if (item.agent?.name) item.agent.name = redactText(item.agent.name, decoded).text;
+      for (const output of item.toolOutputs ?? []) output.toolName = redactText(output.toolName, decoded).text;
+      bytes += Buffer.byteLength(item.text);
+      budget.check(0, bytes);
+      return item;
+    });
+  },
   projectVisible: ({ entries, patterns }, budget) => {
     budget.check(entries.length);
     return projectVisibleHistory(entries, decodeHistoryPatterns(patterns), (bytes) => budget.check(0, bytes));

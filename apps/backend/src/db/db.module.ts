@@ -24,7 +24,14 @@ import { MaintenanceRepository } from './maintenance.repository';
 import { TerminalReplayRepository } from './terminal-replay.repository';
 import { ThreadsRepository } from './threads.repository';
 import { VoiceChatsRepository } from './voice-chats.repository';
+import { PluginConfigRepository } from './plugin-config.repository';
 import { VOICE_SESSION_CLOCK, VoiceSessionWriteGuard } from './voice-session-write-guard';
+import { VoiceHistoryRepository } from './voice-history.repository';
+import { VoiceInputRepository } from './voice-input.repository';
+import { VoiceStateRepository } from './voice-state.repository';
+import { VoiceConversationReceiptRepository } from './voice-conversation-receipt.repository';
+import { VoiceSessionReceiptReader } from './voice-session-receipts';
+import { VoiceSessionRepository } from './voice-session.repository';
 
 /**
  * The database: `DatabaseService`, opened from the config and the secret store, the repositories that each own a
@@ -41,8 +48,20 @@ import { VOICE_SESSION_CLOCK, VoiceSessionWriteGuard } from './voice-session-wri
     ThreadsRepository,
     HistoryMetadataRepository,
     VoiceChatsRepository,
+    PluginConfigRepository,
     { provide: VOICE_SESSION_CLOCK, useValue: { now: () => Date.now() } },
     VoiceSessionWriteGuard,
+    VoiceHistoryRepository,
+    VoiceInputRepository,
+    VoiceStateRepository,
+    VoiceConversationReceiptRepository,
+    { provide: VoiceSessionReceiptReader, useExisting: VoiceConversationReceiptRepository },
+    {
+      provide: VoiceSessionRepository,
+      inject: [DatabaseService, VoiceSessionWriteGuard, VoiceSessionReceiptReader],
+      useFactory: (database: DatabaseService, guard: VoiceSessionWriteGuard, receipts: VoiceSessionReceiptReader) =>
+        new VoiceSessionRepository(database, guard, receipts),
+    },
     EventLogRepository,
     MetaRepository,
     InstanceRepository,
@@ -65,7 +84,14 @@ import { VOICE_SESSION_CLOCK, VoiceSessionWriteGuard } from './voice-session-wri
     ThreadsRepository,
     HistoryMetadataRepository,
     VoiceChatsRepository,
+    PluginConfigRepository,
     VoiceSessionWriteGuard,
+    VoiceHistoryRepository,
+    VoiceInputRepository,
+    VoiceStateRepository,
+    VoiceConversationReceiptRepository,
+    VoiceSessionReceiptReader,
+    VoiceSessionRepository,
     EventLogRepository,
     MetaRepository,
     InstanceRepository,
