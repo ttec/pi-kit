@@ -10,7 +10,7 @@ import { TrustService } from './trust.service';
 
 // The installed SDK queues and delivers messages; the shared HTTP fixture only answers model requests.
 vi.mock('./load-pi', () => ({
-  loadPi: () => import('@earendil-works/pi-coding-agent'),
+  loadPi: async () => ({ ...(await import('@earendil-works/pi-coding-agent')), workDeliveryVerified: true }),
   loadPiMcp: () => import('@earendil-works/pi-mcp'),
 }));
 const { startFakeModel } = await import(new URL('../../../../e2e/support/fake-model.mjs', import.meta.url).href);
@@ -215,4 +215,74 @@ it('serializes edits and incoming messages, rejects a stale target and keeps lat
   });
   expect(await sessions.clearQueued(id)).toEqual({ steering: [], followUp: [] });
   expect(sessions.queue('closed-thread')).toEqual({ steering: [], followUp: [] });
+});
+
+it('checks the current tracked attempt again after a queue input extension releases', async () => {
+  const asked = new Promise<void>((resolve) => sessions.onDialogRequested(id, resolve));
+  const enterSdk = vi.fn();
+  const assertSdkCurrent = vi.fn();
+  const held = sessions.steer(id, 'Hold tracked delivery', [], {
+    queueEntryId: randomUUID(),
+    signal: new AbortController().signal,
+    enterSdk,
+    assertSdkCurrent,
+    submitted: vi.fn(),
+    accepted: vi.fn(),
+    handled: vi.fn(),
+    assertBoundOwner: vi.fn(),
+    appended: vi.fn(),
+  });
+  const result = held.then(
+    () => undefined,
+    (error: Error) => error,
+  );
+  await asked;
+  assertSdkCurrent.mockImplementation(() => {
+    throw new Error('Delivery continuity was lost.');
+  });
+  const [dialog] = sessions.pendingDialogs(id);
+  sessions.answerDialog(id, dialog.id, { status: 'resolved', confirmed: true });
+  expect(await result).toEqual(new Error('Delivery continuity was lost.'));
+  expect(enterSdk).toHaveBeenCalledTimes(1);
+  expect(assertSdkCurrent).toHaveBeenCalledTimes(2);
+  expect(sessions.queue(id)).toEqual({ steering: [], followUp: [] });
+});
+
+it('reverts only the unannounced mirror push when the actual core gate refuses entry', async () => {
+  await sessions.steer(id, 'Existing identical row');
+  const updates = vi.fn();
+  const leave = sessions.subscribe(id, (event) => {
+    if (event.type === 'queue_update') updates(event);
+  });
+  const coreGate = vi
+    .fn()
+    // The two input checks and the pre-mirror check succeed. The actual enqueue door fails.
+    .mockImplementationOnce(() => undefined)
+    .mockImplementationOnce(() => undefined)
+    .mockImplementationOnce(() => undefined)
+    .mockImplementationOnce(() => {
+      throw new Error('Core handoff denied.');
+    });
+  const accepted = vi.fn();
+  try {
+    await expect(
+      sessions.steer(id, 'Existing identical row', [], {
+        queueEntryId: randomUUID(),
+        signal: new AbortController().signal,
+        enterSdk: vi.fn(),
+        assertSdkCurrent: coreGate,
+        submitted: vi.fn(),
+        accepted,
+        handled: vi.fn(),
+        assertBoundOwner: vi.fn(),
+        appended: vi.fn(),
+      }),
+    ).rejects.toThrow('Core handoff denied.');
+    expect(coreGate).toHaveBeenCalledTimes(4);
+    expect(accepted).not.toHaveBeenCalled();
+    expect(updates).not.toHaveBeenCalled();
+    expect(sessions.queue(id)).toEqual({ steering: ['Existing identical row'], followUp: [] });
+  } finally {
+    leave();
+  }
 });

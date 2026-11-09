@@ -32,6 +32,12 @@ import { type PiImage, type PiThreadInfo, PiSessionService } from '../pi/pi-sess
 import type { DialogAnswer } from '../pi/ui-bridge';
 import { expandChips } from './chip-expansion';
 import { expandFileRefs, fileRefsOf } from './file-refs';
+import type { WorkRuntimeRun } from './work-delivery.service';
+
+export interface PiAgentWork extends WorkRuntimeRun {
+  began(): void;
+  ended(error?: unknown): void;
+}
 
 /** Where a thread's pi session lives; implemented by `ThreadsService` (thread id == session id). */
 export interface ThreadResolver {
@@ -95,12 +101,17 @@ export class PiAgent extends AbstractAgent {
   constructor(
     private readonly sessions: PiSessionService,
     private readonly options: PiAgentOptions,
+    private readonly work?: PiAgentWork,
   ) {
     super({ agentId: 'pi', description: 'pi coding agent' });
   }
 
   override clone(): PiAgent {
     return new PiAgent(this.sessions, this.options);
+  }
+
+  cloneForWork(work: PiAgentWork): PiAgent {
+    return new PiAgent(this.sessions, this.options, work);
   }
 
   override async getCapabilities(): Promise<AgentCapabilities> {
@@ -132,6 +143,13 @@ export class PiAgent extends AbstractAgent {
   run(input: RunAgentInput): Observable<BaseEvent> {
     return new Observable<BaseEvent>((subscriber) => {
       const { threadId, runId } = input;
+      const work = this.work;
+      work?.began();
+      const checkWork = () => {
+        if (!work) return;
+        work.signal.throwIfAborted();
+        if (subscriber.closed) throw new Error('The delivery run is closed.');
+      };
       const unsubscribers: (() => void)[] = [];
       let finished = false;
       let interrupted = false;
@@ -270,7 +288,10 @@ export class PiAgent extends AbstractAgent {
       }
 
       void (async () => {
+        let failure: unknown;
+        let sdkOwnsHandoff = false;
         try {
+          checkWork();
           const behavior = streamingBehavior(input);
           // A turn pi started by itself: attach to it as a resume does, before anything is awaited, so the turn's
           // first events are not missed; `whenPromptDone` is the promise the session keeps for such a turn.
@@ -356,6 +377,7 @@ export class PiAgent extends AbstractAgent {
           if (!prompt) return emit([finishedEvent(threadId, runId)]);
 
           const target = await this.options.threads.prepareRun(threadId, resolveCwd(input, this.options.defaultCwd));
+          checkWork();
           const info = await this.sessions.open(threadId, {
             cwd: target.cwd,
             sessionPath: target.sessionPath,
@@ -363,33 +385,38 @@ export class PiAgent extends AbstractAgent {
             leafId: target.leafId,
             ...(target.inWorktree ? { forceCwd: true } : {}),
           });
+          checkWork();
           this.options.threads.sessionOpened(threadId, info);
+
+          const prepared = work?.artifact;
+          const expandBody = async () => expandChips(chips, prompt.text, await this.sessions.chipResources(threadId));
+          const claim = (text: string, images: PiImage[]) =>
+            work?.claim({ text, images, options: work.intake.options });
 
           if (this.sessions.isStreaming(threadId)) {
             if (!behavior) return fail('This thread is already running.', 'busy');
             const queue = behavior === 'steer' ? this.sessions.steer : this.sessions.followUp;
             // Chips are expanded here too: pi expands only a leading `/skill:`, and the message is queued as text. A queued message
             // is not recorded as a `pi-kit.skills` entry (it would sit before the wrong prompt), so it reads as `/skill:name …` after a reload.
-            const queued =
-              chips.length > 0
-                ? expandChips(chips, prompt.text, await this.sessions.chipResources(threadId))
-                : prompt.text;
-            await queue.call(
-              this.sessions,
-              threadId,
-              expandFileRefs(info.cwd, fileRefsOf(input)) + queued,
-              prompt.images,
-            );
+            const body = !prepared && chips.length > 0 ? await expandBody() : prompt.text;
+            checkWork();
+            const queued = prepared?.text ?? expandFileRefs(info.cwd, fileRefsOf(input)) + body;
+            const images = prepared ? [...prepared.images] : prompt.images;
+            const invocation = claim(queued, images);
+            if (invocation) await queue.call(this.sessions, threadId, queued, images, invocation);
+            else if (!work) await queue.call(this.sessions, threadId, queued, images);
             return emit([finishedEvent(threadId, runId)]);
           }
 
           if (this.options.beforePrompt && !(await this.options.beforePrompt(threadId)))
             return emit([finishedEvent(threadId, runId, true)]);
+          checkWork();
 
           // Review comments: the structured batch goes into the session first, as a `custom` entry that pi
           // never sends to the model; the prompt carries the same comments as text. The transcript shows the batch as a chip.
           const review = reviewBatchOf(input.forwardedProps);
-          if (review) {
+          const recordReview = () => {
+            if (!review) return;
             try {
               const entryId = this.sessions.appendReview(threadId, review);
               emit([reviewActivity(entryId, review.comments)]);
@@ -399,15 +426,15 @@ export class PiAgent extends AbstractAgent {
                 `Could not record the review batch of thread ${threadId}: ${error instanceof Error ? error.message : String(error)}`,
               );
             }
-          }
+          };
+          if (!work) recordReview();
 
           // Skill and prompt-template chips: pi gets one `<skill>` block per chip and then the sentence; the session records the chips
           // and the sentence as a `custom` entry, so the transcript draws the chips over the sentence instead of the instructions.
-          let body = prompt.text;
-          if (chips.length > 0) {
-            const expanded = expandChips(chips, prompt.text, await this.sessions.chipResources(threadId));
-            if (expanded !== prompt.text) {
-              body = expanded;
+          const body = !prepared && chips.length > 0 ? await expandBody() : prompt.text;
+          checkWork();
+          const recordSkills = () => {
+            if (chips.length > 0 && (prepared || body !== prompt.text)) {
               try {
                 const entryId = this.sessions.appendSkills(threadId, { chips, text: prompt.text.trim() });
                 emit([skillsActivity(entryId, chips)]);
@@ -417,9 +444,13 @@ export class PiAgent extends AbstractAgent {
                 );
               }
             }
-          }
+          };
+          if (!work) recordSkills();
 
-          const text = expandFileRefs(info.cwd, fileRefsOf(input)) + body;
+          const text = prepared?.text ?? expandFileRefs(info.cwd, fileRefsOf(input)) + body;
+          const images = prepared ? [...prepared.images] : prompt.images;
+          const invocation = claim(text, images);
+          if (work && !invocation) return emit([finishedEvent(threadId, runId)]);
           const mcpApp = this.sessions.mcpAppLookup(threadId);
           // The client already has what the user typed; a click on a surface made a prompt it has not seen, so pi's echo of it is shown.
           const ctx = createMapContext({
@@ -431,9 +462,38 @@ export class PiAgent extends AbstractAgent {
             ...(mcpApp ? { mcpApp } : {}),
           });
           const interrupt = attach(ctx);
-          await settle(ctx, this.sessions.prompt(threadId, text, { images: prompt.images }), interrupt);
+          const pending = this.sessions.prompt(
+            threadId,
+            text,
+            invocation && work
+              ? {
+                  images,
+                  invocation,
+                  delivery: work.intake.options.delivery,
+                  recordMetadata:
+                    review || chips.length
+                      ? () => {
+                          recordReview();
+                          recordSkills();
+                        }
+                      : undefined,
+                }
+              : { images },
+          );
+          if (work) {
+            // An AG-UI interrupt ends this stream while pi still owns the same prompt.
+            sdkOwnsHandoff = true;
+            void pending.then(
+              () => work.ended(),
+              (error: unknown) => work.ended(error),
+            );
+          }
+          await settle(ctx, pending, interrupt);
         } catch (error) {
+          failure = error;
           fail(error instanceof Error ? error.message : String(error));
+        } finally {
+          if (!sdkOwnsHandoff) work?.ended(failure);
         }
       })();
 

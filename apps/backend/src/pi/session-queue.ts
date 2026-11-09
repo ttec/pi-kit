@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { AgentSession } from '@earendil-works/pi-coding-agent' with { 'resolution-mode': 'import' };
 import { mergeQueue, type QueueKind, type QueueSnapshot, type QueueTarget } from '@pi-kit/protocol';
+import type { PiWorkInvocation, WorkSdkSession } from './work-sdk-session';
 
 export interface PiImage {
   data: string;
@@ -33,7 +34,10 @@ export class SessionQueue {
    */
   private readonly sending = new AsyncLocalStorage<{ key: keyof Inputs; images: PiImage[] }>();
 
-  constructor(private readonly session: AgentSession) {
+  constructor(
+    private readonly session: AgentSession,
+    private readonly workSdk?: WorkSdkSession,
+  ) {
     this.observe(this.snapshot());
     session.subscribe((event) => {
       if (event.type === 'queue_update') this.observe(event);
@@ -44,9 +48,29 @@ export class SessionQueue {
     return { steering: [...this.session.getSteeringMessages()], followUp: [...this.session.getFollowUpMessages()] };
   }
 
-  async enqueue(kind: QueueKind, text: string, images: PiImage[]): Promise<'queued' | 'handled'> {
-    await this.editing;
-    return this.send(kind, { text, images });
+  async enqueue(
+    kind: QueueKind,
+    text: string,
+    images: PiImage[],
+    invocation?: PiWorkInvocation,
+    recordMetadata?: () => void,
+  ): Promise<'queued' | 'handled'> {
+    await this.waitForEdit(invocation?.signal);
+    invocation?.signal.throwIfAborted();
+    return this.send(kind, { text, images }, undefined, invocation, recordMetadata);
+  }
+
+  private waitForEdit(signal?: AbortSignal): Promise<unknown> {
+    if (!signal) return this.editing;
+    signal.throwIfAborted();
+    let abort!: () => void;
+    const cancelled = new Promise<never>((_, reject) => {
+      abort = () => reject(signal.reason);
+      signal.addEventListener('abort', abort, { once: true });
+    });
+    // A previously admitted edit belongs to the session. Cancelling this wait leaves
+    // that edit alone and prevents its eventual completion from releasing a late send.
+    return Promise.race([this.editing, cancelled]).finally(() => signal.removeEventListener('abort', abort));
   }
 
   promote(target: QueueTarget): Promise<QueueSnapshot> {
@@ -81,12 +105,22 @@ export class SessionQueue {
     return this.edit(() => ({ steering: [], followUp: [] }));
   }
 
-  private send(kind: QueueKind, input: QueuedInput, source?: 'extension'): Promise<'queued' | 'handled'> {
+  private send(
+    kind: QueueKind,
+    input: QueuedInput,
+    source?: 'extension',
+    invocation?: PiWorkInvocation,
+    recordMetadata?: () => void,
+  ): Promise<'queued' | 'handled'> {
     const images = input.images.length
       ? input.images.map((image) => ({ type: 'image' as const, ...image }))
       : undefined;
     const sent = { key: kind === 'steer' ? ('steering' as const) : ('followUp' as const), images: input.images };
-    return this.sending.run(sent, () => this.session[kind](input.text, images, source ? { source } : undefined));
+    return this.sending.run(sent, () => {
+      if (!invocation) return this.session[kind](input.text, images, source ? { source } : undefined);
+      if (!this.workSdk) throw new Error('The loaded pi session does not support tracked delivery.');
+      return this.workSdk.callQueue(kind, input.text, images, invocation, recordMetadata);
+    });
   }
 
   /** The SDK appends one queued input or consumes inputs in delivery order; identical text is not an identity. */
@@ -106,6 +140,7 @@ export class SessionQueue {
 
   private edit(change: (queue: Inputs) => Inputs, target?: QueueTarget): Promise<QueueSnapshot> {
     const result = this.editing.then(async () => {
+      if (this.workSdk?.hasTrackedQueue()) throw new QueueStaleError();
       if (target) {
         const list = target.kind === 'steer' ? this.entries.steering : this.entries.followUp;
         if (list[target.index]?.text !== target.text) throw new QueueStaleError();

@@ -1,0 +1,1206 @@
+import { randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { Test } from '@nestjs/testing';
+import { Module } from '@nestjs/common';
+import { afterEach, expect, it, vi } from 'vitest';
+import type { WorkIntakeEnvelope, WorkRetryBinding } from '@pi-kit/protocol';
+import type { BackendConfig } from '../app/config';
+import type { ChangesRepository } from '../db/changes.repository';
+import { DatabaseService } from '../db/database.service';
+import { EventLogRepository } from '../db/event-log.repository';
+import { ThreadsRepository } from '../db/threads.repository';
+import { workDeliveryFixture } from '../db/work-deliveries.fixture';
+import { openWorkWitness } from '../db/work-delivery-witness';
+import { WorkDeliveryContinuityService } from '../db/work-delivery-continuity.service';
+import type { McpService } from '../mcp/mcp.service';
+import { loadPi, resetPiResolution, type PiModule } from '../pi/load-pi';
+import { PiPluginService } from '../pi/pi-plugin.service';
+import { PiSessionService } from '../pi/pi-session.service';
+import { TrustService } from '../pi/trust.service';
+import type { LiteLlmService } from '../setup/litellm.service';
+import type { ThreadsService } from '../threads/threads.service';
+import { AguiService } from './agui.service';
+import { PiAgentRunner } from './pi-agent-runner';
+import { RunnerWorkDeliveryRuntime } from './runner-work-delivery.runtime';
+import { WorkDeliveryService } from './work-delivery.service';
+import { latch, offlineWorkModel, toolReply } from './work-delivery-runtime.fixture';
+
+const offline = vi.hoisted(() => ({
+  answer: vi.fn<Parameters<typeof offlineWorkModel>[1]>(),
+  runtimes: [] as Awaited<ReturnType<typeof offlineWorkModel>>[],
+}));
+vi.mock('../pi/load-pi', async (importOriginal) => {
+  const loader = await importOriginal<typeof import('../pi/load-pi')>();
+  return {
+    ...loader,
+    loadPi: async () => {
+      loader.assertWorkDeliverySdkAvailable();
+      return { ...(await import('@earendil-works/pi-coding-agent')), workDeliveryVerified: true };
+    },
+    loadPiMcp: () => import('@earendil-works/pi-mcp'),
+  };
+});
+vi.mock('../pi/model-runtime', () => ({
+  createModelRuntime: async (pi: PiModule) => {
+    const runtime = await offlineWorkModel(pi, offline.answer);
+    offline.runtimes.push(runtime);
+    return runtime;
+  },
+}));
+
+const cleanup: Array<() => Promise<void>> = [];
+@Module({})
+class ImportedPiFixtureModule {}
+
+afterEach(async () => {
+  for (const close of cleanup.splice(0).reverse()) await close();
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+  resetPiResolution();
+});
+
+async function host(extension = '') {
+  const storage = workDeliveryFixture();
+  const threadId = randomUUID();
+  const agentDir = join(storage.root, 'agent');
+  const project = join(storage.root, 'project');
+  mkdirSync(project);
+  mkdirSync(join(agentDir, 'extensions'), { recursive: true });
+  mkdirSync(join(agentDir, 'prompts'));
+  writeFileSync(join(agentDir, 'extensions', 'fixture.ts'), extension || 'export default function () {}');
+  writeFileSync(join(agentDir, 'prompts', 'fixture.md'), 'ORIGINAL TEMPLATE');
+  writeFileSync(join(project, 'fixture.txt'), 'ORIGINAL FILE');
+  vi.stubEnv('PI_CODING_AGENT_DIR', agentDir);
+  vi.stubEnv('PI_KIT_DATA_DIR', storage.dataDir);
+  vi.stubEnv('PI_KIT_PI_DIR', resolve('../../node_modules/@earendil-works/pi-coding-agent'));
+  vi.stubEnv('PI_OFFLINE', '1');
+  vi.stubEnv('COPILOTKIT_TELEMETRY_DISABLED', 'true');
+  resetPiResolution();
+  const pi = await loadPi();
+  expect(pi.workDeliveryVerified).toBe(true);
+  const modelRuntime = await pi.ModelRuntime.create({
+    authPath: join(agentDir, 'auth.json'),
+    modelsPath: join(agentDir, 'models.json'),
+  });
+  const model = modelRuntime.getModels().find((item) => item.provider === 'openai');
+  expect(model).toBeDefined();
+  writeFileSync(
+    join(agentDir, 'settings.json'),
+    JSON.stringify({
+      defaultProvider: model!.provider,
+      defaultModel: model!.id,
+      cacheWarming: 'off',
+      compaction: { enabled: true, keepRecentTokens: 100 },
+    }),
+  );
+  offline.answer.mockReset();
+  offline.answer.mockResolvedValue(undefined);
+  offline.runtimes.length = 0;
+  const threads = new ThreadsRepository(storage.database);
+  const draftPath = join(project, 'draft.jsonl');
+  threads.insertDraft({ id: threadId, sessionPath: draftPath, cwd: project });
+  const log = new EventLogRepository(storage.database);
+  const sessions = new PiSessionService(new TrustService(), new PiPluginService(), {
+    refreshCatalog: async () => undefined,
+  } as unknown as LiteLlmService);
+  const runner = new PiAgentRunner(log, threads, sessions);
+  const resolver = {
+    prepareRun: vi.fn(async () => ({
+      cwd: project,
+      sessionPath: threads.get(threadId)!.sessionPath,
+      title: undefined,
+    })),
+    sessionOpened: vi.fn(),
+  };
+  const agui = new AguiService(
+    sessions,
+    resolver as unknown as ThreadsService,
+    runner,
+    {} as McpService,
+    { clearComments: vi.fn() } as unknown as ChangesRepository,
+    { defaultCwd: project } as BackendConfig,
+  );
+  let confirmation: WorkRetryBinding | undefined;
+  const service = new WorkDeliveryService(storage.repository, new RunnerWorkDeliveryRuntime(agui, sessions), {
+    lookup: async () => confirmation && { mode: 'received', binding: confirmation },
+  });
+  const app = await Test.createTestingModule({
+    imports: [
+      {
+        module: ImportedPiFixtureModule,
+        providers: [{ provide: PiSessionService, useValue: sessions }],
+      },
+    ],
+    providers: [
+      { provide: DatabaseService, useValue: storage.database },
+      { provide: WorkDeliveryContinuityService, useValue: storage.continuity },
+      { provide: PiAgentRunner, useValue: runner },
+      { provide: WorkDeliveryService, useValue: service },
+    ],
+  }).compile();
+  await app.init();
+  let closed = false;
+  const close = async () => {
+    if (closed) return;
+    closed = true;
+    await app.close();
+  };
+  cleanup.push(close);
+  const intent = (text: string, overrides: Partial<WorkIntakeEnvelope> = {}): WorkIntakeEnvelope => ({
+    ...storage.envelope,
+    requestId: randomUUID(),
+    threadRef: { ...storage.envelope.threadRef, threadId },
+    text,
+    images: [],
+    fileRefs: [],
+    chips: [],
+    ...overrides,
+  });
+  const enqueue = (input: WorkIntakeEnvelope) => {
+    service.receive(input);
+    service.queue(input.requestId, 0);
+  };
+  const attempt = (input: WorkIntakeEnvelope) =>
+    storage.database.db
+      .prepare('SELECT attempt_id, state, proof_json FROM work_delivery_attempts WHERE request_id = ?')
+      .get(input.requestId) as { attempt_id: string; state: string; proof_json: string | null } | undefined;
+  const status = (input: WorkIntakeEnvelope) => {
+    const result = service.status(input.requestId, input.threadRef);
+    return result.found ? result.delivery.status : undefined;
+  };
+  const entries = () =>
+    readFileSync(sessions.stats(threadId).sessionFile!, 'utf8')
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line));
+  return {
+    storage,
+    sessions,
+    runner,
+    resolver,
+    agui,
+    service,
+    threadId,
+    project,
+    agentDir,
+    model: model!,
+    close,
+    intent,
+    enqueue,
+    attempt,
+    entries,
+    status,
+    confirm: (value: WorkRetryBinding) => {
+      confirmation = value;
+    },
+  };
+}
+
+async function openWithCompactionHistory(f: Awaited<ReturnType<typeof host>>) {
+  const pi = await loadPi();
+  const manager = pi.SessionManager.create(f.project, join(f.agentDir, 'sessions'), { id: f.threadId });
+  manager.appendModelChange(f.model.provider, f.model.id);
+  const words = 'Retained offline test history. '.repeat(100);
+  for (let turn = 0; turn < 5; turn++) {
+    const timestamp = Date.now() - 60_000 + 2 * turn;
+    manager.appendMessage({ role: 'user', content: [{ type: 'text', text: words }], timestamp });
+    const input = turn === 4 ? f.model.contextWindow - 256 : 500;
+    manager.appendMessage({
+      role: 'assistant',
+      api: f.model.api,
+      model: f.model.id,
+      provider: f.model.provider,
+      content: [{ type: 'text', text: words }],
+      stopReason: turn === 4 ? 'aborted' : 'stop',
+      timestamp: timestamp + 1,
+      usage: {
+        input,
+        output: 16,
+        cacheRead: 0,
+        cacheWrite: 0,
+        totalTokens: input + 16,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+      },
+    });
+  }
+  const sessionPath = manager.getSessionFile()!;
+  const target = { cwd: f.project, sessionPath, title: undefined };
+  f.resolver.prepareRun.mockResolvedValue(target);
+  await f.sessions.open(f.threadId, target);
+  return sessionPath;
+}
+
+function countingToolExtension(
+  event: string,
+  mode: 'sequential' | 'parallel',
+  holdPolicy: boolean,
+  nested = false,
+  holdNested?: 'parent' | 'start',
+) {
+  return `import process from 'node:process';
+    export default function (pi) {
+      for (const name of ['count_first', 'count_second']) {
+        pi.registerTool({
+          name, label: name, description: 'Count this offline fixture invocation.',
+          parameters: { type: 'object', properties: {} },
+          executionMode: '${mode}',
+          async execute(_id, _params, _signal, _update, ctx) {
+            process.emit('${event}', name);
+            if (${nested} && name === 'count_first') {
+              if (${holdNested === 'parent'}) await new Promise(resolve => process.emit('${event}-hold', resolve));
+              await ctx.executeTool('count_second', {});
+            }
+            return { content: [{ type: 'text', text: 'counted' }], details: {} };
+          },
+        });
+      }
+      pi.on('tool_execution_start', async ({ parentToolCallId, toolName }) => {
+        if (!parentToolCallId) return;
+        process.emit('${event}-nested-start', toolName);
+        if (${holdNested === 'start'}) await new Promise(resolve => process.emit('${event}-hold', resolve));
+      });
+      if (${holdPolicy}) {
+        pi.on('tool_call', async (event, ctx) => {
+          process.emit('${event}-policy', event.toolName);
+          if (event.toolName === 'count_second') await ctx.ui.confirm('Hold tool policy', 'fixture');
+        });
+      }
+    }`;
+}
+
+it.each(['parent', 'start'] as const)(
+  'fences nested admission and policy when continuity is lost at the held %s',
+  async (held) => {
+    const event = `t18-nested-admission-${randomUUID()}`;
+    const execute = vi.fn();
+    const start = vi.fn();
+    const policy = vi.fn();
+    const f = await host(countingToolExtension(event, 'parallel', true, true, held));
+    const entered = latch();
+    let release: (() => void) | undefined;
+    const hold = (resume: () => void) => {
+      release = resume;
+      entered.resolve();
+    };
+    const dialog = latch();
+    let leaveDialog: (() => void) | undefined;
+    process.on(event, execute);
+    process.on(`${event}-nested-start`, start);
+    process.on(`${event}-policy`, policy);
+    process.on(`${event}-hold`, hold);
+    offline.answer.mockResolvedValueOnce(toolReply('count_first'));
+    const input = f.intent('hold the nested tool before policy');
+    const witness = openWorkWitness(f.storage.continuity.path);
+    f.enqueue(input);
+    const drain = f.service.drain();
+    try {
+      await drain;
+      await entered.promise;
+      expect(execute.mock.calls).toEqual([['count_first']]);
+      const admittedStarts = held === 'start' ? [['count_second']] : [];
+      expect(start.mock.calls).toEqual(admittedStarts);
+      expect(policy.mock.calls).toEqual([['count_first']]);
+      expect(f.sessions.pendingDialogs(f.threadId)).toHaveLength(0);
+      const receipt = f.attempt(input);
+      expect(receipt).toMatchObject({ state: 'visible', proof_json: expect.any(String) });
+      const before = f.entries();
+      const prompt = f.sessions.whenPromptDone(f.threadId)?.catch((error: Error) => {
+        expect(error.message).toBe('REGISTER_UNAVAILABLE');
+      });
+      expect(prompt).toBeDefined();
+      leaveDialog = f.sessions.onDialogRequested(f.threadId, dialog.resolve);
+      witness.prepare('DELETE FROM continuity').run();
+      release?.();
+      const opened = await Promise.race([prompt?.then(() => false), dialog.promise.then(() => true)]);
+      // Release an unexpected dialog on R4 so the red still joins the SDK run.
+      const [pending] = f.sessions.pendingDialogs(f.threadId);
+      if (pending) f.sessions.answerDialog(f.threadId, pending.id, { status: 'resolved', confirmed: true });
+      await prompt;
+      expect({ starts: start.mock.calls, policy: policy.mock.calls, opened }).toEqual({
+        starts: admittedStarts,
+        policy: [['count_first']],
+        opened: false,
+      });
+      expect(f.sessions.pendingDialogs(f.threadId)).toHaveLength(0);
+      expect(execute.mock.calls).toEqual([['count_first']]);
+      expect(f.entries()).toEqual(before);
+      expect(f.attempt(input)).toEqual(receipt);
+      expect(await f.agui.runHeadless(f.threadId, 'ordinary after nested denial', { cwd: f.project })).toEqual({
+        status: 'finished',
+      });
+      expect(offline.answer).toHaveBeenCalledTimes(2);
+    } finally {
+      release?.();
+      const [pending] = f.sessions.pendingDialogs(f.threadId);
+      if (pending) f.sessions.answerDialog(f.threadId, pending.id, { status: 'resolved', confirmed: true });
+      leaveDialog?.();
+      process.off(event, execute);
+      process.off(`${event}-nested-start`, start);
+      process.off(`${event}-policy`, policy);
+      process.off(`${event}-hold`, hold);
+      witness.close();
+      await drain;
+    }
+  },
+);
+
+it('stops a successful late assistant response before its new tool can act', async () => {
+  const event = `t18-count-tool-${randomUUID()}`;
+  const execute = vi.fn();
+  const f = await host(countingToolExtension(event, 'parallel', false));
+  const entered = latch();
+  const release = latch();
+  offline.answer.mockImplementationOnce(async () => {
+    entered.resolve();
+    await release.promise;
+    return toolReply('count_first');
+  });
+  process.on(event, execute);
+  const input = f.intent('late successful tool response');
+  const witness = openWorkWitness(f.storage.continuity.path);
+  f.enqueue(input);
+  const drain = f.service.drain();
+  try {
+    await entered.promise;
+    await drain;
+    const receipt = f.attempt(input);
+    expect(receipt).toMatchObject({ state: 'visible', proof_json: expect.any(String) });
+    const transcript = f.entries();
+    const prompt = f.sessions.whenPromptDone(f.threadId);
+    expect(prompt).toBeDefined();
+    witness.prepare('DELETE FROM continuity').run();
+    release.resolve();
+    await prompt?.catch((error: Error) => expect(error.message).toBe('REGISTER_UNAVAILABLE'));
+    expect(execute).not.toHaveBeenCalled();
+    expect(f.entries()).toEqual(transcript);
+    expect(f.attempt(input)).toEqual(receipt);
+    expect(await f.agui.runHeadless(f.threadId, 'ordinary after a revoked response', { cwd: f.project })).toEqual({
+      status: 'finished',
+    });
+    expect(offline.answer).toHaveBeenCalledTimes(2);
+  } finally {
+    release.resolve();
+    process.off(event, execute);
+    witness.close();
+    await drain;
+  }
+});
+
+it.each([
+  ['sequential', 'missing'],
+  ['parallel', 'missing'],
+  ['parallel', 'retired'],
+  ['parallel', 'nested'],
+] as const)('fences the actual %s tool handoff after held policy with %s ownership', async (mode, outcome) => {
+  const event = `t18-count-policy-${randomUUID()}`;
+  const execute = vi.fn();
+  const policy = vi.fn();
+  const f = await host(countingToolExtension(event, mode, true, outcome === 'nested'));
+  const names =
+    outcome === 'nested' ? ['count_first'] : mode === 'parallel' ? ['count_first', 'count_second'] : ['count_second'];
+  offline.answer.mockResolvedValueOnce(toolReply(...names));
+  process.on(event, execute);
+  process.on(`${event}-policy`, policy);
+  const input = f.intent('hold before actual tool execution');
+  const witness = openWorkWitness(f.storage.continuity.path);
+  f.enqueue(input);
+  const drain = f.service.drain();
+  try {
+    await drain;
+    await vi.waitFor(() => expect(f.sessions.pendingDialogs(f.threadId)).toHaveLength(1));
+    expect(policy.mock.calls.map(([name]) => name)).toEqual(
+      mode === 'parallel' ? ['count_first', 'count_second'] : ['count_second'],
+    );
+    const beforeExecution = outcome === 'nested' ? [['count_first']] : [];
+    expect(execute.mock.calls).toEqual(beforeExecution);
+    const receipt = f.attempt(input);
+    expect(receipt).toMatchObject({ state: 'visible', proof_json: expect.any(String) });
+    const file = f.sessions.stats(f.threadId).sessionFile!;
+    const before = readFileSync(file, 'utf8');
+    const prompt = f.sessions.whenPromptDone(f.threadId)?.catch(() => undefined);
+    expect(prompt).toBeDefined();
+    if (outcome === 'retired') {
+      await f.close();
+      f.storage.open();
+    } else {
+      witness.prepare('DELETE FROM continuity').run();
+      const [dialog] = f.sessions.pendingDialogs(f.threadId);
+      f.sessions.answerDialog(f.threadId, dialog.id, { status: 'resolved', confirmed: true });
+    }
+    await prompt;
+    expect(execute.mock.calls).toEqual(beforeExecution);
+    expect(offline.answer).toHaveBeenCalledTimes(1);
+    expect(readFileSync(file, 'utf8')).toBe(before);
+    expect(f.attempt(input)).toEqual(receipt);
+    if (outcome === 'retired') f.storage.close();
+  } finally {
+    if (outcome !== 'retired') {
+      const [dialog] = f.sessions.pendingDialogs(f.threadId);
+      if (dialog) f.sessions.answerDialog(f.threadId, dialog.id, { status: 'resolved', confirmed: true });
+    }
+    process.off(event, execute);
+    process.off(`${event}-policy`, policy);
+    witness.close();
+    await drain;
+  }
+});
+
+it.each(['tracked', 'untracked'] as const)(
+  'executes current %s tool work through ordinary SDK settlement',
+  async (owner) => {
+    const event = `t18-count-live-${randomUUID()}`;
+    const execute = vi.fn();
+    const f = await host(countingToolExtension(event, 'parallel', false, true));
+    offline.answer.mockResolvedValueOnce(toolReply('count_first'));
+    process.on(event, execute);
+    try {
+      if (owner === 'tracked') {
+        const input = f.intent('current tracked tool');
+        f.enqueue(input);
+        await f.service.drain();
+        await f.sessions.whenPromptDone(f.threadId);
+        expect(f.status(input)).toBe('visible');
+      } else {
+        expect(await f.agui.runHeadless(f.threadId, 'ordinary tool turn', { cwd: f.project })).toEqual({
+          status: 'finished',
+        });
+      }
+      expect(execute.mock.calls).toEqual([['count_first'], ['count_second']]);
+      expect(offline.answer).toHaveBeenCalledTimes(2);
+    } finally {
+      process.off(event, execute);
+    }
+  },
+);
+
+it('binds one host artifact and proves distinct identical rewritten prompts from their actual saved entries', async () => {
+  const f = await host(`export default function (pi) {
+    pi.on('input', (event) => ({ action: 'transform', text: 'rewritten:' + event.text }));
+  }`);
+  const one = f.intent('identical', {
+    fileRefs: ['fixture.txt'],
+    chips: [{ kind: 'prompt', name: 'fixture', pinned: false }],
+  });
+  const two = f.intent('identical', { fileRefs: one.fileRefs, chips: one.chips });
+  for (const input of [one, two]) {
+    f.enqueue(input);
+    await f.service.drain();
+    await vi.waitFor(() => expect(f.status(input)).toBe('visible'));
+    await f.sessions.whenPromptDone(f.threadId);
+  }
+  const original = f.storage.repository.intake(one.requestId);
+  const prepared = f.storage.repository.prepared(one.requestId);
+  expect(original).toEqual(one);
+  expect(prepared?.artifact.text).toContain('ORIGINAL FILE');
+  expect(prepared?.artifact.text).toContain('ORIGINAL TEMPLATE');
+  const proofs = [one, two].map((input) => JSON.parse(f.attempt(input)!.proof_json!));
+  expect(proofs[0].messageId).not.toBe(proofs[1].messageId);
+  const users = f.entries().filter((entry) => entry.type === 'message' && entry.message.role === 'user');
+  expect(users.map((entry) => entry.id)).toEqual(proofs.map((proof) => proof.messageId));
+  expect(users[0].message.content).toEqual(users[1].message.content);
+  expect(users[0].message.content[0].text).toContain('rewritten:');
+  expect(f.service.receive(one).status).toBe('visible');
+  await f.service.drain();
+  expect(offline.answer).toHaveBeenCalledTimes(2);
+});
+
+it('records SDK acceptance for busy steer and follow-up before exact late append', async () => {
+  const f = await host();
+  const release = latch();
+  const modelStarted = latch();
+  offline.answer.mockImplementationOnce(async () => {
+    modelStarted.resolve();
+    await release.promise;
+  });
+  const first = f.agui.runHeadless(f.threadId, 'untracked start', { cwd: f.project });
+  await modelStarted.promise;
+  try {
+    const steer = f.intent('identical busy');
+    const followUp = f.intent('identical busy', { options: { delivery: 'followUp' } });
+    for (const input of [steer, followUp]) {
+      f.enqueue(input);
+      await f.service.drain();
+      expect(f.status(input)).toBe('queued');
+      expect(f.attempt(input)).toMatchObject({ state: 'sdkAccepted', proof_json: null });
+    }
+    await expect(f.sessions.clearQueued(f.threadId)).rejects.toThrow('queue changed');
+    release.resolve();
+    await first;
+    expect(f.status(steer)).toBe('visible');
+    expect(f.status(followUp)).toBe('visible');
+    const proofs = [steer, followUp].map((input) => JSON.parse(f.attempt(input)!.proof_json!));
+    expect(proofs[0].messageId).not.toBe(proofs[1].messageId);
+    expect(
+      f
+        .entries()
+        .filter((entry) => entry.type === 'message' && entry.message.role === 'user')
+        .slice(1)
+        .map((entry) => entry.id),
+    ).toEqual(proofs.map((proof) => proof.messageId));
+  } finally {
+    release.resolve();
+    await first;
+  }
+});
+
+it('fences an accepted follow-up held before append when the independent witness disappears', async () => {
+  const f = await host(`export default function (pi) {
+    pi.on('message_end', async ({ message }, ctx) => {
+      if (message.role !== 'user' || message.content[0]?.text !== 'held accepted follow-up') return;
+      await ctx.ui.confirm('Hold accepted append', 'fixture');
+    });
+  }`);
+  const started = latch();
+  const release = latch();
+  offline.answer.mockImplementationOnce(async () => {
+    started.resolve();
+    await release.promise;
+  });
+  const busy = f.agui.runHeadless(f.threadId, 'independent turn', { cwd: f.project });
+  await started.promise;
+  const input = f.intent('held accepted follow-up', { options: { delivery: 'followUp' } });
+  const witness = openWorkWitness(f.storage.continuity.path);
+  try {
+    f.enqueue(input);
+    await f.service.drain();
+    const accepted = f.attempt(input);
+    expect(accepted).toMatchObject({ state: 'sdkAccepted', proof_json: null });
+    release.resolve();
+    await vi.waitFor(() => expect(f.sessions.pendingDialogs(f.threadId)).toHaveLength(1));
+    const prompt = f.sessions.whenPromptDone(f.threadId)?.catch((error: Error) => {
+      expect(error).toMatchObject({ message: 'REGISTER_UNAVAILABLE' });
+    });
+    const beforeAppend = f.entries();
+    witness.prepare('DELETE FROM continuity').run();
+    const [dialog] = f.sessions.pendingDialogs(f.threadId);
+    f.sessions.answerDialog(f.threadId, dialog.id, { status: 'resolved', confirmed: true });
+    await busy;
+    await prompt;
+    expect(offline.answer).toHaveBeenCalledTimes(1);
+    expect(f.entries()).toEqual(beforeAppend);
+    expect(f.attempt(input)).toEqual(accepted);
+    expect(() => f.status(input)).toThrow('REGISTER_UNAVAILABLE');
+    expect(await f.agui.runHeadless(f.threadId, 'ordinary turn after the fence', { cwd: f.project })).toEqual({
+      status: 'finished',
+    });
+    expect(offline.answer).toHaveBeenCalledTimes(2);
+  } finally {
+    const [dialog] = f.sessions.pendingDialogs(f.threadId);
+    if (dialog) f.sessions.answerDialog(f.threadId, dialog.id, { status: 'resolved', confirmed: true });
+    witness.close();
+    release.resolve();
+    await busy;
+  }
+});
+
+it('stops held input after retirement before it can start eligible compaction', async () => {
+  const f = await host(`export default function (pi) {
+    pi.on('input', async (_, ctx) => {
+      await ctx.ui.confirm('Hold input before compaction', 'fixture');
+      return { action: 'continue' };
+    });
+  }`);
+  const file = await openWithCompactionHistory(f);
+  const initial = readFileSync(file, 'utf8');
+  const input = f.intent('never start pre-core compaction');
+  f.enqueue(input);
+  const drain = f.service.drain().catch((error: Error) => error);
+  await vi.waitFor(() => expect(f.sessions.pendingDialogs(f.threadId)).toHaveLength(1));
+  const prompt = f.sessions.whenPromptDone(f.threadId)?.catch(() => undefined);
+  await f.close();
+  await drain;
+  await prompt;
+  expect(offline.answer).not.toHaveBeenCalled();
+  expect(readFileSync(file, 'utf8')).toBe(initial);
+  f.storage.open();
+  try {
+    f.storage.repository.recover();
+    expect(f.attempt(input)).toMatchObject({ state: 'unknown', proof_json: null });
+  } finally {
+    f.storage.close();
+  }
+});
+
+it.each(['prompt auth', 'compaction auth', 'compaction stream'] as const)(
+  'fences a cancelled tracked prompt held at %s',
+  async (boundary) => {
+    const f = await host();
+    const file = await openWithCompactionHistory(f);
+    const initial = readFileSync(file, 'utf8');
+    const runtime = offline.runtimes[0];
+    const entered = latch();
+    const release = latch();
+    const hold = async () => {
+      entered.resolve();
+      await release.promise;
+    };
+    if (boundary === 'prompt auth') {
+      runtime.hasConfiguredAuth = () => false;
+      runtime.checkAuth = async () => {
+        await hold();
+        return { type: 'api_key', source: 'fixture' };
+      };
+    } else if (boundary === 'compaction auth') {
+      runtime.getAuth = async () => {
+        await hold();
+        return undefined;
+      };
+    } else {
+      offline.answer.mockImplementationOnce(hold);
+    }
+    const input = f.intent('cancel during ' + boundary);
+    f.enqueue(input);
+    const drain = f.service.drain().catch((error: Error) => error);
+    try {
+      await entered.promise;
+      expect(f.attempt(input)).toMatchObject({ state: 'invoking', proof_json: null });
+      const prompt = f.sessions.whenPromptDone(f.threadId)?.catch(() => undefined);
+      const cancelled = f.service.cancelBeforeSdk(input.requestId, input.threadRef).catch((error: Error) => error);
+      release.resolve();
+      expect(await cancelled).toMatchObject({ message: 'UNSAFE_ATTEMPT' });
+      await prompt;
+      await drain;
+      expect(offline.answer).toHaveBeenCalledTimes(boundary === 'compaction stream' ? 1 : 0);
+      expect(readFileSync(file, 'utf8')).toBe(initial);
+      expect(f.status(input)).toBe('unknown');
+    } finally {
+      release.resolve();
+      await drain;
+    }
+  },
+);
+
+it.each(['current', 'lost', 'retired'] as const)(
+  'checks the exact appended owner at the real lazy provider call (%s)',
+  async (owner) => {
+    const f = await host();
+    await f.sessions.open(f.threadId, { cwd: f.project });
+    const runtime = offline.runtimes[0];
+    const enterAuth = latch();
+    const releaseAuth = latch();
+    const providerStream = vi.fn(runtime.streamSimple.bind(runtime));
+    const runtimePrototype = Object.getPrototypeOf(runtime) as typeof runtime;
+    runtime.streamSimple = runtimePrototype.streamSimple.bind(runtime);
+    runtime.getAuth = async () => {
+      enterAuth.resolve();
+      await releaseAuth.promise;
+      return { auth: { apiKey: 'fixture' } };
+    };
+    // Keep ModelRuntime's real lazy preparation/dispatch. Replace only the network entry with an offline response.
+    const { models } = runtime as unknown as { models: Pick<typeof runtime, 'getProvider'> };
+    const getProvider = models.getProvider.bind(models);
+    models.getProvider = (id) => {
+      const provider = getProvider(id);
+      return provider && Object.freeze({ ...provider, streamSimple: providerStream });
+    };
+    const input = f.intent('commit this receipt before provider auth');
+    f.enqueue(input);
+    const drain = f.service.drain();
+    const witness = openWorkWitness(f.storage.continuity.path);
+    try {
+      await enterAuth.promise;
+      await drain;
+      const receipt = f.attempt(input);
+      expect(receipt).toMatchObject({ state: 'visible', proof_json: expect.any(String) });
+      const file = f.sessions.stats(f.threadId).sessionFile!;
+      const afterAppend = readFileSync(file, 'utf8');
+      const prompt = f.sessions.whenPromptDone(f.threadId)?.catch(() => undefined);
+      if (owner === 'lost') witness.prepare('DELETE FROM continuity').run();
+      if (owner === 'retired') await f.close();
+      releaseAuth.resolve();
+      await prompt;
+      expect(providerStream).toHaveBeenCalledTimes(owner === 'current' ? 1 : 0);
+      if (owner !== 'current') expect(readFileSync(file, 'utf8')).toBe(afterAppend);
+      if (owner === 'retired') f.storage.open();
+      expect(f.attempt(input)).toEqual(receipt);
+      if (owner === 'retired') f.storage.close();
+    } finally {
+      witness.close();
+      releaseAuth.resolve();
+      await drain;
+    }
+  },
+);
+
+it('keeps handled input unknown when an extension sends identical text and forges a custom entry', async () => {
+  const f = await host(`export default function (pi) {
+    pi.on('input', (event) => {
+      if (event.source !== 'interactive') return { action: 'continue' };
+      pi.appendEntry('pi-kit.t15-spike-receipt', { messageId: 'forged', requestId: 'forged' });
+      pi.sendUserMessage(event.text);
+      return { action: 'handled' };
+    });
+  }`);
+  const input = f.intent('identical nested message');
+  f.enqueue(input);
+  await f.service.drain();
+  await vi.waitFor(() => expect(offline.answer).toHaveBeenCalledTimes(1));
+  await f.sessions.whenPromptDone(f.threadId);
+  expect(f.attempt(input)).toMatchObject({ state: 'handled', proof_json: null });
+  expect(f.status(input)).toBe('unknown');
+  expect(f.entries().some((entry) => entry.customType === 'pi-kit.t15-spike-receipt')).toBe(true);
+  expect(f.entries().filter((entry) => entry.type === 'message' && entry.message.role === 'user')).toHaveLength(1);
+});
+
+it('waits behind the real pre-prompt run and prepares once after it reroutes idle', async () => {
+  const f = await host();
+  const firstReady = latch();
+  const firstRelease = latch();
+  vi.spyOn(f.runner, 'beforePrompt').mockImplementationOnce(async () => {
+    firstReady.resolve();
+    await firstRelease.promise;
+    return false;
+  });
+  const first = f.agui.runHeadless(f.threadId, 'never reaches pi', { cwd: f.project });
+  await firstReady.promise;
+  const input = f.intent('rerouted after the old run', { fileRefs: ['fixture.txt'] });
+  f.enqueue(input);
+  const drain = f.service.drain();
+  try {
+    expect(f.storage.repository.prepared(input.requestId)).toBeUndefined();
+    expect(f.resolver.prepareRun).toHaveBeenCalledTimes(1);
+    writeFileSync(join(f.project, 'fixture.txt'), 'CHANGED DURING WAIT');
+  } finally {
+    firstRelease.resolve();
+  }
+  await first;
+  await drain;
+  await vi.waitFor(() => expect(f.status(input)).toBe('visible'));
+  expect(f.resolver.prepareRun).toHaveBeenCalledTimes(2);
+  expect(f.storage.repository.prepared(input.requestId)?.artifact.text).toContain('CHANGED DURING WAIT');
+  expect(f.entries().filter((entry) => entry.type === 'message' && entry.message.role === 'user')).toHaveLength(1);
+});
+
+it('reuses the busy-path artifact on an explicitly confirmed safe retry after it becomes idle', async () => {
+  const f = await host();
+  const modelStarted = latch();
+  const releaseModel = latch();
+  offline.answer.mockImplementationOnce(async () => {
+    modelStarted.resolve();
+    await releaseModel.promise;
+  });
+  const first = f.agui.runHeadless(f.threadId, 'busy fixture', { cwd: f.project });
+  await modelStarted.promise;
+  const gateReached = latch();
+  const releaseGate = latch();
+  const original = f.sessions.steer.bind(f.sessions);
+  vi.spyOn(f.sessions, 'steer').mockImplementationOnce(async (...args) => {
+    gateReached.resolve();
+    await releaseGate.promise;
+    return original(...args);
+  });
+  const input = f.intent('same intake', {
+    fileRefs: ['fixture.txt'],
+    chips: [{ kind: 'prompt', name: 'fixture', pinned: false }],
+  });
+  const resources = vi.spyOn(f.sessions, 'chipResources');
+  f.enqueue(input);
+  const draining = f.service.drain().catch((error: Error) => error);
+  try {
+    await gateReached.promise;
+    expect(f.attempt(input)?.state).toBe('claimed');
+    const cancel = f.service.cancelBeforeSdk(input.requestId, input.threadRef);
+    releaseGate.resolve();
+    const failed = await cancel;
+    expect(await draining).toMatchObject({ message: 'CONTINUATION_CANCELLED' });
+    expect(failed).toMatchObject({ status: 'failed', retry: 'sameIdAfterConfirmation' });
+    const prepared = f.storage.repository.prepared(input.requestId);
+    expect(prepared?.artifact.text).toContain('ORIGINAL FILE');
+    expect(prepared?.artifact.text).toContain('ORIGINAL TEMPLATE');
+    writeFileSync(join(f.project, 'fixture.txt'), 'CHANGED FILE');
+    writeFileSync(join(f.agentDir, 'prompts', 'fixture.md'), 'CHANGED TEMPLATE');
+    const binding = {
+      requestId: input.requestId,
+      threadRef: input.threadRef,
+      callerId: 'trusted-host',
+      confirmationId: randomUUID(),
+      expectedDeliveryRevision: failed.deliveryRevision,
+      previousAttemptId: f.attempt(input)!.attempt_id,
+    };
+    f.confirm(binding);
+    releaseModel.resolve();
+    await first;
+    await f.service.retry(binding.callerId, binding);
+    await vi.waitFor(() => expect(f.status(input)).toBe('visible'));
+    expect(resources).toHaveBeenCalledTimes(1);
+    expect(f.storage.repository.prepared(input.requestId)).toEqual(prepared);
+    const latest = f
+      .entries()
+      .filter((entry) => entry.type === 'message' && entry.message.role === 'user')
+      .at(-1);
+    expect(latest.message.content[0].text).toBe(prepared?.artifact.text);
+  } finally {
+    releaseGate.resolve();
+    releaseModel.resolve();
+    await first;
+    await draining;
+  }
+});
+
+it('joins a held real runner preparation before app.close closes SQLite', async () => {
+  const f = await host();
+  const reached = latch();
+  const release = latch();
+  f.resolver.prepareRun.mockImplementationOnce(async () => {
+    reached.resolve();
+    await release.promise;
+    return { cwd: f.project, sessionPath: join(f.project, 'draft.jsonl'), title: undefined };
+  });
+  const input = f.intent('never invoke after app.close');
+  f.enqueue(input);
+  const drain = f.service.drain().catch((error: Error) => error);
+  await reached.promise;
+  const closed = f.close();
+  try {
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(f.storage.database.db.open).toBe(true);
+    expect(f.attempt(input)).toBeUndefined();
+  } finally {
+    release.resolve();
+  }
+  await closed;
+  await drain;
+  expect(f.storage.database.db.open).toBe(false);
+  expect(offline.answer).not.toHaveBeenCalled();
+  f.storage.open();
+  try {
+    expect(f.storage.repository.queued()).toEqual([input]);
+  } finally {
+    f.storage.close();
+  }
+});
+
+it.each(['input', 'before_agent_start', 'message_end'] as const)(
+  'retires an SDK callback held by %s during actual app shutdown',
+  async (event) => {
+    const f = await host(`export default function (pi) {
+      pi.on('${event}', async (event, ctx) => {
+        if (event.message && event.message.role !== 'user') return;
+        await ctx.ui.confirm('Hold delivery', 'fixture');
+        return { action: 'continue' };
+      });
+    }`);
+    const input = f.intent('held through shutdown');
+    f.enqueue(input);
+    const drain = f.service.drain().catch((error: Error) => error);
+    await vi.waitFor(() => expect(f.sessions.pendingDialogs(f.threadId)).toHaveLength(1));
+    expect(f.attempt(input)).toMatchObject({ state: 'invoking', proof_json: null });
+    const prompt = f.sessions.whenPromptDone(f.threadId);
+    const sessionFile = f.sessions.stats(f.threadId).sessionFile!;
+    await f.close();
+    await drain;
+    await prompt?.catch(() => undefined);
+    expect(f.storage.database.db.open).toBe(false);
+    const saved = existsSync(sessionFile) ? readFileSync(sessionFile, 'utf8') : '';
+    expect(saved).not.toContain(input.text);
+    f.storage.open();
+    try {
+      f.storage.repository.recover();
+      expect(f.storage.repository.status(input.requestId, input.threadRef)).toMatchObject({
+        delivery: { status: 'unknown' },
+      });
+      expect(f.attempt(input)).toMatchObject({ state: 'unknown', proof_json: null });
+      expect(offline.answer).not.toHaveBeenCalled();
+    } finally {
+      f.storage.close();
+    }
+  },
+);
+
+it.each(['stale', 'missing'] as const)(
+  'denies low-level enqueue when the real independent witness becomes %s during SDK input',
+  async (condition) => {
+    const f = await host(`export default function (pi) {
+      pi.on('input', async (event, ctx) => {
+        if (event.text !== 'hold inside SDK') return { action: 'continue' };
+        await ctx.ui.confirm('Hold delivery', 'fixture');
+        return { action: 'continue' };
+      });
+    }`);
+    const started = latch();
+    const release = latch();
+    offline.answer.mockImplementationOnce(async () => {
+      started.resolve();
+      await release.promise;
+    });
+    const busy = f.agui.runHeadless(f.threadId, 'busy before stale witness', { cwd: f.project });
+    await started.promise;
+    const witness = openWorkWitness(f.storage.continuity.path);
+    const before = witness.prepare('SELECT record_json FROM continuity').get() as { record_json: string };
+    const input = f.intent('hold inside SDK');
+    f.enqueue(input);
+    const drain = f.service.drain().catch((error: Error) => error);
+    try {
+      await vi.waitFor(() => expect(f.sessions.pendingDialogs(f.threadId)).toHaveLength(1));
+      expect(f.attempt(input)).toMatchObject({ state: 'invoking', proof_json: null });
+      if (condition === 'missing') witness.prepare('DELETE FROM continuity').run();
+      else witness.prepare('UPDATE continuity SET record_json = ?').run(before.record_json);
+      const [dialog] = f.sessions.pendingDialogs(f.threadId);
+      f.sessions.answerDialog(f.threadId, dialog.id, { status: 'resolved', confirmed: true });
+      expect(await drain).toMatchObject({ message: 'REGISTER_UNAVAILABLE' });
+      expect(f.sessions.queue(f.threadId)).toEqual({ steering: [], followUp: [] });
+      expect(f.attempt(input)).toMatchObject({ state: 'invoking', proof_json: null });
+      expect(() => f.status(input)).toThrow('REGISTER_UNAVAILABLE');
+    } finally {
+      witness.close();
+      release.resolve();
+      await busy;
+    }
+  },
+);
+
+it('uses the busy SDK prompt option if an independent turn starts after idle runner routing', async () => {
+  const f = await host();
+  const prepared = latch();
+  const route = latch();
+  vi.spyOn(f.runner, 'beforePrompt').mockImplementationOnce(async () => {
+    prepared.resolve();
+    await route.promise;
+    return true;
+  });
+  const input = f.intent('raced into SDK follow-up', { options: { delivery: 'followUp' } });
+  f.enqueue(input);
+  const drain = f.service.drain();
+  await prepared.promise;
+  const modelStarted = latch();
+  const release = latch();
+  offline.answer.mockImplementationOnce(async () => {
+    modelStarted.resolve();
+    await release.promise;
+  });
+  const untracked = f.sessions.prompt(f.threadId, 'independent turn');
+  await modelStarted.promise;
+  try {
+    route.resolve();
+    await drain;
+    expect(f.sessions.queue(f.threadId)).toEqual({ steering: [], followUp: [input.text] });
+    expect(f.attempt(input)).toMatchObject({ state: 'sdkAccepted', proof_json: null });
+    release.resolve();
+    await untracked;
+    expect(f.status(input)).toBe('visible');
+  } finally {
+    release.resolve();
+    await untracked;
+  }
+});
+
+it.each(['file', 'header', 'entry', 'role', 'content'] as const)(
+  'fails closed when the actual append return has a missing or changed %s on disk',
+  async (change) => {
+    const f = await host();
+    const pi = await loadPi();
+    const append = pi.SessionManager.prototype.appendMessage;
+    vi.spyOn(pi.SessionManager.prototype, 'appendMessage').mockImplementation(function (
+      this: ReturnType<PiModule['SessionManager']['create']>,
+      message,
+    ) {
+      const messageId = append.call(this, message);
+      if (message.role !== 'user') return messageId;
+      const file = this.getSessionFile()!;
+      if (change === 'file') unlinkSync(file);
+      else {
+        let entries = readFileSync(file, 'utf8')
+          .trim()
+          .split('\n')
+          .map((line) => JSON.parse(line));
+        const saved = entries.find((entry) => entry.id === messageId);
+        if (change === 'header') entries[0].id = 'changed';
+        if (change === 'entry') entries = entries.filter((entry) => entry.id !== messageId);
+        if (change === 'role') saved.message.role = 'assistant';
+        if (change === 'content') saved.message.content = [{ type: 'text', text: 'changed' }];
+        writeFileSync(file, entries.map((entry) => JSON.stringify(entry)).join('\n') + '\n');
+      }
+      return messageId;
+    });
+    const input = f.intent('check exact disk entry');
+    f.enqueue(input);
+    await f.service.drain();
+    await f.sessions.whenPromptDone(f.threadId);
+    expect(f.attempt(input)).toMatchObject({ state: 'invoking', proof_json: null });
+    expect(f.status(input)).toBe('unknown');
+    expect(f.service.receive(input).status).toBe('unknown');
+  },
+);
+
+it('retains ownership across an AG-UI interrupt while the real SDK is still awaiting input', async () => {
+  const f = await host(`export default function (pi) {
+    pi.on('input', async (_event, ctx) => {
+      await ctx.ui.confirm('Resume this delivery', 'fixture');
+      return { action: 'continue' };
+    });
+  }`);
+  const input = f.intent('continues through the interrupt');
+  f.enqueue(input);
+  let settled = false;
+  const drain = f.service.drain().finally(() => {
+    settled = true;
+  });
+  await vi.waitFor(() => expect(f.sessions.pendingDialogs(f.threadId)).toHaveLength(1));
+  await vi.waitFor(() => expect(f.sessions.pendingDialogs(f.threadId, true)).toHaveLength(0));
+  expect(settled).toBe(false);
+  const [dialog] = f.sessions.pendingDialogs(f.threadId);
+  f.sessions.answerDialog(f.threadId, dialog.id, { status: 'resolved', confirmed: true });
+  await drain;
+  await vi.waitFor(() => expect(f.status(input)).toBe('visible'));
+  expect(offline.answer).toHaveBeenCalledTimes(1);
+});
+
+it('publishes a tracked queue announcement only after the actual SDK enqueue is recorded', async () => {
+  const f = await host();
+  const started = latch();
+  const release = latch();
+  offline.answer.mockImplementationOnce(async () => {
+    started.resolve();
+    await release.promise;
+  });
+  const busy = f.agui.runHeadless(f.threadId, 'busy before announcement', { cwd: f.project });
+  await started.promise;
+  const input = f.intent('announce tracked');
+  const observed: string[] = [];
+  const leave = f.sessions.subscribe(f.threadId, (event) => {
+    if (event.type === 'queue_update' && event.steering.includes(input.text)) {
+      observed.push(f.attempt(input)?.state ?? 'missing');
+    }
+  });
+  try {
+    f.enqueue(input);
+    await f.service.drain();
+    expect(observed).toEqual(['sdkAccepted']);
+  } finally {
+    leave();
+    release.resolve();
+    await busy;
+  }
+});
+
+it('keeps the accepted SDK object and queue mirror when the host acceptance write fails', async () => {
+  const f = await host();
+  const started = latch();
+  const release = latch();
+  offline.answer.mockImplementationOnce(async () => {
+    started.resolve();
+    await release.promise;
+  });
+  const busy = f.agui.runHeadless(f.threadId, 'busy before receipt write', { cwd: f.project });
+  await started.promise;
+  const input = f.intent('persist after acceptance write failure');
+  vi.spyOn(f.storage.repository, 'sdkAccepted').mockImplementationOnce(() => {
+    throw new Error('Acceptance write failed.');
+  });
+  try {
+    f.enqueue(input);
+    await expect(f.service.drain()).rejects.toThrow('Acceptance write failed.');
+    expect(f.attempt(input)).toMatchObject({ state: 'invoking', proof_json: null });
+    expect(f.sessions.queue(f.threadId)).toEqual({ steering: [input.text], followUp: [] });
+    await expect(f.sessions.clearQueued(f.threadId)).rejects.toThrow('queue changed');
+    release.resolve();
+    await busy;
+    expect(f.status(input)).toBe('visible');
+    expect(JSON.parse(f.attempt(input)!.proof_json!).messageId).toBe(
+      f.entries().find((entry) => entry.message?.content?.[0]?.text === input.text).id,
+    );
+  } finally {
+    release.resolve();
+    await busy;
+  }
+});
+
+it('cannot certify safe cancellation after an interrupted SDK input already entered', async () => {
+  const f = await host(`export default function (pi) {
+    pi.on('input', async (_event, ctx) => {
+      await ctx.ui.confirm('Still in SDK input', 'fixture');
+      return { action: 'continue' };
+    });
+  }`);
+  const input = f.intent('may already have acted');
+  f.enqueue(input);
+  const drain = f.service.drain().catch((error: Error) => error);
+  await vi.waitFor(() => expect(f.sessions.pendingDialogs(f.threadId)).toHaveLength(1));
+  await vi.waitFor(() => expect(f.sessions.pendingDialogs(f.threadId, true)).toHaveLength(0));
+  const prompt = f.sessions.whenPromptDone(f.threadId);
+  const [dialog] = f.sessions.pendingDialogs(f.threadId);
+  await expect(f.service.cancelBeforeSdk(input.requestId, input.threadRef)).rejects.toThrow('UNSAFE_ATTEMPT');
+  await drain;
+  f.sessions.answerDialog(f.threadId, dialog.id, { status: 'resolved', confirmed: true });
+  await prompt?.catch(() => undefined);
+  expect(f.status(input)).toBe('unknown');
+  expect(f.attempt(input)).toMatchObject({ state: 'invoking', proof_json: null });
+  expect(offline.answer).not.toHaveBeenCalled();
+});
+
+it('leaves a claimed attempt unknown when the loaded session cannot supply the attested hook shape', async () => {
+  const f = await host();
+  const pi = await loadPi();
+  vi.spyOn(pi.SessionManager.prototype, 'isPersisted').mockReturnValue(false);
+  const input = f.intent('blocked shape');
+  f.enqueue(input);
+  await expect(f.service.drain()).rejects.toThrow('does not support tracked delivery');
+  expect(f.attempt(input)).toMatchObject({ state: 'claimed', proof_json: null });
+  expect(f.status(input)).toBe('unknown');
+  expect(offline.answer).not.toHaveBeenCalled();
+  expect(await f.agui.runHeadless(f.threadId, 'ordinary path', { cwd: f.project })).toEqual({ status: 'finished' });
+  expect(offline.answer).toHaveBeenCalledTimes(1);
+});
+
+it('lets parent shutdown leave a held legacy edit to its imported SDK module', async () => {
+  const f = await host(`export default function (pi) {
+    pi.on('input', async (event, ctx) => {
+      if (event.source === 'extension' && event.text === 'legacy retained') {
+        await ctx.ui.confirm('Legacy edit holds the queue', 'fixture');
+      }
+      return { action: 'continue' };
+    });
+  }`);
+  const started = latch();
+  const release = latch();
+  offline.answer.mockImplementationOnce(async () => {
+    started.resolve();
+    await release.promise;
+  });
+  await f.sessions.open(f.threadId, { cwd: f.project });
+  // An independent SDK turn has no active PiAgentRunner subscription to cancel the dialog early.
+  const busy = f.sessions.prompt(f.threadId, 'independent busy fixture').catch(() => undefined);
+  await started.promise;
+  await f.sessions.steer(f.threadId, 'legacy retained');
+  await f.sessions.followUp(f.threadId, 'legacy promoted');
+  const edit = f.sessions
+    .promoteQueued(f.threadId, {
+      kind: 'followUp',
+      index: 0,
+      text: 'legacy promoted',
+    })
+    .catch(() => undefined);
+  const input = f.intent('tracked after held legacy edit');
+  await vi.waitFor(() => expect(f.sessions.pendingDialogs(f.threadId)).toHaveLength(1));
+  f.enqueue(input);
+  const drain = f.service.drain().catch(() => undefined);
+  await vi.waitFor(() => expect(f.attempt(input)?.state).toBe('claimed'));
+  const closing = f.close();
+  let closed = false;
+  void closing.then(() => {
+    closed = true;
+  });
+  try {
+    await vi.waitFor(() => expect(closed).toBe(true), { timeout: 700, interval: 30 });
+    expect(f.storage.database.db.open).toBe(false);
+  } finally {
+    // Make the red test terminate even when the imported PiModule cannot get to its hook.
+    for (const dialog of f.sessions.pendingDialogs(f.threadId)) {
+      f.sessions.answerDialog(f.threadId, dialog.id, { status: 'cancelled' });
+    }
+    release.resolve();
+    await Promise.allSettled([busy, edit, drain, closing]);
+  }
+  f.storage.open();
+  try {
+    expect(f.attempt(input)).toMatchObject({ state: 'claimed', proof_json: null });
+    f.storage.repository.recover();
+    expect(f.storage.repository.status(input.requestId, input.threadRef)).toMatchObject({
+      delivery: { status: 'unknown' },
+    });
+  } finally {
+    f.storage.close();
+  }
+  expect(offline.answer).toHaveBeenCalledTimes(1);
+});

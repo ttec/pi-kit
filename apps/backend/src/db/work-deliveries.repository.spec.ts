@@ -92,6 +92,28 @@ describe('durable work register', () => {
     expect(f.repository.queued()).toEqual([]);
   });
 
+  it('checks the exact bound owner and current state without updating either register table', () => {
+    const f = fixture();
+    const { requestId, threadRef, images, options } = f.envelope;
+    f.repository.receive(f.envelope);
+    f.repository.queue(requestId, 0);
+    f.repository.bindPrepared(requestId, { text: 'prepared', images, options });
+    const claim = f.repository.claim(requestId, 1);
+    expect(() => f.repository.assertBoundAttempt(claim, false)).toThrow('UNSAFE_ATTEMPT');
+    f.repository.enterSdk(claim);
+    f.repository.sdkAccepted(claim);
+    const continuity = () => f.database.db.prepare('SELECT * FROM work_delivery_continuity').get();
+    const before = continuity();
+    const accepted = f.repository.status(requestId, threadRef);
+    expect(() => f.repository.assertBoundAttempt(claim, false)).not.toThrow();
+    expect(() => f.repository.assertBoundAttempt({ ...claim, claimId: randomUUID() }, false)).toThrow('UNSAFE_ATTEMPT');
+    expect(() => f.repository.assertBoundAttempt({ ...claim, queueEntryId: randomUUID() }, true)).toThrow(
+      'UNSAFE_ATTEMPT',
+    );
+    expect(continuity()).toEqual(before);
+    expect(f.repository.status(requestId, threadRef)).toEqual(accepted);
+  });
+
   it('retains normal rich images beyond plugin text limits and compares complete review data', () => {
     const f = fixture();
     const input = {

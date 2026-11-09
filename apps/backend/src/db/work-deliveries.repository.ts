@@ -67,6 +67,9 @@ export interface WorkAppendProof {
   proofId: string;
   messageId: string;
   visibleAt: string;
+  sessionId?: string;
+  sessionFile?: string;
+  messageDigest?: string;
 }
 
 /** Sole durable register owner; all operational and presentation writes share the receipt connection. */
@@ -293,6 +296,40 @@ export class WorkDeliveriesRepository {
         .prepare("UPDATE work_delivery_attempts SET state = 'invoking' WHERE attempt_id = ?")
         .run(attempt.attempt_id);
       changed();
+    });
+  }
+
+  /** The SDK can await input handlers after entry. Recheck the same invoking claim without writing. */
+  assertInvoking(claim: WorkClaim): void {
+    this.transaction(() => {
+      const attempt = this.attempt(claim);
+      const record = this.record(this.require(claim.requestId));
+      if (attempt.state !== 'invoking' || record.state !== 'dispatching' || record.attemptId !== claim.attemptId)
+        throw new WorkDeliveryRejected('UNSAFE_ATTEMPT');
+    });
+  }
+
+  /** A bound object can outlive admission. Check the current claim without advancing continuity. */
+  assertBoundAttempt(claim: WorkClaim, afterAppend: boolean): void {
+    this.transaction(() => {
+      const attempt = this.attempt(claim);
+      const record = this.record(this.require(claim.requestId));
+      if (
+        !('attemptId' in record) ||
+        record.attemptId !== claim.attemptId ||
+        ('claimId' in record &&
+          (record.claimId !== claim.claimId || record.artifactHash !== claim.prepared.artifactHash))
+      )
+        throw new WorkDeliveryRejected('UNSAFE_ATTEMPT');
+      if (afterAppend && attempt.state === 'visible' && record.state === 'visible') return;
+      if (
+        (attempt.state === 'invoking' && record.state === 'dispatching') ||
+        (attempt.state === 'sdkAccepted' && record.state === 'sdkQueued') ||
+        (attempt.state === 'handled' && record.state === 'handled') ||
+        (attempt.state === 'unknown' && record.state === 'unknown')
+      )
+        return;
+      throw new WorkDeliveryRejected('UNSAFE_ATTEMPT');
     });
   }
 

@@ -214,7 +214,8 @@ export class PiAgentRunner extends AgentRunner implements OnModuleInit, OnModule
     });
   }
 
-  run(request: AgentRunnerRunRequest): Observable<BaseEvent> {
+  run(request: AgentRunnerRunRequest, signal?: AbortSignal): Observable<BaseEvent> {
+    signal?.throwIfAborted();
     if (this.destroyed) throw new Error('The backend is shutting down.');
     if (this.isBackground(request)) return (this.background as NonNullable<typeof this.background>).run(request);
     const { threadId, agent, input } = request;
@@ -231,8 +232,10 @@ export class PiAgentRunner extends AgentRunner implements OnModuleInit, OnModule
       // ended without pi working: its prompt failed) a run of its own, with the lock, the log and the snapshots.
       const active = this.active.get(threadId);
       if (!active || this.piWorks(threadId)) return runWithMiddleware(agent, input);
-      return defer(() => this.untilPiTakesPrompt(threadId, active)).pipe(
-        switchMap(() => (active.stopped ? stoppedRun(threadId, input.runId) : this.run(request))),
+      return defer(() => this.untilPiTakesPrompt(threadId, active, signal)).pipe(
+        switchMap(() =>
+          active.stopped || signal?.aborted ? stoppedRun(threadId, input.runId) : this.run(request, signal),
+        ),
       );
     }
     // An MCP App asking for its resource or calling a tool is a relay, not a run: it takes no lock (the
@@ -485,12 +488,20 @@ export class PiAgentRunner extends AgentRunner implements OnModuleInit, OnModule
   }
 
   /** Resolves once pi works on a prompt of the thread, or `active` is no longer the thread's run (it ended), or it was stopped. */
-  private untilPiTakesPrompt(threadId: string, active: ActiveRun): Promise<void> {
+  private untilPiTakesPrompt(threadId: string, active: ActiveRun, signal?: AbortSignal): Promise<void> {
     return new Promise((resolve) => {
-      const look = (): void => {
-        if (this.active.get(threadId) !== active || active.stopped || this.piWorks(threadId)) return resolve();
-        setTimeout(look, PROMPT_LOOK_MS).unref();
+      let timer: NodeJS.Timeout | undefined;
+      const finish = () => {
+        if (timer) clearTimeout(timer);
+        signal?.removeEventListener('abort', finish);
+        resolve();
       };
+      const look = (): void => {
+        if (this.active.get(threadId) !== active || active.stopped || signal?.aborted || this.piWorks(threadId))
+          return finish();
+        timer = setTimeout(look, PROMPT_LOOK_MS).unref();
+      };
+      signal?.addEventListener('abort', finish, { once: true });
       look();
     });
   }

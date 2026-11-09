@@ -13,6 +13,7 @@ import { PiSessionService } from '../pi/pi-session.service';
 import { ThreadsService } from '../threads/threads.service';
 import { PiAgent } from './pi-agent';
 import { PiAgentRunner } from './pi-agent-runner';
+import type { WorkRuntimeRun } from './work-delivery.service';
 
 /** How a run that no browser started ended (`AguiService.runHeadless`). `interrupted`: pi stopped to ask the person a question nobody is there to answer. */
 export interface HeadlessRun {
@@ -62,6 +63,95 @@ export class AguiService {
     // No `cors` option: Nest's CORS middleware (origin list from PI_KIT_ORIGIN) answers first, and a
     // second layer would add duplicate headers. Auth is the global bearer guard.
     this.handle = createCopilotRuntimeHandler({ runtime, basePath: AguiService.BASE_PATH });
+  }
+
+  /** Start one durable intake through the same runner and agent as the composer. */
+  async runTrackedWork(work: WorkRuntimeRun): Promise<void> {
+    const { intake, signal } = work;
+    const { threadId } = intake.threadRef;
+    const input: RunAgentInput = {
+      threadId,
+      runId: randomUUID(),
+      state: {},
+      messages: [
+        {
+          id: intake.requestId,
+          role: 'user',
+          content: [
+            { type: 'text', text: intake.text },
+            ...intake.images.map(({ data, mimeType }) => ({
+              type: 'image' as const,
+              source: { type: 'data' as const, value: data, mimeType },
+            })),
+          ],
+        },
+      ],
+      tools: [],
+      context: [],
+      forwardedProps: {
+        fileRefs: intake.fileRefs,
+        skills: intake.chips,
+        review: intake.review,
+        streamingBehavior: intake.options.delivery,
+      },
+    };
+    let resolveHandoff!: () => void;
+    let rejectHandoff!: (error: unknown) => void;
+    const handoff = new Promise<void>((resolve, reject) => {
+      resolveHandoff = resolve;
+      rejectHandoff = reject;
+    });
+    let began = false;
+    let entered = false;
+    const abort = () => {
+      // Preparation must exit before proving noninvocation. After entry, pi owns its work
+      // and the retired/aborted SDK gate excludes further tracked submission and proof.
+      if (entered) rejectHandoff(signal.reason);
+    };
+    const agent = this.agent.cloneForWork({
+      ...work,
+      began: () => {
+        began = true;
+      },
+      ended: (error) => (error === undefined ? resolveHandoff() : rejectHandoff(error)),
+      claim: (artifact) => {
+        const invocation = work.claim(artifact);
+        if (!invocation) return;
+        return {
+          ...invocation,
+          enterSdk: () => {
+            invocation.enterSdk();
+            entered = true;
+          },
+          submitted: () => {
+            invocation.submitted();
+            resolveHandoff();
+          },
+          accepted: () => {
+            invocation.accepted();
+            resolveHandoff();
+          },
+          handled: () => {
+            invocation.handled();
+            resolveHandoff();
+          },
+        };
+      },
+    });
+    signal.addEventListener('abort', abort, { once: true });
+    try {
+      this.runner.run({ threadId, agent, input }, signal).subscribe({
+        error: (error: unknown) => {
+          if (!began) rejectHandoff(error);
+        },
+        complete: () => {
+          if (!began) resolveHandoff();
+        },
+      });
+      await handoff;
+    } finally {
+      signal.removeEventListener('abort', abort);
+    }
   }
 
   /**

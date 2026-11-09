@@ -18,6 +18,7 @@ import { SessionQueue } from './session-queue';
 import { createSessionUi, type SessionUiHooks } from './session-ui';
 import type { TrustService } from './trust.service';
 import type { UiBridge } from './ui-bridge';
+import { WorkSdkSession } from './work-sdk-session';
 
 export interface OpenTarget {
   cwd: string;
@@ -52,6 +53,7 @@ export interface OpenThread {
   /** The turn in flight, if any (`PiSessionService` keeps it): a prompt's promise, or one for a turn pi started by itself. It stays pending while an extension waits for an answer. */
   prompting?: Promise<void>;
   queue: SessionQueue;
+  workSdk?: WorkSdkSession;
 }
 
 interface LifecycleHooks {
@@ -117,6 +119,7 @@ export class SessionLifecycle {
   }
 
   private release(thread: OpenThread): void {
+    thread.workSdk?.retire();
     // The session's plugin requests end first: what they started is aborted and their callers answered, before pi's session goes.
     this.plugins.unbind(thread.info.threadId);
     thread.ui.cancelAll();
@@ -189,10 +192,12 @@ export class SessionLifecycle {
     });
     if (modelFallbackMessage) this.logger.warn(modelFallbackMessage);
     await sessionUi.bind(session);
+    const workSdk = pi.workDeliveryVerified ? WorkSdkSession.attach(pi, session, threadId) : undefined;
     const thread: OpenThread = {
       ui,
       bus,
-      queue: new SessionQueue(session),
+      queue: new SessionQueue(session, workSdk),
+      workSdk,
       tap,
       mcp: new SessionMcp(session, tap),
       session,
