@@ -1,4 +1,11 @@
 import { z } from 'zod';
+import {
+  VOICE_CONTROL_MAX_BYTES,
+  VoiceRevisionSchema,
+  VoiceThreadRefSchema,
+  voiceTextSchema,
+} from './voice-contract-core';
+import { boundedVoiceJson } from './voice-json';
 
 /**
  * pi's queue of messages that wait for the running turn: `steer` messages are delivered after the current
@@ -37,6 +44,44 @@ export const QueueTargetSchema = z
   })
   .meta({ id: 'QueueTarget' });
 export type QueueTarget = z.infer<typeof QueueTargetSchema>;
+
+/** Opt-in tracked queue contracts. Legacy positional DTOs deliberately retain their existing behavior and shape.
+ * T19 must reject positional edits that could clear/rebuild a tracked entry. Queue text/position is never a receipt.
+ */
+export const StableQueueTargetSchema = z
+  .strictObject({
+    threadRef: VoiceThreadRefSchema,
+    queueEntryId: z.uuid(),
+    expectedRevision: VoiceRevisionSchema,
+  })
+  .meta({ id: 'StableQueueTarget' });
+export type StableQueueTarget = z.infer<typeof StableQueueTargetSchema>;
+
+export const TrackedQueueEntrySchema = z
+  .strictObject({
+    queueEntryId: z.uuid(),
+    requestId: z.uuid(),
+    attemptId: z.uuid().optional(),
+    kind: QueueKindSchema,
+    text: voiceTextSchema(VOICE_CONTROL_MAX_BYTES, true),
+  })
+  .meta({ id: 'TrackedQueueEntry' });
+export type TrackedQueueEntry = z.infer<typeof TrackedQueueEntrySchema>;
+
+export const TrackedQueueSnapshotSchema = boundedVoiceJson(
+  z
+    .strictObject({
+      threadRef: VoiceThreadRefSchema,
+      revision: VoiceRevisionSchema,
+      entries: z.array(TrackedQueueEntrySchema),
+    })
+    .refine(
+      (value) => new Set(value.entries.map((entry) => entry.queueEntryId)).size === value.entries.length,
+      'Queue entry IDs must be unique.',
+    ),
+  VOICE_CONTROL_MAX_BYTES,
+).meta({ id: 'TrackedQueueSnapshot' });
+export type TrackedQueueSnapshot = z.infer<typeof TrackedQueueSnapshotSchema>;
 
 /**
  * What `merge` queues instead of the whole queue: every text in delivery order, joined by blank lines, as one steer. A queue of
