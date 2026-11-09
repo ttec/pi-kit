@@ -4,6 +4,10 @@ export type ClientOptions = {
     baseUrl: string;
 };
 
+export type Schema0 = string | number | boolean | null | Array<Schema0> | {
+    [key: string]: Schema0;
+};
+
 export type About = {
     app: {
         name: string;
@@ -1788,6 +1792,11 @@ export type ProjectGit = {
     hasRemote: boolean;
 };
 
+export type ProjectRef = {
+    instanceId: string;
+    cwd: string;
+};
+
 export type ProjectScores = {
     cwd: string;
     scored: number;
@@ -2774,6 +2783,173 @@ export type VerifyPlan = {
     busy: boolean;
 };
 
+export type VoiceChatRef = {
+    instanceId: string;
+    voiceChatId: string;
+};
+
+export type VoiceConfigCandidate = {
+    config: VoicePluginConfigCandidate;
+    secretChanges: VoicePluginSecretChanges;
+};
+
+export type VoiceConfigClosed = {
+    closed: true;
+};
+
+export type VoiceConfigHandle = {
+    handle: string;
+};
+
+export type VoiceConfigOpen = {
+    kind: 'create';
+    projectRef: ProjectRef;
+    title: VoiceId;
+    pluginId: VoiceId;
+    profileId: VoiceId;
+    configSchemaVersion: number;
+    uiLanguage: 'en' | 'de';
+    useDefaults: boolean;
+} | {
+    kind: 'edit';
+    voiceChatRef: VoiceChatRef;
+    uiLanguage: 'en' | 'de';
+} | {
+    kind: 'defaults';
+    instanceId: string;
+    pluginId: VoiceId;
+    profileId: VoiceId;
+    configSchemaVersion: number;
+    uiLanguage: 'en' | 'de';
+};
+
+export type VoiceConfigOpened = {
+    handle: string;
+    resourceId: VoiceId;
+    expiresAt: number;
+    init: {
+        pluginId: VoiceId;
+        uiLanguage: 'en' | 'de';
+        configSchemaVersion: number;
+        immutablePaths: Array<string>;
+        secretStatus: VoicePluginSecretStatus;
+        capabilities: Array<'options' | 'secretChanges'>;
+        scope: 'voiceChat';
+        mode: 'create';
+        values: {
+            profileId?: VoiceId;
+            fixedConfig?: {
+                [key in VoiceId]?: Schema0;
+            };
+            mutableConfig?: {
+                [key in VoiceId]?: Schema0;
+            };
+        };
+    } | {
+        pluginId: VoiceId;
+        uiLanguage: 'en' | 'de';
+        configSchemaVersion: number;
+        immutablePaths: Array<string>;
+        secretStatus: VoicePluginSecretStatus;
+        capabilities: Array<'options' | 'secretChanges'>;
+        scope: 'voiceChat';
+        mode: 'edit';
+        expectedRevision: number;
+        values: VoicePluginConfigValues;
+    } | {
+        pluginId: VoiceId;
+        uiLanguage: 'en' | 'de';
+        configSchemaVersion: number;
+        immutablePaths: Array<string>;
+        secretStatus: VoicePluginSecretStatus;
+        capabilities: Array<'options' | 'secretChanges'>;
+        scope: 'pluginDefaults';
+        mode: 'edit';
+        expectedRevision: number;
+        values: {
+            profileId?: VoiceId;
+            fixedConfig?: {
+                [key in VoiceId]?: Schema0;
+            };
+            mutableConfig?: {
+                [key in VoiceId]?: Schema0;
+            };
+        };
+    };
+    completed?: VoiceConfigSaved;
+};
+
+export type VoiceConfigResult = {
+    type: 'saved';
+    payload: {
+        revision: number;
+        canonicalValues: VoicePluginConfigValues;
+        secretStatus: VoicePluginSecretStatus;
+    };
+} | {
+    type: 'validationFailed';
+    payload: {
+        fieldErrors: Array<{
+            path: string;
+            code: string;
+            message: string;
+        }>;
+    };
+} | {
+    type: 'saveFailed';
+    payload: {
+        code: 'UNSUPPORTED_VERSION' | 'INVALID_ARGUMENT' | 'ACCESS_DENIED' | 'NOT_FOUND' | 'WRONG_CHAT_TYPE' | 'UNSUPPORTED_OPTION' | 'ID_CONFLICT' | 'INSTANCE_UNAVAILABLE' | 'PLUGIN_UNAVAILABLE' | 'STORAGE_FAILED' | 'SESSION_STALE' | 'SESSION_CONFLICT' | 'REVISION_CONFLICT' | 'STATE_INCOMPATIBLE' | 'INVALID_RANGE' | 'HISTORY_CORRUPT' | 'HISTORY_LIMIT_EXCEEDED' | 'TOOL_OUTPUT_NOT_AVAILABLE' | 'INVALID_CURSOR' | 'CURSOR_EXPIRED' | 'CURSOR_MISMATCH' | 'HISTORY_CHANGED';
+        message: string;
+    };
+};
+
+export type VoiceConfigSave = {
+    operationId: string;
+    candidate: VoiceConfigCandidate;
+};
+
+export type VoiceConfigSaved = {
+    operationId: string;
+    result: VoiceConfigResult;
+    voiceChatRef?: VoiceChatRef;
+};
+
+export type VoiceId = string;
+
+export type VoicePluginConfigCandidate = {
+    profileId: VoiceId;
+    fixedConfig?: {
+        [key in VoiceId]?: Schema0;
+    };
+    mutableConfig?: {
+        [key in VoiceId]?: Schema0;
+    };
+};
+
+export type VoicePluginConfigValues = {
+    profileId: VoiceId;
+    fixedConfig: {
+        [key in VoiceId]?: Schema0;
+    };
+    mutableConfig: {
+        [key in VoiceId]?: Schema0;
+    };
+};
+
+export type VoicePluginSecretChanges = {
+    [key in VoiceId]?: {
+        action: 'keep';
+    } | {
+        action: 'replace';
+    } | {
+        action: 'clear';
+    };
+};
+
+export type VoicePluginSecretStatus = {
+    [key in VoiceId]?: 'present' | 'missing';
+};
+
 export type WatchEvent = {
     type: 'ready';
 } | {
@@ -2920,6 +3096,10 @@ export type WorktreeSyncResult = {
     message: string;
 };
 
+export type Schema0Writable = string | number | boolean | null | Array<Schema0Writable> | {
+    [key: string]: Schema0Writable;
+};
+
 export type ConnectRequestWritable = {
     id: string;
     scope?: 'user' | 'project';
@@ -2984,6 +3164,32 @@ export type McpServerCreateWritable = {
 export type PeerConnectWritable = {
     invitation: string;
     allowRelay: boolean;
+};
+
+export type VoiceConfigCandidateWritable = {
+    config: VoicePluginConfigCandidate;
+    secretChanges: VoicePluginSecretChangesWritable;
+};
+
+export type VoiceConfigSaveWritable = {
+    handle: string;
+    operationId: string;
+    candidate: VoiceConfigCandidateWritable;
+};
+
+export type VoicePluginSecretChangesWritable = {
+    [key in VoiceId]?: {
+        action: 'keep';
+    } | {
+        action: 'replace';
+        value: string;
+    } | {
+        action: 'clear';
+    };
+};
+
+export type VoicePluginSecretStatusWritable = {
+    [key in VoiceId]?: 'present' | 'missing';
 };
 
 export type HealthHealthData = {
@@ -9150,6 +9356,176 @@ export type TranscribeAbortResponses = {
 };
 
 export type TranscribeAbortResponse = TranscribeAbortResponses[keyof TranscribeAbortResponses];
+
+export type VoiceSettingsFrameData = {
+    body?: never;
+    path: {
+        resourceId: string;
+    };
+    query?: never;
+    url: '/api/voice-settings/{resourceId}/frame.html';
+};
+
+export type VoiceSettingsFrameResponses = {
+    /**
+     * Registered credential-free editor bytes.
+     */
+    200: string;
+};
+
+export type VoiceSettingsFrameResponse = VoiceSettingsFrameResponses[keyof VoiceSettingsFrameResponses];
+
+export type VoiceConfigOpenData = {
+    body: VoiceConfigOpen;
+    path?: never;
+    query?: never;
+    url: '/api/voice-config/open';
+};
+
+export type VoiceConfigOpenErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * The local project, chat or installed editor is unavailable.
+     */
+    404: Problem;
+    /**
+     * Configuration is not ready or the editor limit was reached.
+     */
+    503: Problem;
+};
+
+export type VoiceConfigOpenError = VoiceConfigOpenErrors[keyof VoiceConfigOpenErrors];
+
+export type VoiceConfigOpenResponses = {
+    /**
+     * OK
+     */
+    200: VoiceConfigOpened;
+};
+
+export type VoiceConfigOpenResponse = VoiceConfigOpenResponses[keyof VoiceConfigOpenResponses];
+
+export type VoiceConfigRestoreData = {
+    body: VoiceConfigHandle;
+    path?: never;
+    query?: never;
+    url: '/api/voice-config/restore';
+};
+
+export type VoiceConfigRestoreErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * The editor expired, closed or lost local project access.
+     */
+    404: Problem;
+    /**
+     * Configuration is not ready.
+     */
+    503: Problem;
+};
+
+export type VoiceConfigRestoreError = VoiceConfigRestoreErrors[keyof VoiceConfigRestoreErrors];
+
+export type VoiceConfigRestoreResponses = {
+    /**
+     * OK
+     */
+    200: VoiceConfigOpened;
+};
+
+export type VoiceConfigRestoreResponse = VoiceConfigRestoreResponses[keyof VoiceConfigRestoreResponses];
+
+export type VoiceConfigSaveData = {
+    body: VoiceConfigSaveWritable;
+    path?: never;
+    query?: never;
+    url: '/api/voice-config/save';
+};
+
+export type VoiceConfigSaveErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * The editor expired, closed or lost local project access.
+     */
+    404: Problem;
+    /**
+     * Another save is in progress.
+     */
+    409: Problem;
+    /**
+     * Configuration is not ready.
+     */
+    503: Problem;
+};
+
+export type VoiceConfigSaveError = VoiceConfigSaveErrors[keyof VoiceConfigSaveErrors];
+
+export type VoiceConfigSaveResponses = {
+    /**
+     * OK
+     */
+    200: VoiceConfigSaved;
+};
+
+export type VoiceConfigSaveResponse = VoiceConfigSaveResponses[keyof VoiceConfigSaveResponses];
+
+export type VoiceConfigCloseData = {
+    body: VoiceConfigHandle;
+    path?: never;
+    query?: never;
+    url: '/api/voice-config/close';
+};
+
+export type VoiceConfigCloseErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * The editor is unknown or lost local project access.
+     */
+    404: Problem;
+    /**
+     * Configuration is not ready.
+     */
+    503: Problem;
+};
+
+export type VoiceConfigCloseError = VoiceConfigCloseErrors[keyof VoiceConfigCloseErrors];
+
+export type VoiceConfigCloseResponses = {
+    /**
+     * OK
+     */
+    200: VoiceConfigClosed;
+};
+
+export type VoiceConfigCloseResponse = VoiceConfigCloseResponses[keyof VoiceConfigCloseResponses];
 
 export type AttendantStatusData = {
     body?: never;
