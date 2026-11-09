@@ -1,0 +1,5 @@
+# Keep byte-compared generated REST artifacts identical after checkout on every platform.
+doc/api/openapi.yaml text eol=lf
+libs/shared/api/src/generated/** text eol=lf
+libs/shared/protocol/src/remote-routes.generated.ts text eol=lf
+libs/shared/protocol/src/voice-contract-hashes.generated.ts text eol=lf
