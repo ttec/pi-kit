@@ -231,6 +231,44 @@ async function openWithCompactionHistory(f: Awaited<ReturnType<typeof host>>) {
   return sessionPath;
 }
 
+it('passes one confirmed-absence claim through the pinned offline SDK, then observes first-send replay', async () => {
+  const f = await host();
+  const input = f.intent('confirmed absent work through the existing SDK');
+  const { requestId, threadRef } = input;
+  const actor = 'original-actor';
+  const assertAccess = (): true => true;
+  const binding = {
+    requestId,
+    threadRef,
+    callerId: actor,
+    confirmationId: randomUUID(),
+    expectedDeliveryRevision: 0,
+    previousAttemptId: null,
+  };
+  await expect(
+    f.service.retryConfirmed({ actor, requestId, threadRef, binding }, assertAccess, async () => ({
+      mode: { kind: 'absent', original: { intake: input, assertOriginal: assertAccess } },
+      deadline: Date.now() + 60_000,
+      assertPendingProof: assertAccess,
+    })),
+  ).resolves.toMatchObject({ kind: 'accepted', delivery: { receipt: 'confirmed' } });
+  await vi.waitFor(() => expect(f.status(input)).toBe('visible'));
+  const before = f.storage.registerSnapshot();
+  expect(f.service.receiveAndQueue(input, { actor, assertAccess })).toMatchObject({
+    kind: 'observed',
+    delivery: { status: 'visible' },
+  });
+  expect(f.storage.registerSnapshot()).toEqual(before);
+  expect(f.storage.database.db.prepare('SELECT actor, outbox_order FROM work_deliveries').all()).toEqual([
+    { actor, outbox_order: 1 },
+  ]);
+  expect(f.storage.database.db.prepare('SELECT consumed_attempt_id FROM work_delivery_confirmations').all()).toEqual([
+    { consumed_attempt_id: f.attempt(input)?.attempt_id },
+  ]);
+  expect(offline.answer).toHaveBeenCalledTimes(1);
+  expect(f.entries().filter((entry) => entry.message?.content?.[0]?.text === input.text)).toHaveLength(1);
+});
+
 function queuedTarget(f: Awaited<ReturnType<typeof host>>, index = 0): StableQueueTarget {
   const snapshot = f.sessions.queue(f.threadId).tracked!;
   return {
@@ -1265,6 +1303,82 @@ it('cancels one accepted object without touching its identical neighbor or autho
     await busy;
   }
 });
+
+it.each(['throw', 'reject'] as const)(
+  'notifies once after a committed tracked replacement and recovers if the wake can %s',
+  async (failure) => {
+    const f = await host();
+    const { release, busy } = await holdOfflineReply(f);
+    try {
+      const input = f.intent('the tracked predecessor', { options: { delivery: 'followUp' } });
+      const actor = 'original-actor';
+      const assertAccess = (): true => true;
+      f.service.receiveAndQueue(input, { actor, assertAccess });
+      await f.service.drain();
+      const edit = f.service.queueEditor();
+      let insideCommit = false;
+      let reentrant = false;
+      const wake = vi.fn(() => {
+        reentrant ||= insideCommit || f.storage.database.db.inTransaction;
+        if (failure === 'reject') return Promise.reject(new Error('wake lost'));
+        throw new Error('wake lost');
+      });
+      f.service.setReplacementWake(wake);
+      const change = { kind: 'replace' as const, target: queuedTarget(f), text: 'the tracked replacement' };
+      const before = f.storage.registerSnapshot();
+      await expect(
+        f.sessions.editTrackedQueue(f.threadId, change, {
+          ...edit,
+          commit: (identities, replacement, exclude) =>
+            edit.commit(identities, replacement, () => {
+              exclude();
+              throw new Error('rejected edit');
+            }),
+        }),
+      ).rejects.toThrow('rejected edit');
+      expect(wake).not.toHaveBeenCalled();
+      expect(f.storage.registerSnapshot()).toEqual(before);
+      await f.sessions.editTrackedQueue(f.threadId, change, {
+        ...edit,
+        commit: (...args) => {
+          insideCommit = true;
+          try {
+            edit.commit(...args);
+          } finally {
+            insideCommit = false;
+          }
+        },
+      });
+      await vi.waitFor(() => expect(wake).toHaveBeenCalledTimes(1));
+      expect(reentrant).toBe(false);
+      const [replacement] = f.storage.repository.queued();
+      expect(replacement.text).toBe(change.text);
+      expect(
+        f.storage.database.db
+          .prepare('SELECT actor FROM work_deliveries WHERE request_id = ?')
+          .get(replacement.requestId),
+      ).toEqual({ actor: null });
+      expect(() =>
+        f.service.statusForCaller(
+          { actor, requestId: replacement.requestId, threadRef: replacement.threadRef },
+          assertAccess,
+        ),
+      ).toThrow('REGISTER_UNAVAILABLE');
+      expect(f.storage.database.db.prepare('SELECT * FROM work_queue_predecessors').all()).toEqual([
+        { predecessor_request_id: input.requestId, replacement_request_id: replacement.requestId, ordinal: 0 },
+      ]);
+      f.service.recover();
+      await f.service.drain();
+      release();
+      await busy;
+      expect(f.entries().filter((entry) => entry.message?.content?.[0]?.text === change.text)).toHaveLength(1);
+      expect(wake).toHaveBeenCalledTimes(1);
+    } finally {
+      release();
+      await busy;
+    }
+  },
+);
 
 it.each(['replace', 'merge'] as const)('supersedes exact predecessors and dispatches one durable %s', async (kind) => {
   const f = await host();

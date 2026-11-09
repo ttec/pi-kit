@@ -4,6 +4,7 @@ import {
   PiToolContentSchema,
   QueueKindSchema,
   ReviewCommentSchema,
+  SessionRefSchema,
   VoiceThreadRefSchema,
   WorkRequestIdSchema,
   type PreparedWorkIntent,
@@ -35,6 +36,46 @@ export type WorkRetryConsent =
   | { mode: 'received'; binding: WorkRetryBinding }
   | { mode: 'absent'; binding: WorkRetryBinding; originalIntake: WorkIntakeEnvelope };
 
+export interface ReceiverScope {
+  readonly actor: string;
+  readonly requestId: string;
+  readonly threadRef: WorkIntakeEnvelope['threadRef'];
+}
+
+export type WorkGuard<S> = (scope: Readonly<S>) => true;
+export interface VerifiedOriginal {
+  readonly intake: WorkIntakeEnvelope;
+  readonly assertOriginal: WorkGuard<ReceiverScope & { originalIntake: WorkIntakeEnvelope }>;
+}
+export type RetryScope = ReceiverScope & { binding: WorkRetryBinding };
+export type PendingProofScope = RetryScope & {
+  mode: 'received' | 'absent';
+  originalIntake: WorkIntakeEnvelope;
+  deadline: number;
+};
+
+export const receiverScopeSchema = z.strictObject({
+  actor: z.string().min(1),
+  requestId: WorkRequestIdSchema,
+  threadRef: VoiceThreadRefSchema,
+});
+
+/** Read-only host guards must affirm synchronously. They receive a detached snapshot of the exact checked scope. */
+export function assertWorkGuard<S>(guard: WorkGuard<S>, scope: S): void {
+  let result: unknown;
+  try {
+    result = guard(structuredClone(scope));
+    if (result === true) return;
+  } catch (error) {
+    result = error;
+  }
+  // Observe rejected promises and thenables without allowing their result to authorize the transaction.
+  if ((typeof result === 'object' && result !== null) || typeof result === 'function') {
+    void new Promise<unknown>((resolve) => resolve(result)).catch(() => undefined);
+  }
+  throw new WorkDeliveryRejected('REGISTER_UNAVAILABLE');
+}
+
 const images = z.array(PiToolContentSchema.shape.images.unwrap().element.strict());
 const options = z.strictObject({ delivery: QueueKindSchema });
 export const workIntakeSchema = z.strictObject({
@@ -53,6 +94,16 @@ export const workOriginalSchema = z.strictObject({
   selectedTarget: z.union([z.literal('current'), VoiceThreadRefSchema]),
 });
 export type WorkOriginal = z.infer<typeof workOriginalSchema>;
+
+export const workSenderSchema = z.strictObject({
+  original: workOriginalSchema,
+  authority: z.strictObject({
+    session: SessionRefSchema,
+    surfaceId: z.string().min(1),
+    pluginId: z.string().min(1),
+    fixedConfigHash: z.string().min(1),
+  }),
+});
 
 /** Reject non-JSON host values instead of silently discarding fields during canonical encoding. */
 export function workJson(value: unknown): string {

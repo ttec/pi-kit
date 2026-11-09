@@ -91,6 +91,27 @@ export function workDeliveryFixture(enrolled = true) {
     get history() {
       return history;
     },
+    registerSnapshot() {
+      const witness = new Database(continuity.path, { readonly: true, fileMustExist: true });
+      try {
+        const rows = Object.fromEntries(
+          [
+            'work_deliveries',
+            'work_sender_intents',
+            'work_delivery_attempts',
+            'work_delivery_confirmations',
+            'work_delivery_retired_targets',
+            'work_queue_predecessors',
+            'voice_history',
+            'voice_handoff_history',
+            'work_delivery_continuity',
+          ].map((table) => [table, database.db.prepare(`SELECT * FROM ${table}`).all()]),
+        );
+        return { ...rows, witness: witness.prepare('SELECT record_json FROM continuity').get() };
+      } finally {
+        witness.close();
+      }
+    },
     voice() {
       const ref = { instanceId: owner, voiceChatId: randomUUID() };
       const clock = { now: () => Date.now() };
