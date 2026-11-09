@@ -1,5 +1,6 @@
 import { VOICE_AUDIO_CONTRACT_FIXTURES } from './voice-audio-fixtures';
 import { VOICE_PLUGIN_CONTRACT_FIXTURES } from './voice-plugin-fixtures';
+import { VOICE_ROUTING_CONTRACT_FIXTURES } from './voice-routing-fixtures';
 import { VOICE_SESSION_CONTRACT_FIXTURES } from './voice-session-fixtures';
 import { WORK_DELIVERY_CONTRACT_FIXTURES } from './work-delivery-fixtures';
 
@@ -245,4 +246,5 @@ export const VOICE_CONTRACT_FIXTURES = [
   ...VOICE_SESSION_CONTRACT_FIXTURES,
   ...WORK_DELIVERY_CONTRACT_FIXTURES,
   ...VOICE_AUDIO_CONTRACT_FIXTURES,
+  ...VOICE_ROUTING_CONTRACT_FIXTURES,
 ] as const;

@@ -61,3 +61,4 @@ export * from './voice-config-rest';
 export * from './work-delivery';
 export * from './voice-audio';
 export * from './voice-audio-framing';
+export * from './voice-routing';
