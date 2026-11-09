@@ -1,0 +1,1624 @@
+{
+  "contract": "C-0",
+  "limits": { "controlBytes": 131072 },
+  "schemas": {
+    "ChatRef": {
+      "input": {
+        "$defs": {
+          "ChatRef": { "oneOf": [{ "$ref": "#/$defs/WorkChatRef" }, { "$ref": "#/$defs/SavedVoiceChatRef" }] },
+          "SavedVoiceChatRef": {
+            "additionalProperties": false,
+            "properties": {
+              "instanceId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              },
+              "type": { "const": "voice", "type": "string" },
+              "voiceChatId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              }
+            },
+            "required": ["instanceId", "voiceChatId", "type"],
+            "type": "object"
+          },
+          "VoiceId": { "maxLength": 256, "minLength": 1, "type": "string" },
+          "WorkChatRef": {
+            "additionalProperties": false,
+            "properties": {
+              "instanceId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              },
+              "threadId": { "$ref": "#/$defs/VoiceId" },
+              "type": { "const": "work", "type": "string" }
+            },
+            "required": ["instanceId", "threadId", "type"],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/ChatRef",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "output": {
+        "$defs": {
+          "ChatRef": { "oneOf": [{ "$ref": "#/$defs/WorkChatRef" }, { "$ref": "#/$defs/SavedVoiceChatRef" }] },
+          "SavedVoiceChatRef": {
+            "additionalProperties": false,
+            "properties": {
+              "instanceId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              },
+              "type": { "const": "voice", "type": "string" },
+              "voiceChatId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              }
+            },
+            "required": ["instanceId", "voiceChatId", "type"],
+            "type": "object"
+          },
+          "VoiceId": { "maxLength": 256, "minLength": 1, "type": "string" },
+          "WorkChatRef": {
+            "additionalProperties": false,
+            "properties": {
+              "instanceId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              },
+              "threadId": { "$ref": "#/$defs/VoiceId" },
+              "type": { "const": "work", "type": "string" }
+            },
+            "required": ["instanceId", "threadId", "type"],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/ChatRef",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "DeliveryStatus": {
+      "input": {
+        "$defs": { "DeliveryStatus": { "enum": ["queued", "visible", "failed", "unknown"], "type": "string" } },
+        "$ref": "#/$defs/DeliveryStatus",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "output": {
+        "$defs": { "DeliveryStatus": { "enum": ["queued", "visible", "failed", "unknown"], "type": "string" } },
+        "$ref": "#/$defs/DeliveryStatus",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "GetChatCapabilitiesCall": {
+      "input": {
+        "$defs": {
+          "GetChatCapabilitiesCall": {
+            "additionalProperties": false,
+            "properties": {
+              "callId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              },
+              "op": { "const": "getChatCapabilities", "type": "string" },
+              "params": { "additionalProperties": false, "properties": {}, "type": "object" },
+              "v": { "const": 1, "type": "number" }
+            },
+            "required": ["v", "callId", "op", "params"],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/GetChatCapabilitiesCall",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "output": {
+        "$defs": {
+          "GetChatCapabilitiesCall": {
+            "additionalProperties": false,
+            "properties": {
+              "callId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              },
+              "op": { "const": "getChatCapabilities", "type": "string" },
+              "params": { "additionalProperties": false, "properties": {}, "type": "object" },
+              "v": { "const": 1, "type": "number" }
+            },
+            "required": ["v", "callId", "op", "params"],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/GetChatCapabilitiesCall",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "GetChatCapabilitiesReply": {
+      "input": {
+        "$defs": {
+          "GetChatCapabilitiesReply": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "callId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "ok": { "const": true, "type": "boolean" },
+                  "result": { "$ref": "#/$defs/VoiceCapabilities" },
+                  "v": { "const": 1, "type": "number" }
+                },
+                "required": ["v", "callId", "ok", "result"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "callId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "error": { "$ref": "#/$defs/VoiceContextFreeError" },
+                  "ok": { "const": false, "type": "boolean" },
+                  "v": { "const": 1, "type": "number" }
+                },
+                "required": ["v", "callId", "ok", "error"],
+                "type": "object"
+              }
+            ]
+          },
+          "VoiceCapabilities": {
+            "additionalProperties": false,
+            "properties": {
+              "contracts": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "name": { "enum": ["C-0", "C-H", "C-P", "C-L", "C-D", "C-A", "C-W"], "type": "string" },
+                    "sha256": { "pattern": "^[a-f0-9]{64}$", "type": "string" },
+                    "version": { "maximum": 9007199254740991, "minimum": 1, "type": "integer" }
+                  },
+                  "required": ["name", "version", "sha256"],
+                  "type": "object"
+                },
+                "minItems": 1,
+                "type": "array"
+              },
+              "historySources": {
+                "items": { "enum": ["work", "voice"], "type": "string" },
+                "maxItems": 2,
+                "type": "array"
+              },
+              "operations": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "op": {
+                      "enum": [
+                        "getChatCapabilities",
+                        "listInstances",
+                        "findInstances",
+                        "findProjects",
+                        "findChats",
+                        "listWorkingChats",
+                        "setCurrentChat",
+                        "getChatStatus",
+                        "getChatHistory",
+                        "searchChatHistory",
+                        "getStoredToolOutput",
+                        "listWorkModels",
+                        "createWorkChat",
+                        "sendChatMessage",
+                        "getDeliveryStatus",
+                        "startSession",
+                        "submitText",
+                        "savePluginState",
+                        "endSession",
+                        "finishSession"
+                      ],
+                      "type": "string"
+                    },
+                    "versions": {
+                      "items": { "maximum": 9007199254740991, "minimum": 1, "type": "integer" },
+                      "minItems": 1,
+                      "type": "array"
+                    }
+                  },
+                  "required": ["op", "versions"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "ownerInstanceId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              }
+            },
+            "required": ["ownerInstanceId", "contracts", "operations", "historySources"],
+            "type": "object"
+          },
+          "VoiceContextFreeError": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "enum": [
+                      "UNSUPPORTED_VERSION",
+                      "INVALID_ARGUMENT",
+                      "ACCESS_DENIED",
+                      "NOT_FOUND",
+                      "WRONG_CHAT_TYPE",
+                      "UNSUPPORTED_OPTION",
+                      "ID_CONFLICT",
+                      "INSTANCE_UNAVAILABLE",
+                      "PLUGIN_UNAVAILABLE",
+                      "STORAGE_FAILED",
+                      "SESSION_STALE",
+                      "SESSION_CONFLICT",
+                      "REVISION_CONFLICT",
+                      "STATE_INCOMPATIBLE",
+                      "INVALID_RANGE",
+                      "HISTORY_CORRUPT",
+                      "HISTORY_LIMIT_EXCEEDED",
+                      "TOOL_OUTPUT_NOT_AVAILABLE",
+                      "INVALID_CURSOR",
+                      "CURSOR_EXPIRED",
+                      "CURSOR_MISMATCH"
+                    ],
+                    "type": "string"
+                  },
+                  "fieldErrors": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": { "type": "string" },
+                        "message": { "type": "string" },
+                        "path": { "type": "string" }
+                      },
+                      "required": ["path", "code", "message"],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "message": { "maxLength": 131072, "minLength": 1, "type": "string" },
+                  "recovery": {
+                    "enum": ["none", "retryRead", "restartHistory", "refreshSession", "checkDelivery"],
+                    "type": "string"
+                  }
+                },
+                "required": ["message", "recovery", "code"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "code": { "const": "HISTORY_CHANGED", "type": "string" },
+                  "fieldErrors": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": { "type": "string" },
+                        "message": { "type": "string" },
+                        "path": { "type": "string" }
+                      },
+                      "required": ["path", "code", "message"],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "message": { "maxLength": 131072, "minLength": 1, "type": "string" },
+                  "recovery": { "const": "restartHistory", "type": "string" }
+                },
+                "required": ["message", "recovery", "code"],
+                "type": "object"
+              }
+            ]
+          }
+        },
+        "$ref": "#/$defs/GetChatCapabilitiesReply",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "output": {
+        "$defs": {
+          "GetChatCapabilitiesReply": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "callId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "ok": { "const": true, "type": "boolean" },
+                  "result": { "$ref": "#/$defs/VoiceCapabilities" },
+                  "v": { "const": 1, "type": "number" }
+                },
+                "required": ["v", "callId", "ok", "result"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "callId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "error": { "$ref": "#/$defs/VoiceContextFreeError" },
+                  "ok": { "const": false, "type": "boolean" },
+                  "v": { "const": 1, "type": "number" }
+                },
+                "required": ["v", "callId", "ok", "error"],
+                "type": "object"
+              }
+            ]
+          },
+          "VoiceCapabilities": {
+            "additionalProperties": false,
+            "properties": {
+              "contracts": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "name": { "enum": ["C-0", "C-H", "C-P", "C-L", "C-D", "C-A", "C-W"], "type": "string" },
+                    "sha256": { "pattern": "^[a-f0-9]{64}$", "type": "string" },
+                    "version": { "maximum": 9007199254740991, "minimum": 1, "type": "integer" }
+                  },
+                  "required": ["name", "version", "sha256"],
+                  "type": "object"
+                },
+                "minItems": 1,
+                "type": "array"
+              },
+              "historySources": {
+                "items": { "enum": ["work", "voice"], "type": "string" },
+                "maxItems": 2,
+                "type": "array"
+              },
+              "operations": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "op": {
+                      "enum": [
+                        "getChatCapabilities",
+                        "listInstances",
+                        "findInstances",
+                        "findProjects",
+                        "findChats",
+                        "listWorkingChats",
+                        "setCurrentChat",
+                        "getChatStatus",
+                        "getChatHistory",
+                        "searchChatHistory",
+                        "getStoredToolOutput",
+                        "listWorkModels",
+                        "createWorkChat",
+                        "sendChatMessage",
+                        "getDeliveryStatus",
+                        "startSession",
+                        "submitText",
+                        "savePluginState",
+                        "endSession",
+                        "finishSession"
+                      ],
+                      "type": "string"
+                    },
+                    "versions": {
+                      "items": { "maximum": 9007199254740991, "minimum": 1, "type": "integer" },
+                      "minItems": 1,
+                      "type": "array"
+                    }
+                  },
+                  "required": ["op", "versions"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "ownerInstanceId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              }
+            },
+            "required": ["ownerInstanceId", "contracts", "operations", "historySources"],
+            "type": "object"
+          },
+          "VoiceContextFreeError": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "enum": [
+                      "UNSUPPORTED_VERSION",
+                      "INVALID_ARGUMENT",
+                      "ACCESS_DENIED",
+                      "NOT_FOUND",
+                      "WRONG_CHAT_TYPE",
+                      "UNSUPPORTED_OPTION",
+                      "ID_CONFLICT",
+                      "INSTANCE_UNAVAILABLE",
+                      "PLUGIN_UNAVAILABLE",
+                      "STORAGE_FAILED",
+                      "SESSION_STALE",
+                      "SESSION_CONFLICT",
+                      "REVISION_CONFLICT",
+                      "STATE_INCOMPATIBLE",
+                      "INVALID_RANGE",
+                      "HISTORY_CORRUPT",
+                      "HISTORY_LIMIT_EXCEEDED",
+                      "TOOL_OUTPUT_NOT_AVAILABLE",
+                      "INVALID_CURSOR",
+                      "CURSOR_EXPIRED",
+                      "CURSOR_MISMATCH"
+                    ],
+                    "type": "string"
+                  },
+                  "fieldErrors": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": { "type": "string" },
+                        "message": { "type": "string" },
+                        "path": { "type": "string" }
+                      },
+                      "required": ["path", "code", "message"],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "message": { "maxLength": 131072, "minLength": 1, "type": "string" },
+                  "recovery": {
+                    "enum": ["none", "retryRead", "restartHistory", "refreshSession", "checkDelivery"],
+                    "type": "string"
+                  }
+                },
+                "required": ["message", "recovery", "code"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "code": { "const": "HISTORY_CHANGED", "type": "string" },
+                  "fieldErrors": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": { "type": "string" },
+                        "message": { "type": "string" },
+                        "path": { "type": "string" }
+                      },
+                      "required": ["path", "code", "message"],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "message": { "maxLength": 131072, "minLength": 1, "type": "string" },
+                  "recovery": { "const": "restartHistory", "type": "string" }
+                },
+                "required": ["message", "recovery", "code"],
+                "type": "object"
+              }
+            ]
+          }
+        },
+        "$ref": "#/$defs/GetChatCapabilitiesReply",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "ProjectRef": {
+      "input": {
+        "$defs": {
+          "ProjectRef": {
+            "additionalProperties": false,
+            "properties": {
+              "cwd": { "minLength": 1, "type": "string" },
+              "instanceId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              }
+            },
+            "required": ["instanceId", "cwd"],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/ProjectRef",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "output": {
+        "$defs": {
+          "ProjectRef": {
+            "additionalProperties": false,
+            "properties": {
+              "cwd": { "minLength": 1, "type": "string" },
+              "instanceId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              }
+            },
+            "required": ["instanceId", "cwd"],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/ProjectRef",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "SessionRef": {
+      "input": {
+        "$defs": {
+          "SessionRef": {
+            "additionalProperties": false,
+            "properties": {
+              "generation": { "maximum": 9007199254740991, "minimum": 1, "type": "integer" },
+              "sessionId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              },
+              "voiceChatRef": { "$ref": "#/$defs/VoiceChatRef" }
+            },
+            "required": ["voiceChatRef", "sessionId", "generation"],
+            "type": "object"
+          },
+          "VoiceChatRef": {
+            "additionalProperties": false,
+            "properties": {
+              "instanceId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              },
+              "voiceChatId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              }
+            },
+            "required": ["instanceId", "voiceChatId"],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/SessionRef",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "output": {
+        "$defs": {
+          "SessionRef": {
+            "additionalProperties": false,
+            "properties": {
+              "generation": { "maximum": 9007199254740991, "minimum": 1, "type": "integer" },
+              "sessionId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              },
+              "voiceChatRef": { "$ref": "#/$defs/VoiceChatRef" }
+            },
+            "required": ["voiceChatRef", "sessionId", "generation"],
+            "type": "object"
+          },
+          "VoiceChatRef": {
+            "additionalProperties": false,
+            "properties": {
+              "instanceId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              },
+              "voiceChatId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              }
+            },
+            "required": ["instanceId", "voiceChatId"],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/SessionRef",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "SessionStatusView": {
+      "input": {
+        "$defs": {
+          "SessionRef": {
+            "additionalProperties": false,
+            "properties": {
+              "generation": { "maximum": 9007199254740991, "minimum": 1, "type": "integer" },
+              "sessionId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              },
+              "voiceChatRef": { "$ref": "#/$defs/VoiceChatRef" }
+            },
+            "required": ["voiceChatRef", "sessionId", "generation"],
+            "type": "object"
+          },
+          "SessionStatusView": {
+            "additionalProperties": false,
+            "properties": {
+              "session": { "$ref": "#/$defs/SessionRef" },
+              "state": { "enum": ["starting", "connected", "ending", "ended", "failed"], "type": "string" },
+              "statusRevision": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" }
+            },
+            "required": ["session", "state", "statusRevision"],
+            "type": "object"
+          },
+          "VoiceChatRef": {
+            "additionalProperties": false,
+            "properties": {
+              "instanceId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              },
+              "voiceChatId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              }
+            },
+            "required": ["instanceId", "voiceChatId"],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/SessionStatusView",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "output": {
+        "$defs": {
+          "SessionRef": {
+            "additionalProperties": false,
+            "properties": {
+              "generation": { "maximum": 9007199254740991, "minimum": 1, "type": "integer" },
+              "sessionId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              },
+              "voiceChatRef": { "$ref": "#/$defs/VoiceChatRef" }
+            },
+            "required": ["voiceChatRef", "sessionId", "generation"],
+            "type": "object"
+          },
+          "SessionStatusView": {
+            "additionalProperties": false,
+            "properties": {
+              "session": { "$ref": "#/$defs/SessionRef" },
+              "state": { "enum": ["starting", "connected", "ending", "ended", "failed"], "type": "string" },
+              "statusRevision": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" }
+            },
+            "required": ["session", "state", "statusRevision"],
+            "type": "object"
+          },
+          "VoiceChatRef": {
+            "additionalProperties": false,
+            "properties": {
+              "instanceId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              },
+              "voiceChatId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              }
+            },
+            "required": ["instanceId", "voiceChatId"],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/SessionStatusView",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "ThreadRef": {
+      "input": {
+        "$defs": {
+          "ThreadRef": {
+            "additionalProperties": false,
+            "properties": {
+              "instanceId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              },
+              "threadId": { "minLength": 1, "type": "string" }
+            },
+            "required": ["instanceId", "threadId"],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/ThreadRef",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "output": {
+        "$defs": {
+          "ThreadRef": {
+            "additionalProperties": false,
+            "properties": {
+              "instanceId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              },
+              "threadId": { "minLength": 1, "type": "string" }
+            },
+            "required": ["instanceId", "threadId"],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/ThreadRef",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "VoiceApiError": {
+      "input": {
+        "$defs": {
+          "SessionRef": {
+            "additionalProperties": false,
+            "properties": {
+              "generation": { "maximum": 9007199254740991, "minimum": 1, "type": "integer" },
+              "sessionId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              },
+              "voiceChatRef": { "$ref": "#/$defs/VoiceChatRef" }
+            },
+            "required": ["voiceChatRef", "sessionId", "generation"],
+            "type": "object"
+          },
+          "SessionStatusView": {
+            "additionalProperties": false,
+            "properties": {
+              "session": { "$ref": "#/$defs/SessionRef" },
+              "state": { "enum": ["starting", "connected", "ending", "ended", "failed"], "type": "string" },
+              "statusRevision": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" }
+            },
+            "required": ["session", "state", "statusRevision"],
+            "type": "object"
+          },
+          "VoiceApiError": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "enum": [
+                      "UNSUPPORTED_VERSION",
+                      "INVALID_ARGUMENT",
+                      "ACCESS_DENIED",
+                      "NOT_FOUND",
+                      "WRONG_CHAT_TYPE",
+                      "UNSUPPORTED_OPTION",
+                      "ID_CONFLICT",
+                      "INSTANCE_UNAVAILABLE",
+                      "PLUGIN_UNAVAILABLE",
+                      "STORAGE_FAILED",
+                      "SESSION_STALE",
+                      "STATE_INCOMPATIBLE",
+                      "INVALID_RANGE",
+                      "HISTORY_CORRUPT",
+                      "HISTORY_LIMIT_EXCEEDED",
+                      "TOOL_OUTPUT_NOT_AVAILABLE",
+                      "INVALID_CURSOR",
+                      "CURSOR_EXPIRED",
+                      "CURSOR_MISMATCH"
+                    ],
+                    "type": "string"
+                  },
+                  "fieldErrors": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": { "type": "string" },
+                        "message": { "type": "string" },
+                        "path": { "type": "string" }
+                      },
+                      "required": ["path", "code", "message"],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "message": { "maxLength": 131072, "minLength": 1, "type": "string" },
+                  "recovery": {
+                    "enum": ["none", "retryRead", "restartHistory", "refreshSession", "checkDelivery"],
+                    "type": "string"
+                  }
+                },
+                "required": ["message", "recovery", "code"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "code": { "const": "SESSION_CONFLICT", "type": "string" },
+                  "context": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "current": { "$ref": "#/$defs/SessionStatusView" },
+                      "kind": { "const": "sessionConflict", "type": "string" },
+                      "takeover": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "expiresAt": { "$ref": "#/$defs/VoiceDateTimeInput" },
+                          "token": { "$ref": "#/$defs/VoiceCursor" }
+                        },
+                        "required": ["token", "expiresAt"],
+                        "type": "object"
+                      }
+                    },
+                    "required": ["kind", "current"],
+                    "type": "object"
+                  },
+                  "fieldErrors": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": { "type": "string" },
+                        "message": { "type": "string" },
+                        "path": { "type": "string" }
+                      },
+                      "required": ["path", "code", "message"],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "message": { "maxLength": 131072, "minLength": 1, "type": "string" },
+                  "recovery": {
+                    "enum": ["none", "retryRead", "restartHistory", "refreshSession", "checkDelivery"],
+                    "type": "string"
+                  }
+                },
+                "required": ["message", "recovery", "code"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "code": { "const": "REVISION_CONFLICT", "type": "string" },
+                  "context": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "currentRevision": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
+                      "kind": { "const": "revisionConflict", "type": "string" }
+                    },
+                    "required": ["kind", "currentRevision"],
+                    "type": "object"
+                  },
+                  "fieldErrors": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": { "type": "string" },
+                        "message": { "type": "string" },
+                        "path": { "type": "string" }
+                      },
+                      "required": ["path", "code", "message"],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "message": { "maxLength": 131072, "minLength": 1, "type": "string" },
+                  "recovery": {
+                    "enum": ["none", "retryRead", "restartHistory", "refreshSession", "checkDelivery"],
+                    "type": "string"
+                  }
+                },
+                "required": ["message", "recovery", "code"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "code": { "const": "HISTORY_CHANGED", "type": "string" },
+                  "fieldErrors": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": { "type": "string" },
+                        "message": { "type": "string" },
+                        "path": { "type": "string" }
+                      },
+                      "required": ["path", "code", "message"],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "message": { "maxLength": 131072, "minLength": 1, "type": "string" },
+                  "recovery": { "const": "restartHistory", "type": "string" }
+                },
+                "required": ["message", "recovery", "code"],
+                "type": "object"
+              }
+            ]
+          },
+          "VoiceChatRef": {
+            "additionalProperties": false,
+            "properties": {
+              "instanceId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              },
+              "voiceChatId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              }
+            },
+            "required": ["instanceId", "voiceChatId"],
+            "type": "object"
+          },
+          "VoiceCursor": { "maxLength": 4096, "minLength": 1, "type": "string" },
+          "VoiceDateTimeInput": {
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+            "type": "string"
+          }
+        },
+        "$ref": "#/$defs/VoiceApiError",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "output": {
+        "$defs": {
+          "SessionRef": {
+            "additionalProperties": false,
+            "properties": {
+              "generation": { "maximum": 9007199254740991, "minimum": 1, "type": "integer" },
+              "sessionId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              },
+              "voiceChatRef": { "$ref": "#/$defs/VoiceChatRef" }
+            },
+            "required": ["voiceChatRef", "sessionId", "generation"],
+            "type": "object"
+          },
+          "SessionStatusView": {
+            "additionalProperties": false,
+            "properties": {
+              "session": { "$ref": "#/$defs/SessionRef" },
+              "state": { "enum": ["starting", "connected", "ending", "ended", "failed"], "type": "string" },
+              "statusRevision": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" }
+            },
+            "required": ["session", "state", "statusRevision"],
+            "type": "object"
+          },
+          "VoiceApiError": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "enum": [
+                      "UNSUPPORTED_VERSION",
+                      "INVALID_ARGUMENT",
+                      "ACCESS_DENIED",
+                      "NOT_FOUND",
+                      "WRONG_CHAT_TYPE",
+                      "UNSUPPORTED_OPTION",
+                      "ID_CONFLICT",
+                      "INSTANCE_UNAVAILABLE",
+                      "PLUGIN_UNAVAILABLE",
+                      "STORAGE_FAILED",
+                      "SESSION_STALE",
+                      "STATE_INCOMPATIBLE",
+                      "INVALID_RANGE",
+                      "HISTORY_CORRUPT",
+                      "HISTORY_LIMIT_EXCEEDED",
+                      "TOOL_OUTPUT_NOT_AVAILABLE",
+                      "INVALID_CURSOR",
+                      "CURSOR_EXPIRED",
+                      "CURSOR_MISMATCH"
+                    ],
+                    "type": "string"
+                  },
+                  "fieldErrors": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": { "type": "string" },
+                        "message": { "type": "string" },
+                        "path": { "type": "string" }
+                      },
+                      "required": ["path", "code", "message"],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "message": { "maxLength": 131072, "minLength": 1, "type": "string" },
+                  "recovery": {
+                    "enum": ["none", "retryRead", "restartHistory", "refreshSession", "checkDelivery"],
+                    "type": "string"
+                  }
+                },
+                "required": ["message", "recovery", "code"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "code": { "const": "SESSION_CONFLICT", "type": "string" },
+                  "context": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "current": { "$ref": "#/$defs/SessionStatusView" },
+                      "kind": { "const": "sessionConflict", "type": "string" },
+                      "takeover": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "expiresAt": { "$ref": "#/$defs/VoiceDateTimeOutput" },
+                          "token": { "$ref": "#/$defs/VoiceCursor" }
+                        },
+                        "required": ["token", "expiresAt"],
+                        "type": "object"
+                      }
+                    },
+                    "required": ["kind", "current"],
+                    "type": "object"
+                  },
+                  "fieldErrors": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": { "type": "string" },
+                        "message": { "type": "string" },
+                        "path": { "type": "string" }
+                      },
+                      "required": ["path", "code", "message"],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "message": { "maxLength": 131072, "minLength": 1, "type": "string" },
+                  "recovery": {
+                    "enum": ["none", "retryRead", "restartHistory", "refreshSession", "checkDelivery"],
+                    "type": "string"
+                  }
+                },
+                "required": ["message", "recovery", "code"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "code": { "const": "REVISION_CONFLICT", "type": "string" },
+                  "context": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "currentRevision": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
+                      "kind": { "const": "revisionConflict", "type": "string" }
+                    },
+                    "required": ["kind", "currentRevision"],
+                    "type": "object"
+                  },
+                  "fieldErrors": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": { "type": "string" },
+                        "message": { "type": "string" },
+                        "path": { "type": "string" }
+                      },
+                      "required": ["path", "code", "message"],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "message": { "maxLength": 131072, "minLength": 1, "type": "string" },
+                  "recovery": {
+                    "enum": ["none", "retryRead", "restartHistory", "refreshSession", "checkDelivery"],
+                    "type": "string"
+                  }
+                },
+                "required": ["message", "recovery", "code"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "code": { "const": "HISTORY_CHANGED", "type": "string" },
+                  "fieldErrors": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": { "type": "string" },
+                        "message": { "type": "string" },
+                        "path": { "type": "string" }
+                      },
+                      "required": ["path", "code", "message"],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "message": { "maxLength": 131072, "minLength": 1, "type": "string" },
+                  "recovery": { "const": "restartHistory", "type": "string" }
+                },
+                "required": ["message", "recovery", "code"],
+                "type": "object"
+              }
+            ]
+          },
+          "VoiceChatRef": {
+            "additionalProperties": false,
+            "properties": {
+              "instanceId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              },
+              "voiceChatId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              }
+            },
+            "required": ["instanceId", "voiceChatId"],
+            "type": "object"
+          },
+          "VoiceCursor": { "maxLength": 4096, "minLength": 1, "type": "string" },
+          "VoiceDateTimeOutput": {
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+            "type": "string"
+          }
+        },
+        "$ref": "#/$defs/VoiceApiError",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "VoiceCapabilities": {
+      "input": {
+        "$defs": {
+          "VoiceCapabilities": {
+            "additionalProperties": false,
+            "properties": {
+              "contracts": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "name": { "enum": ["C-0", "C-H", "C-P", "C-L", "C-D", "C-A", "C-W"], "type": "string" },
+                    "sha256": { "pattern": "^[a-f0-9]{64}$", "type": "string" },
+                    "version": { "maximum": 9007199254740991, "minimum": 1, "type": "integer" }
+                  },
+                  "required": ["name", "version", "sha256"],
+                  "type": "object"
+                },
+                "minItems": 1,
+                "type": "array"
+              },
+              "historySources": {
+                "items": { "enum": ["work", "voice"], "type": "string" },
+                "maxItems": 2,
+                "type": "array"
+              },
+              "operations": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "op": {
+                      "enum": [
+                        "getChatCapabilities",
+                        "listInstances",
+                        "findInstances",
+                        "findProjects",
+                        "findChats",
+                        "listWorkingChats",
+                        "setCurrentChat",
+                        "getChatStatus",
+                        "getChatHistory",
+                        "searchChatHistory",
+                        "getStoredToolOutput",
+                        "listWorkModels",
+                        "createWorkChat",
+                        "sendChatMessage",
+                        "getDeliveryStatus",
+                        "startSession",
+                        "submitText",
+                        "savePluginState",
+                        "endSession",
+                        "finishSession"
+                      ],
+                      "type": "string"
+                    },
+                    "versions": {
+                      "items": { "maximum": 9007199254740991, "minimum": 1, "type": "integer" },
+                      "minItems": 1,
+                      "type": "array"
+                    }
+                  },
+                  "required": ["op", "versions"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "ownerInstanceId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              }
+            },
+            "required": ["ownerInstanceId", "contracts", "operations", "historySources"],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/VoiceCapabilities",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "output": {
+        "$defs": {
+          "VoiceCapabilities": {
+            "additionalProperties": false,
+            "properties": {
+              "contracts": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "name": { "enum": ["C-0", "C-H", "C-P", "C-L", "C-D", "C-A", "C-W"], "type": "string" },
+                    "sha256": { "pattern": "^[a-f0-9]{64}$", "type": "string" },
+                    "version": { "maximum": 9007199254740991, "minimum": 1, "type": "integer" }
+                  },
+                  "required": ["name", "version", "sha256"],
+                  "type": "object"
+                },
+                "minItems": 1,
+                "type": "array"
+              },
+              "historySources": {
+                "items": { "enum": ["work", "voice"], "type": "string" },
+                "maxItems": 2,
+                "type": "array"
+              },
+              "operations": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "op": {
+                      "enum": [
+                        "getChatCapabilities",
+                        "listInstances",
+                        "findInstances",
+                        "findProjects",
+                        "findChats",
+                        "listWorkingChats",
+                        "setCurrentChat",
+                        "getChatStatus",
+                        "getChatHistory",
+                        "searchChatHistory",
+                        "getStoredToolOutput",
+                        "listWorkModels",
+                        "createWorkChat",
+                        "sendChatMessage",
+                        "getDeliveryStatus",
+                        "startSession",
+                        "submitText",
+                        "savePluginState",
+                        "endSession",
+                        "finishSession"
+                      ],
+                      "type": "string"
+                    },
+                    "versions": {
+                      "items": { "maximum": 9007199254740991, "minimum": 1, "type": "integer" },
+                      "minItems": 1,
+                      "type": "array"
+                    }
+                  },
+                  "required": ["op", "versions"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "ownerInstanceId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              }
+            },
+            "required": ["ownerInstanceId", "contracts", "operations", "historySources"],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/VoiceCapabilities",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "VoiceChatRef": {
+      "input": {
+        "$defs": {
+          "VoiceChatRef": {
+            "additionalProperties": false,
+            "properties": {
+              "instanceId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              },
+              "voiceChatId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              }
+            },
+            "required": ["instanceId", "voiceChatId"],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/VoiceChatRef",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "output": {
+        "$defs": {
+          "VoiceChatRef": {
+            "additionalProperties": false,
+            "properties": {
+              "instanceId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              },
+              "voiceChatId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              }
+            },
+            "required": ["instanceId", "voiceChatId"],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/VoiceChatRef",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "VoiceContextFreeError": {
+      "input": {
+        "$defs": {
+          "VoiceContextFreeError": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "enum": [
+                      "UNSUPPORTED_VERSION",
+                      "INVALID_ARGUMENT",
+                      "ACCESS_DENIED",
+                      "NOT_FOUND",
+                      "WRONG_CHAT_TYPE",
+                      "UNSUPPORTED_OPTION",
+                      "ID_CONFLICT",
+                      "INSTANCE_UNAVAILABLE",
+                      "PLUGIN_UNAVAILABLE",
+                      "STORAGE_FAILED",
+                      "SESSION_STALE",
+                      "SESSION_CONFLICT",
+                      "REVISION_CONFLICT",
+                      "STATE_INCOMPATIBLE",
+                      "INVALID_RANGE",
+                      "HISTORY_CORRUPT",
+                      "HISTORY_LIMIT_EXCEEDED",
+                      "TOOL_OUTPUT_NOT_AVAILABLE",
+                      "INVALID_CURSOR",
+                      "CURSOR_EXPIRED",
+                      "CURSOR_MISMATCH"
+                    ],
+                    "type": "string"
+                  },
+                  "fieldErrors": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": { "type": "string" },
+                        "message": { "type": "string" },
+                        "path": { "type": "string" }
+                      },
+                      "required": ["path", "code", "message"],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "message": { "maxLength": 131072, "minLength": 1, "type": "string" },
+                  "recovery": {
+                    "enum": ["none", "retryRead", "restartHistory", "refreshSession", "checkDelivery"],
+                    "type": "string"
+                  }
+                },
+                "required": ["message", "recovery", "code"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "code": { "const": "HISTORY_CHANGED", "type": "string" },
+                  "fieldErrors": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": { "type": "string" },
+                        "message": { "type": "string" },
+                        "path": { "type": "string" }
+                      },
+                      "required": ["path", "code", "message"],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "message": { "maxLength": 131072, "minLength": 1, "type": "string" },
+                  "recovery": { "const": "restartHistory", "type": "string" }
+                },
+                "required": ["message", "recovery", "code"],
+                "type": "object"
+              }
+            ]
+          }
+        },
+        "$ref": "#/$defs/VoiceContextFreeError",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "output": {
+        "$defs": {
+          "VoiceContextFreeError": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "enum": [
+                      "UNSUPPORTED_VERSION",
+                      "INVALID_ARGUMENT",
+                      "ACCESS_DENIED",
+                      "NOT_FOUND",
+                      "WRONG_CHAT_TYPE",
+                      "UNSUPPORTED_OPTION",
+                      "ID_CONFLICT",
+                      "INSTANCE_UNAVAILABLE",
+                      "PLUGIN_UNAVAILABLE",
+                      "STORAGE_FAILED",
+                      "SESSION_STALE",
+                      "SESSION_CONFLICT",
+                      "REVISION_CONFLICT",
+                      "STATE_INCOMPATIBLE",
+                      "INVALID_RANGE",
+                      "HISTORY_CORRUPT",
+                      "HISTORY_LIMIT_EXCEEDED",
+                      "TOOL_OUTPUT_NOT_AVAILABLE",
+                      "INVALID_CURSOR",
+                      "CURSOR_EXPIRED",
+                      "CURSOR_MISMATCH"
+                    ],
+                    "type": "string"
+                  },
+                  "fieldErrors": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": { "type": "string" },
+                        "message": { "type": "string" },
+                        "path": { "type": "string" }
+                      },
+                      "required": ["path", "code", "message"],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "message": { "maxLength": 131072, "minLength": 1, "type": "string" },
+                  "recovery": {
+                    "enum": ["none", "retryRead", "restartHistory", "refreshSession", "checkDelivery"],
+                    "type": "string"
+                  }
+                },
+                "required": ["message", "recovery", "code"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "code": { "const": "HISTORY_CHANGED", "type": "string" },
+                  "fieldErrors": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": { "type": "string" },
+                        "message": { "type": "string" },
+                        "path": { "type": "string" }
+                      },
+                      "required": ["path", "code", "message"],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "message": { "maxLength": 131072, "minLength": 1, "type": "string" },
+                  "recovery": { "const": "restartHistory", "type": "string" }
+                },
+                "required": ["message", "recovery", "code"],
+                "type": "object"
+              }
+            ]
+          }
+        },
+        "$ref": "#/$defs/VoiceContextFreeError",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "VoiceDateTimeInput": {
+      "input": {
+        "$defs": {
+          "VoiceDateTimeInput": {
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+            "type": "string"
+          }
+        },
+        "$ref": "#/$defs/VoiceDateTimeInput",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "output": {
+        "$defs": {
+          "VoiceDateTimeInput": {
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+            "type": "string"
+          }
+        },
+        "$ref": "#/$defs/VoiceDateTimeInput",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "VoiceDateTimeOutput": {
+      "input": {
+        "$defs": {
+          "VoiceDateTimeOutput": {
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+            "type": "string"
+          }
+        },
+        "$ref": "#/$defs/VoiceDateTimeOutput",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "output": {
+        "$defs": {
+          "VoiceDateTimeOutput": {
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+            "type": "string"
+          }
+        },
+        "$ref": "#/$defs/VoiceDateTimeOutput",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    }
+  },
+  "semanticRules": [
+    "UTF-8 byte budgets and valid Unicode are checked in addition to JSON Schema string lengths.",
+    "Explicit-offset timestamps normalize to UTC.",
+    "Capability contract versions, operation names, version lists and source kinds are unique.",
+    "Transport framing enforces raw message byte budgets before JSON decoding; schemas also bound parsed messages.",
+    "Capabilities and references carry no authority. The receiver binds them to its authenticated owner context."
+  ],
+  "version": 1
+}

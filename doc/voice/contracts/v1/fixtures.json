@@ -1,0 +1,620 @@
+[
+  {
+    "contract": "C-0",
+    "input": "2026-11-09T12:00:00+01:00",
+    "name": "utc-output-rejects-offset",
+    "schema": "VoiceDateTimeOutput",
+    "valid": false
+  },
+  {
+    "contract": "C-0",
+    "expected": "2026-11-09T11:00:00.0001Z",
+    "input": "2026-11-09T11:00:00.0001Z",
+    "name": "utc-output-preserves-precision",
+    "schema": "VoiceDateTimeOutput",
+    "valid": true
+  },
+  {
+    "contract": "C-H",
+    "input": {
+      "chatRef": {
+        "instanceId": "11111111-1111-4111-8111-111111111111",
+        "threadId": "imported-thread",
+        "type": "work"
+      },
+      "query": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"
+    },
+    "name": "trimmed-query-limit-precedes-nfc",
+    "schema": "SearchHistoryParams",
+    "valid": false
+  },
+  {
+    "contract": "C-H",
+    "input": {
+      "callId": "33333333-3333-4333-8333-333333333333",
+      "error": {
+        "code": "SESSION_CONFLICT",
+        "context": {
+          "current": {
+            "session": {
+              "generation": 1,
+              "sessionId": "33333333-3333-4333-8333-333333333333",
+              "voiceChatRef": {
+                "instanceId": "11111111-1111-4111-8111-111111111111",
+                "voiceChatId": "22222222-2222-4222-8222-222222222222"
+              }
+            },
+            "state": "connected",
+            "statusRevision": 0
+          },
+          "kind": "sessionConflict",
+          "takeover": { "expiresAt": "2026-11-09T12:00:00Z", "token": "private-challenge" }
+        },
+        "message": "Changed",
+        "recovery": "refreshSession"
+      },
+      "ok": false,
+      "v": 1
+    },
+    "name": "history-failure-has-no-session-context",
+    "schema": "GetChatHistoryReply",
+    "valid": false
+  },
+  {
+    "contract": "C-0",
+    "expected": { "instanceId": "11111111-1111-4111-8111-111111111111", "threadId": "imported-thread", "type": "work" },
+    "input": { "instanceId": "11111111-1111-4111-8111-111111111111", "threadId": "imported-thread", "type": "work" },
+    "name": "work-reference",
+    "schema": "ChatRef",
+    "valid": true
+  },
+  {
+    "contract": "C-0",
+    "expected": {
+      "instanceId": "11111111-1111-4111-8111-111111111111",
+      "type": "voice",
+      "voiceChatId": "22222222-2222-4222-8222-222222222222"
+    },
+    "input": {
+      "instanceId": "11111111-1111-4111-8111-111111111111",
+      "type": "voice",
+      "voiceChatId": "22222222-2222-4222-8222-222222222222"
+    },
+    "name": "voice-reference",
+    "schema": "ChatRef",
+    "valid": true
+  },
+  {
+    "contract": "C-0",
+    "input": {
+      "cwd": "/private",
+      "instanceId": "11111111-1111-4111-8111-111111111111",
+      "threadId": "imported-thread",
+      "type": "work"
+    },
+    "name": "no-history-cwd",
+    "schema": "ChatRef",
+    "valid": false
+  },
+  {
+    "contract": "C-0",
+    "expected": {
+      "instanceId": "11111111-1111-4111-8111-111111111111",
+      "threadId": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+      "type": "work"
+    },
+    "input": {
+      "instanceId": "11111111-1111-4111-8111-111111111111",
+      "threadId": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+      "type": "work"
+    },
+    "name": "id-utf8-boundary",
+    "schema": "ChatRef",
+    "valid": true
+  },
+  {
+    "contract": "C-0",
+    "input": {
+      "instanceId": "11111111-1111-4111-8111-111111111111",
+      "threadId": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀a",
+      "type": "work"
+    },
+    "name": "id-utf8-overflow",
+    "schema": "ChatRef",
+    "valid": false
+  },
+  {
+    "contract": "C-0",
+    "input": { "instanceId": "11111111-1111-4111-8111-111111111111", "threadId": "\ud800", "type": "work" },
+    "name": "no-lone-surrogate",
+    "schema": "ChatRef",
+    "valid": false
+  },
+  {
+    "contract": "C-0",
+    "expected": {
+      "generation": 1,
+      "sessionId": "33333333-3333-4333-8333-333333333333",
+      "voiceChatRef": {
+        "instanceId": "11111111-1111-4111-8111-111111111111",
+        "voiceChatId": "22222222-2222-4222-8222-222222222222"
+      }
+    },
+    "input": {
+      "generation": 1,
+      "sessionId": "33333333-3333-4333-8333-333333333333",
+      "voiceChatRef": {
+        "instanceId": "11111111-1111-4111-8111-111111111111",
+        "voiceChatId": "22222222-2222-4222-8222-222222222222"
+      }
+    },
+    "name": "session-generation",
+    "schema": "SessionRef",
+    "valid": true
+  },
+  {
+    "contract": "C-0",
+    "input": {
+      "generation": 0,
+      "sessionId": "33333333-3333-4333-8333-333333333333",
+      "voiceChatRef": {
+        "instanceId": "11111111-1111-4111-8111-111111111111",
+        "voiceChatId": "22222222-2222-4222-8222-222222222222"
+      }
+    },
+    "name": "no-zero-generation",
+    "schema": "SessionRef",
+    "valid": false
+  },
+  {
+    "contract": "C-0",
+    "expected": { "code": "HISTORY_CHANGED", "message": "The history changed.", "recovery": "restartHistory" },
+    "input": { "code": "HISTORY_CHANGED", "message": "The history changed.", "recovery": "restartHistory" },
+    "name": "history-error-recovery",
+    "schema": "VoiceApiError",
+    "valid": true
+  },
+  {
+    "contract": "C-0",
+    "input": {
+      "code": "HISTORY_CHANGED",
+      "context": { "path": "/private/session" },
+      "message": "Changed",
+      "recovery": "restartHistory"
+    },
+    "name": "history-error-has-no-internal-context",
+    "schema": "VoiceApiError",
+    "valid": false
+  },
+  {
+    "contract": "C-0",
+    "expected": {
+      "code": "REVISION_CONFLICT",
+      "context": { "currentRevision": 2, "kind": "revisionConflict" },
+      "message": "Changed",
+      "recovery": "none"
+    },
+    "input": {
+      "code": "REVISION_CONFLICT",
+      "context": { "currentRevision": 2, "kind": "revisionConflict" },
+      "message": "Changed",
+      "recovery": "none"
+    },
+    "name": "revision-conflict-context",
+    "schema": "VoiceApiError",
+    "valid": true
+  },
+  {
+    "contract": "C-H",
+    "expected": {
+      "callId": "33333333-3333-4333-8333-333333333333",
+      "op": "getChatHistory",
+      "params": {
+        "chatRef": {
+          "instanceId": "11111111-1111-4111-8111-111111111111",
+          "threadId": "imported-thread",
+          "type": "work"
+        },
+        "selection": { "count": 73, "kind": "latest" }
+      },
+      "v": 1
+    },
+    "input": {
+      "callId": "33333333-3333-4333-8333-333333333333",
+      "op": "getChatHistory",
+      "params": {
+        "chatRef": {
+          "instanceId": "11111111-1111-4111-8111-111111111111",
+          "threadId": "imported-thread",
+          "type": "work"
+        },
+        "selection": { "count": 73, "kind": "latest" }
+      },
+      "v": 1
+    },
+    "name": "latest-is-total-not-page-size",
+    "schema": "GetChatHistoryCall",
+    "valid": true
+  },
+  {
+    "contract": "C-H",
+    "input": {
+      "callId": "33333333-3333-4333-8333-333333333333",
+      "op": "getChatHistory",
+      "params": {
+        "chatRef": {
+          "instanceId": "11111111-1111-4111-8111-111111111111",
+          "threadId": "imported-thread",
+          "type": "work"
+        },
+        "selection": { "count": 73, "kind": "latest" }
+      },
+      "v": 2
+    },
+    "name": "unknown-version",
+    "schema": "GetChatHistoryCall",
+    "valid": false
+  },
+  {
+    "contract": "C-H",
+    "input": {
+      "callId": "33333333-3333-4333-8333-333333333333",
+      "op": "getChatHistory",
+      "params": {
+        "chatRef": {
+          "instanceId": "11111111-1111-4111-8111-111111111111",
+          "threadId": "imported-thread",
+          "type": "work"
+        },
+        "pageSize": 50,
+        "selection": { "count": 73, "kind": "latest" }
+      },
+      "v": 1
+    },
+    "name": "no-free-page-size",
+    "schema": "GetChatHistoryCall",
+    "valid": false
+  },
+  {
+    "contract": "C-H",
+    "input": {
+      "callId": "33333333-3333-4333-8333-333333333333",
+      "op": "getStoredToolOutput",
+      "params": {
+        "chatRef": {
+          "instanceId": "11111111-1111-4111-8111-111111111111",
+          "threadId": "imported-thread",
+          "type": "work"
+        },
+        "entryId": "saved-output",
+        "path": "/private/output"
+      },
+      "v": 1
+    },
+    "name": "no-tool-path",
+    "schema": "GetStoredToolOutputCall",
+    "valid": false
+  },
+  {
+    "contract": "C-H",
+    "expected": { "from": "2026-11-09T11:00:00.000Z", "kind": "time", "to": "2026-11-09T11:00:00.000Z" },
+    "input": { "from": "2026-11-09T12:00:00+01:00", "kind": "time", "to": "2026-11-09T11:00:00Z" },
+    "name": "time-offset-normalization-and-empty-range",
+    "schema": "HistoryRange",
+    "valid": true
+  },
+  {
+    "contract": "C-H",
+    "input": { "from": "2026-11-09T12:00:00Z", "kind": "time", "to": "2026-11-09T11:00:00Z" },
+    "name": "reversed-time-range",
+    "schema": "HistoryRange",
+    "valid": false
+  },
+  {
+    "contract": "C-H",
+    "expected": { "from": "2026-11-09T11:00:00.0001Z", "kind": "time" },
+    "input": { "from": "2026-11-09T12:00:00.0001+01:00", "kind": "time" },
+    "name": "sub-millisecond-bound-preserved",
+    "schema": "HistoryRange",
+    "valid": true
+  },
+  {
+    "contract": "C-H",
+    "input": { "from": "2026-11-09T11:00:00.0001Z", "kind": "time", "to": "2026-11-09T11:00:00Z" },
+    "name": "reversed-sub-millisecond-range",
+    "schema": "HistoryRange",
+    "valid": false
+  },
+  {
+    "contract": "C-H",
+    "input": { "from": "2026-11-09T12:00:00", "kind": "time" },
+    "name": "no-local-time",
+    "schema": "HistoryRange",
+    "valid": false
+  },
+  {
+    "contract": "C-H",
+    "input": { "kind": "messages" },
+    "name": "at-least-one-bound",
+    "schema": "HistoryRange",
+    "valid": false
+  },
+  {
+    "contract": "C-H",
+    "expected": {
+      "callId": "33333333-3333-4333-8333-333333333333",
+      "op": "searchChatHistory",
+      "params": {
+        "after": 1,
+        "before": 1,
+        "chatRef": {
+          "instanceId": "11111111-1111-4111-8111-111111111111",
+          "threadId": "imported-thread",
+          "type": "work"
+        },
+        "query": "É.*"
+      },
+      "v": 1
+    },
+    "input": {
+      "callId": "33333333-3333-4333-8333-333333333333",
+      "op": "searchChatHistory",
+      "params": {
+        "chatRef": {
+          "instanceId": "11111111-1111-4111-8111-111111111111",
+          "threadId": "imported-thread",
+          "type": "work"
+        },
+        "query": "  É.*  "
+      },
+      "v": 1
+    },
+    "name": "query-nfc-trim-and-context-defaults",
+    "schema": "SearchChatHistoryCall",
+    "valid": true
+  },
+  {
+    "contract": "C-H",
+    "expected": {
+      "after": 5,
+      "before": 0,
+      "chatRef": {
+        "instanceId": "11111111-1111-4111-8111-111111111111",
+        "threadId": "imported-thread",
+        "type": "work"
+      },
+      "query": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+    },
+    "input": {
+      "after": 5,
+      "before": 0,
+      "chatRef": {
+        "instanceId": "11111111-1111-4111-8111-111111111111",
+        "threadId": "imported-thread",
+        "type": "work"
+      },
+      "query": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+    },
+    "name": "query-code-point-boundary",
+    "schema": "SearchHistoryParams",
+    "valid": true
+  },
+  {
+    "contract": "C-H",
+    "input": {
+      "chatRef": {
+        "instanceId": "11111111-1111-4111-8111-111111111111",
+        "threadId": "imported-thread",
+        "type": "work"
+      },
+      "query": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+    },
+    "name": "query-code-point-overflow",
+    "schema": "SearchHistoryParams",
+    "valid": false
+  },
+  {
+    "contract": "C-H",
+    "input": {
+      "chatRef": {
+        "instanceId": "11111111-1111-4111-8111-111111111111",
+        "threadId": "imported-thread",
+        "type": "work"
+      },
+      "query": " \t "
+    },
+    "name": "no-empty-normalized-query",
+    "schema": "SearchHistoryParams",
+    "valid": false
+  },
+  {
+    "contract": "C-H",
+    "expected": {
+      "chatRef": {
+        "instanceId": "11111111-1111-4111-8111-111111111111",
+        "threadId": "imported-thread",
+        "type": "work"
+      },
+      "items": [],
+      "snapshotId": "snapshot-1"
+    },
+    "input": {
+      "chatRef": {
+        "instanceId": "11111111-1111-4111-8111-111111111111",
+        "threadId": "imported-thread",
+        "type": "work"
+      },
+      "items": [],
+      "snapshotId": "snapshot-1"
+    },
+    "name": "empty-page-omits-cursor",
+    "schema": "HistoryPage",
+    "valid": true
+  },
+  {
+    "contract": "C-H",
+    "input": {
+      "chatRef": {
+        "instanceId": "11111111-1111-4111-8111-111111111111",
+        "threadId": "imported-thread",
+        "type": "work"
+      },
+      "items": [],
+      "nextCursor": null,
+      "snapshotId": "snapshot-1"
+    },
+    "name": "no-null-cursor",
+    "schema": "HistoryPage",
+    "valid": false
+  },
+  {
+    "contract": "C-H",
+    "expected": {
+      "chatRef": {
+        "instanceId": "11111111-1111-4111-8111-111111111111",
+        "threadId": "imported-thread",
+        "type": "work"
+      },
+      "hits": [],
+      "items": [],
+      "snapshotId": "snapshot-1"
+    },
+    "input": {
+      "chatRef": {
+        "instanceId": "11111111-1111-4111-8111-111111111111",
+        "threadId": "imported-thread",
+        "type": "work"
+      },
+      "hits": [],
+      "items": [],
+      "snapshotId": "snapshot-1"
+    },
+    "name": "empty-search",
+    "schema": "SearchPage",
+    "valid": true
+  },
+  {
+    "contract": "C-H",
+    "input": {
+      "chatRef": {
+        "instanceId": "11111111-1111-4111-8111-111111111111",
+        "threadId": "imported-thread",
+        "type": "work"
+      },
+      "hits": [{ "afterIds": [], "beforeIds": [], "id": "absent" }],
+      "items": [],
+      "snapshotId": "snapshot-1"
+    },
+    "name": "hit-must-be-in-page",
+    "schema": "SearchPage",
+    "valid": false
+  },
+  {
+    "contract": "C-H",
+    "expected": {
+      "chatRef": {
+        "instanceId": "11111111-1111-4111-8111-111111111111",
+        "threadId": "imported-thread",
+        "type": "work"
+      },
+      "complete": false,
+      "entryId": "saved-output",
+      "isError": false,
+      "nextCursor": "opaque-next-page",
+      "nextOffset": 100,
+      "offset": 0,
+      "snapshotId": "snapshot-1",
+      "storedTruncated": true,
+      "text": "[secret]",
+      "toolName": "bash"
+    },
+    "input": {
+      "chatRef": {
+        "instanceId": "11111111-1111-4111-8111-111111111111",
+        "threadId": "imported-thread",
+        "type": "work"
+      },
+      "complete": false,
+      "entryId": "saved-output",
+      "isError": false,
+      "nextCursor": "opaque-next-page",
+      "nextOffset": 100,
+      "offset": 0,
+      "snapshotId": "snapshot-1",
+      "storedTruncated": true,
+      "text": "[secret]",
+      "toolName": "bash"
+    },
+    "name": "stored-offset-survives-redaction",
+    "schema": "ToolOutputPage",
+    "valid": true
+  },
+  {
+    "contract": "C-H",
+    "input": {
+      "chatRef": {
+        "instanceId": "11111111-1111-4111-8111-111111111111",
+        "threadId": "imported-thread",
+        "type": "work"
+      },
+      "complete": true,
+      "entryId": "saved-output",
+      "isError": false,
+      "nextCursor": "opaque-next-page",
+      "nextOffset": 100,
+      "offset": 0,
+      "snapshotId": "snapshot-1",
+      "storedTruncated": true,
+      "text": "[secret]",
+      "toolName": "bash"
+    },
+    "name": "no-complete-page-cursor",
+    "schema": "ToolOutputPage",
+    "valid": false
+  },
+  {
+    "contract": "C-H",
+    "expected": {
+      "chatRef": {
+        "instanceId": "11111111-1111-4111-8111-111111111111",
+        "threadId": "imported-thread",
+        "type": "work"
+      },
+      "complete": true,
+      "entryId": "saved-output",
+      "isError": false,
+      "nextOffset": 0,
+      "offset": 0,
+      "snapshotId": "snapshot-1",
+      "storedTruncated": true,
+      "text": "",
+      "toolName": "bash"
+    },
+    "input": {
+      "chatRef": {
+        "instanceId": "11111111-1111-4111-8111-111111111111",
+        "threadId": "imported-thread",
+        "type": "work"
+      },
+      "complete": true,
+      "entryId": "saved-output",
+      "isError": false,
+      "nextOffset": 0,
+      "offset": 0,
+      "snapshotId": "snapshot-1",
+      "storedTruncated": true,
+      "text": "",
+      "toolName": "bash"
+    },
+    "name": "empty-stored-output-is-success",
+    "schema": "ToolOutputPage",
+    "valid": true
+  },
+  {
+    "contract": "C-H",
+    "input": { "message": "Unauthorized", "statusCode": 401 },
+    "name": "outer-problem-is-not-an-inner-reply",
+    "schema": "GetChatHistoryReply",
+    "valid": false
+  }
+]

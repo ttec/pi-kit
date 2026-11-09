@@ -26,6 +26,8 @@ const steps = [
   ['pnpm', ['run', 'lint:tooling']],
   // The inferred ESLint target also covers Nest/desktop/Node projects without a legacy Angular `lint` target.
   ['pnpm', ['exec', 'nx', 'run-many', '-t', 'build', 'eslint:lint', 'test', '--output-style=static']],
+  ['node', ['--test', 'scripts/voice-contracts.spec.mjs']],
+  ['node', ['scripts/voice-contracts.mjs', '--check']],
   ['node', ['scripts/api-openapi.mjs', '--check', '--skip-build']],
   ...(process.env.CHECK_E2E === '1' ? [['pnpm', ['run', 'e2e']]] : []),
 ];

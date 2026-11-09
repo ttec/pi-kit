@@ -1,0 +1,23 @@
+{
+  "contracts": [
+    {
+      "file": "c-0.schemas.json",
+      "name": "C-0",
+      "sha256": "9e2fbe42b5bdc6132852cd042cdd3beef1e59a2923b91bb01e80dd94347ab501",
+      "version": 1
+    },
+    {
+      "file": "c-h.schemas.json",
+      "name": "C-H",
+      "sha256": "8605fdd12bf3f82221fd0cb51805e5aabc2de10c1f3a3815f61c3c287e4708f3",
+      "version": 1
+    }
+  ],
+  "files": {
+    "c-0.schemas.json": "ae178391c3c006b283aa5f7f152c104c9a8b7e2ee713bf1c1637572fce0ce68f",
+    "c-h.schemas.json": "6159b98bf375f7923dbfdc1f30e0d5c99090862367fc06c70324664c824d0f21",
+    "fixtures.json": "9b5a0f25f1e4bfa9a63d12bd4c8652262f40cfd6ad541e0c7e0d7978d8d3abca"
+  },
+  "formatVersion": 1,
+  "schemaDialect": "https://json-schema.org/draft/2020-12/schema"
+}

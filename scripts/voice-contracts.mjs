@@ -1,0 +1,122 @@
+// Export the owned Zod boundaries and conformance vectors. Build shared-protocol before running this command.
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import prettier from 'prettier';
+import prettierConfig from '../prettier.config.mjs';
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const require = createRequire(import.meta.url);
+const { z } = require('zod');
+const compiled = join(root, 'dist/libs/shared/protocol/src');
+const destination = join(root, 'doc/voice/contracts/v1');
+const hash = (text) => createHash('sha256').update(text).digest('hex');
+
+function sorted(value) {
+  if (Array.isArray(value)) return value.map(sorted);
+  if (value !== null && typeof value === 'object')
+    return Object.fromEntries(
+      Object.entries(value)
+        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+        .map(([key, item]) => [key, sorted(item)]),
+    );
+  return value;
+}
+
+function json(value) {
+  return prettier.format(JSON.stringify(sorted(value)), { ...prettierConfig, parser: 'json' });
+}
+
+export async function createVoiceContractArtifacts() {
+  const entry = join(compiled, 'voice-contracts.js');
+  if (!existsSync(entry)) throw new Error('Build shared-protocol first (pnpm exec nx run shared-protocol:build).');
+  const { VOICE_CONTRACTS: contracts } = require(entry);
+  const { VOICE_CONTRACT_FIXTURES: sourceFixtures } = require(join(compiled, 'voice-contract-fixtures.js'));
+  const schemas = new Map();
+  for (const contract of contracts) {
+    for (const [name, schema] of Object.entries(contract.schemas)) {
+      assert.equal(schema.meta()?.id, name, `Schema ID mismatch: ${name}`);
+      assert.ok(!schemas.has(name), `Duplicate schema: ${name}`);
+      schemas.set(name, { contract: contract.name, schema });
+    }
+  }
+  const names = new Set();
+  const fixtures = sourceFixtures.map((source) => {
+    const fixture = JSON.parse(JSON.stringify(source));
+    assert.ok(!names.has(fixture.name), `Duplicate fixture: ${fixture.name}`);
+    names.add(fixture.name);
+    const registered = schemas.get(fixture.schema);
+    assert.ok(registered, `Unregistered fixture schema: ${fixture.schema}`);
+    const result = registered.schema.safeParse(fixture.input);
+    assert.equal(result.success, fixture.valid, `Fixture outcome changed: ${fixture.name}`);
+    if (fixture.valid)
+      assert.deepEqual(result.data, fixture.expected, `Fixture normalization changed: ${fixture.name}`);
+    return { contract: registered.contract, ...fixture };
+  });
+  const artifacts = {};
+  const published = [];
+  artifacts['fixtures.json'] = await json(fixtures);
+  const normalizedFixtures = JSON.parse(artifacts['fixtures.json']);
+  for (const contract of contracts) {
+    const file = `${contract.name.toLowerCase()}.schemas.json`;
+    const schemaPairs = Object.fromEntries(
+      Object.entries(contract.schemas).map(([name, schema]) => [
+        name,
+        {
+          input: z.toJSONSchema(schema, { io: 'input', target: 'draft-2020-12', unrepresentable: 'throw' }),
+          output: z.toJSONSchema(schema, { io: 'output', target: 'draft-2020-12', unrepresentable: 'throw' }),
+        },
+      ]),
+    );
+    artifacts[file] = await json({
+      contract: contract.name,
+      version: contract.version,
+      limits: contract.limits,
+      semanticRules: contract.semanticRules,
+      schemas: schemaPairs,
+    });
+    const vectors = normalizedFixtures.filter((fixture) => fixture.contract === contract.name);
+    published.push({
+      name: contract.name,
+      version: contract.version,
+      file,
+      sha256: hash(artifacts[file] + '\n' + JSON.stringify(vectors)),
+    });
+  }
+  artifacts['manifest.json'] = await json({
+    formatVersion: 1,
+    schemaDialect: 'https://json-schema.org/draft/2020-12/schema',
+    contracts: published,
+    files: Object.fromEntries(Object.entries(artifacts).map(([name, content]) => [name, hash(content)])),
+  });
+  return artifacts;
+}
+
+export function verifyOrWriteVoiceContracts(directory, artifacts, check) {
+  const actual = existsSync(directory) ? readdirSync(directory) : [];
+  const unexpected = actual.filter((name) => !Object.hasOwn(artifacts, name));
+  if (unexpected.length)
+    throw new Error(`Unexpected generated artifacts: ${unexpected.join(', ')}. No files were deleted.`);
+  if (!check) mkdirSync(directory, { recursive: true });
+  for (const [name, content] of Object.entries(artifacts)) {
+    const file = join(directory, name);
+    if (!check) writeFileSync(file, content);
+    else if (!existsSync(file)) throw new Error(`${name} is missing. Run node scripts/voice-contracts.mjs.`);
+    else if (readFileSync(file, 'utf8') !== content)
+      throw new Error(`${name} is out of date. Run node scripts/voice-contracts.mjs and review the changes.`);
+  }
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const args = process.argv.slice(2);
+  if (args.some((arg) => arg !== '--check')) throw new Error('Usage: node scripts/voice-contracts.mjs [--check]');
+  verifyOrWriteVoiceContracts(destination, await createVoiceContractArtifacts(), args.includes('--check'));
+  console.log(
+    args.includes('--check')
+      ? 'Voice contracts and conformance fixtures are up to date.'
+      : 'Voice contracts and conformance fixtures generated.',
+  );
+}
