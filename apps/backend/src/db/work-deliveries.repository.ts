@@ -7,6 +7,7 @@ import {
   WorkRetryBindingSchema,
   WorkRequestIdSchema,
   type DeliveryResult,
+  type GetDeliveryStatusResult,
   type PreparedWorkIntent,
   type VoiceChatRef,
   type WorkDeliveryRecord,
@@ -18,12 +19,20 @@ import { VoiceHistoryRepository } from './voice-history.repository';
 import type { VoicePluginAuthority } from './voice-session.repository';
 import { WorkDeliveryContinuityService } from './work-delivery-continuity.service';
 import {
+  assertWorkGuard,
   parseWorkIntake,
   prepareWorkIntent,
+  receiverScopeSchema,
   WorkDeliveryRejected,
   workHash,
   workJson,
   workOriginalSchema,
+  workSenderSchema,
+  type PendingProofScope,
+  type ReceiverScope,
+  type RetryScope,
+  type VerifiedOriginal,
+  type WorkGuard,
   type WorkOriginal,
   type WorkRetryConsent,
 } from './work-deliveries.schema';
@@ -43,6 +52,7 @@ interface DeliveryRow {
   queue_entry_id: string | null;
   retry_confirmation_id: string | null;
   tombstone: number;
+  actor: string | null;
 }
 interface AttemptRow {
   attempt_id: string;
@@ -51,6 +61,13 @@ interface AttemptRow {
   artifact_hash: string;
   state: 'claimed' | 'invoking' | 'sdkAccepted' | 'handled' | 'visible' | 'closed' | 'unknown';
   fence_id: string | null;
+}
+interface SenderRow {
+  original_json: string;
+  intake_json: string;
+  observation_json: string | null;
+  voice_chat_ref_json: string | null;
+  handoff_revision: number;
 }
 export interface WorkClaim {
   requestId: string;
@@ -62,6 +79,29 @@ export interface WorkClaim {
 export interface WorkSender {
   original: WorkOriginal;
   authority: VoicePluginAuthority;
+}
+export interface WorkReceiverAuthority {
+  actor: string;
+  sender?: WorkSender;
+  assertAccess: WorkGuard<ReceiverScope>;
+}
+export interface WorkAdmissionResult {
+  kind: 'accepted' | 'observed';
+  delivery: DeliveryResult;
+}
+export type WorkRetryCandidate =
+  | { kind: 'received'; previousAttemptId: string | null; intake: WorkIntakeEnvelope }
+  | { kind: 'absent' }
+  | { kind: 'blocked' };
+export interface WorkPendingRetryAuthority {
+  assertPendingProof: WorkGuard<PendingProofScope>;
+  deadline: number;
+  mode: { kind: 'received' } | { kind: 'absent'; original: VerifiedOriginal };
+}
+export interface ConfirmedRetryCommit extends WorkPendingRetryAuthority {
+  scope: RetryScope;
+  assertAccess: WorkGuard<ReceiverScope>;
+  stagedArtifact: PreparedWorkIntent['artifact'];
 }
 export interface WorkAppendProof {
   proofId: string;
@@ -81,9 +121,187 @@ export class WorkDeliveriesRepository {
     private readonly continuity: WorkDeliveryContinuityService,
   ) {}
 
+  receiveAndQueue(input: WorkIntakeEnvelope, authority: WorkReceiverAuthority): WorkAdmissionResult {
+    const intake = parseWorkIntake(input);
+    const scope = this.scopeFor(intake, authority.actor);
+    const { assertAccess } = authority;
+    const sender = authority.sender && this.parseSender(intake, authority.sender);
+    const assertAccessNow = () => assertWorkGuard(assertAccess, scope);
+    return this.transaction(
+      (changed) => {
+        const prior = this.scopedReceiver(scope, assertAccess);
+        if (sender && sender.original.callerId !== scope.actor) this.unavailable();
+        if (prior) {
+          this.compare(prior, intake);
+          if (sender) this.compareSender(intake, sender);
+          return { kind: 'observed', delivery: projectWorkDelivery(this.record(prior)) };
+        }
+        const received = this.insertReceiver(intake, scope.actor);
+        if (sender) this.insertSender(intake, sender, projectWorkDelivery(this.record(received)), true);
+        const delivery = this.enqueue(received, 0);
+        changed();
+        return { kind: 'accepted', delivery };
+      },
+      () => {
+        assertAccessNow();
+        // On the idempotent handoff branch this rechecks T12 without a second write.
+        if (sender) this.appendHandoff(intake, sender, 'unknown');
+      },
+    );
+  }
+
+  prepareSenderOnce(
+    input: WorkIntakeEnvelope,
+    inputSender: WorkSender,
+    assertAccess: WorkGuard<ReceiverScope>,
+  ): WorkAdmissionResult {
+    const intake = parseWorkIntake(input);
+    const sender = this.parseSender(intake, inputSender);
+    const scope = this.scopeFor(intake, sender.original.callerId);
+    const assertAccessNow = () => assertWorkGuard(assertAccess, scope);
+    return this.transaction(
+      (changed) => {
+        assertAccessNow();
+        if (scope.threadRef.instanceId === this.owner() || this.retired(scope.threadRef)) this.unavailable();
+        const prior = this.sender(scope.requestId);
+        if (prior) {
+          const retained = this.retainedSender(scope.requestId, scope.actor, prior);
+          if (workJson(retained.intake.threadRef) !== workJson(scope.threadRef)) this.unavailable();
+          this.compareSender(intake, sender);
+          return { kind: 'observed', delivery: this.senderProjection(scope.requestId, prior) };
+        }
+        if (this.find(scope.requestId)) this.unavailable();
+        const delivery = this.unconfirmedSender(intake);
+        this.insertSender(intake, sender, delivery);
+        changed();
+        return { kind: 'accepted', delivery };
+      },
+      () => {
+        assertAccessNow();
+        this.appendHandoff(intake, sender, 'unknown');
+      },
+    );
+  }
+
+  readOriginalSender(requestId: string, callerId: string, assertAccess: WorkGuard<ReceiverScope>) {
+    WorkRequestIdSchema.parse(requestId);
+    workOriginalSchema.shape.callerId.parse(callerId);
+    return this.transaction(() => {
+      const sender = this.sender(requestId);
+      if (!sender) {
+        if (this.find(requestId)) this.unavailable();
+        return undefined;
+      }
+      const retained = this.retainedSender(requestId, callerId, sender);
+      assertWorkGuard(assertAccess, this.scopeFor(retained.intake, callerId));
+      return retained;
+    });
+  }
+
+  statusForCaller(
+    input: ReceiverScope,
+    assertAccess: WorkGuard<ReceiverScope>,
+    absence?: VerifiedOriginal,
+  ): GetDeliveryStatusResult {
+    const scope = receiverScopeSchema.parse(this.receiverScope(input));
+    return this.transaction(() => {
+      const row = this.scopedReceiver(scope, assertAccess);
+      if (row) return { found: true as const, delivery: projectWorkDelivery(this.record(row)) };
+      this.verifyOriginal(scope, absence);
+      return { found: false as const, requestId: scope.requestId, threadRef: scope.threadRef };
+    });
+  }
+
+  readRetryCandidate(
+    input: ReceiverScope,
+    expectedRevision: number,
+    assertAccess: WorkGuard<ReceiverScope>,
+    absence?: VerifiedOriginal,
+  ): WorkRetryCandidate {
+    const scope = receiverScopeSchema.parse(this.receiverScope(input));
+    return this.transaction(() => {
+      const row = this.scopedReceiver(scope, assertAccess);
+      if (!row) {
+        this.verifyOriginal(scope, absence);
+        return { kind: expectedRevision === 0 ? 'absent' : 'blocked' };
+      }
+      return this.retryCandidate(row, expectedRevision);
+    });
+  }
+
+  readConsumedRetry(input: RetryScope, assertAccess: WorkGuard<ReceiverScope>): DeliveryResult | undefined {
+    const scope = this.retryScope(input);
+    return this.transaction(() => this.consumedRetry(scope, this.scopedReceiver(scope, assertAccess)));
+  }
+
+  readPendingRetry(input: RetryScope, assertAccess: WorkGuard<ReceiverScope>, authority: WorkPendingRetryAuthority) {
+    const scope = this.retryScope(input);
+    return this.transaction(() => {
+      const row = this.scopedReceiver(scope, assertAccess);
+      const consumed = this.consumedRetry(scope, row);
+      if (consumed) return { kind: 'consumed' as const, delivery: consumed };
+      const candidate = this.pendingCandidate(scope, row, authority.mode);
+      this.assertPending(scope, candidate.intake, authority);
+      return { kind: 'pending' as const, ...candidate };
+    });
+  }
+
+  commitConfirmedRetry(
+    input: ConfirmedRetryCommit,
+  ): { kind: 'claimed'; claim: WorkClaim } | { kind: 'consumed'; delivery: DeliveryResult } {
+    const scope = this.retryScope(input.scope);
+    const { assertAccess, assertPendingProof, deadline, stagedArtifact, mode } = input;
+    const authority = { assertPendingProof, deadline, mode };
+    let originalIntake: WorkIntakeEnvelope;
+    return this.transaction(
+      (changed) => {
+        let row = this.scopedReceiver(scope, assertAccess);
+        const consumed = this.consumedRetry(scope, row);
+        if (consumed) return { kind: 'consumed', delivery: consumed };
+        const binding = scope.binding;
+        originalIntake = this.pendingCandidate(scope, row, mode).intake;
+        this.assertPending(scope, originalIntake, authority);
+        const originalCanonical = mode.kind === 'absent' ? workJson(originalIntake) : null;
+        // A preexisting unconsumed confirmation cannot become authority for this path.
+        if (!this.persistConfirmation(binding, originalCanonical)) throw new WorkDeliveryRejected('UNCONFIRMED_RETRY');
+        row ??= this.insertReceiver(originalIntake, scope.actor, binding.confirmationId);
+        const { prepared } = this.bindArtifact(row, stagedArtifact);
+        const claim = this.newClaim({ ...row, prepared_json: workJson(prepared) });
+        this.consumeConfirmation(binding, claim);
+        changed();
+        return { kind: 'claimed', claim };
+      },
+      () => {
+        assertWorkGuard(assertAccess, this.receiverScope(scope));
+        this.assertPending(scope, originalIntake, authority);
+      },
+    );
+  }
+
+  retireTarget(input: VoiceThreadRef, assertRetirable: WorkGuard<VoiceThreadRef>): void {
+    const target = VoiceThreadRefSchema.parse(input);
+    const assertRetirableNow = () => assertWorkGuard(assertRetirable, target);
+    this.transaction((changed) => {
+      if (target.instanceId !== this.owner()) this.unavailable();
+      assertRetirableNow();
+      if (this.retired(target)) return;
+      this.database.db
+        .prepare('INSERT INTO work_delivery_retired_targets VALUES (?, ?)')
+        .run(target.instanceId, target.threadId);
+      const rows = this.database.db
+        .prepare(
+          'SELECT request_id FROM work_deliveries WHERE owner_instance_id = ? AND thread_id = ? AND tombstone = 0',
+        )
+        .all(target.instanceId, target.threadId) as { request_id: string }[];
+      for (const row of rows) this.scrub(row.request_id);
+      changed();
+    }, assertRetirableNow);
+  }
+
   receive(input: unknown, sender?: WorkSender): DeliveryResult {
     const intake = parseWorkIntake(input);
     return this.transaction((changed) => {
+      if (this.retired(intake.threadRef)) throw new WorkDeliveryRejected('TOMBSTONED');
       const prior = this.find(intake.requestId);
       if (prior) {
         this.compare(prior, intake);
@@ -91,31 +309,8 @@ export class WorkDeliveriesRepository {
         return projectWorkDelivery(this.record(prior));
       }
       if (this.sender(intake.requestId)) throw new WorkDeliveryRejected('ID_CONFLICT');
-      const owner = this.continuity.assert(this.database.db).ownerInstanceId;
-      if (intake.threadRef.instanceId !== owner) throw new WorkDeliveryRejected('ID_CONFLICT');
-      const record: WorkDeliveryRecord = {
-        requestId: intake.requestId,
-        threadRef: intake.threadRef,
-        state: 'received',
-        receiptAt: new Date().toISOString(),
-        deliveryRevision: 0,
-      };
-      const canonical = workJson(intake);
-      this.database.db
-        .prepare(
-          `INSERT INTO work_deliveries
-        (request_id, owner_instance_id, thread_id, intake_json, intake_hash, record_json, delivery_revision)
-        VALUES (?, ?, ?, ?, ?, ?, 0)`,
-        )
-        .run(
-          intake.requestId,
-          intake.threadRef.instanceId,
-          intake.threadRef.threadId,
-          canonical,
-          workHash(canonical),
-          workJson(record),
-        );
-      const delivery = projectWorkDelivery(record);
+      if (intake.threadRef.instanceId !== this.owner()) throw new WorkDeliveryRejected('ID_CONFLICT');
+      const delivery = projectWorkDelivery(this.record(this.insertReceiver(intake, null)));
       if (sender) this.insertSender(intake, sender, delivery, true);
       changed();
       return delivery;
@@ -129,24 +324,14 @@ export class WorkDeliveriesRepository {
       const previous = this.sender(intake.requestId);
       if (previous) {
         this.compareSender(intake, sender);
-        return previous.observation_json
-          ? DeliveryResultSchema.parse(JSON.parse(previous.observation_json))
-          : projectWorkDelivery(this.record(this.require(intake.requestId)));
+        return this.senderProjection(intake.requestId, previous);
       }
       if (
         this.find(intake.requestId) ||
         intake.threadRef.instanceId === this.continuity.assert(this.database.db).ownerInstanceId
       )
         throw new WorkDeliveryRejected('ID_CONFLICT');
-      const delivery: DeliveryResult = {
-        requestId: intake.requestId,
-        threadRef: intake.threadRef,
-        deliveryRevision: 0,
-        receipt: 'notConfirmed',
-        status: 'unknown',
-        reason: 'REPLY_LOST',
-        retry: 'blockedUnknown',
-      };
+      const delivery = this.unconfirmedSender(intake);
       this.insertSender(intake, sender, delivery);
       changed();
       return delivery;
@@ -175,6 +360,7 @@ export class WorkDeliveriesRepository {
     return this.transaction(() => {
       if (ref.instanceId !== this.continuity.assert(this.database.db).ownerInstanceId)
         throw new WorkDeliveryRejected('ID_CONFLICT');
+      if (this.retired(ref)) throw new WorkDeliveryRejected('TOMBSTONED');
       const row = this.find(requestId);
       if (!row) return { found: false as const, requestId, threadRef: ref };
       this.assertTarget(row, ref);
@@ -195,34 +381,15 @@ export class WorkDeliveriesRepository {
       }
       const intake = parseWorkIntake(JSON.parse(sender.intake_json));
       if (workJson(intake.threadRef) !== workJson(ref)) throw new WorkDeliveryRejected('ID_CONFLICT');
-      return sender.observation_json
-        ? DeliveryResultSchema.parse(JSON.parse(sender.observation_json))
-        : projectWorkDelivery(this.record(this.require(requestId)));
+      return this.senderProjection(requestId, sender);
     });
   }
 
   queue(requestId: string, expectedRevision: number): DeliveryResult {
     return this.transaction((changed) => {
-      const row = this.require(requestId);
-      const prior = this.record(row);
-      this.revision(row, expectedRevision);
-      if (prior.state !== 'received' || row.retry_confirmation_id) throw new WorkDeliveryRejected('UNSAFE_ATTEMPT');
-      const queueEntryId = randomUUID();
-      const record = WorkDeliveryRecordSchema.parse({
-        ...prior,
-        state: 'queued',
-        deliveryRevision: prior.deliveryRevision + 1,
-        queueEntryId,
-        queueAcceptedAt: this.now(prior),
-      });
-      this.database.db
-        .prepare(
-          'UPDATE work_deliveries SET queue_entry_id = ?, outbox_order = (SELECT COALESCE(MAX(outbox_order), 0) + 1 FROM work_deliveries) WHERE request_id = ?',
-        )
-        .run(queueEntryId, requestId);
-      this.save(row, record);
+      const delivery = this.enqueue(this.require(requestId), expectedRevision);
       changed();
-      return projectWorkDelivery(record);
+      return delivery;
     });
   }
 
@@ -240,22 +407,8 @@ export class WorkDeliveriesRepository {
 
   bindPrepared(requestId: string, artifact: unknown): PreparedWorkIntent {
     return this.transaction((changed) => {
-      const row = this.require(requestId);
-      const prepared = prepareWorkIntent(parseWorkIntake(JSON.parse(row.intake_json)), artifact);
-      if (row.prepared_json) {
-        if (row.prepared_json !== workJson(prepared)) throw new WorkDeliveryRejected('ID_CONFLICT');
-        return prepared;
-      }
-      const record = this.record(row);
-      if (
-        !['received', 'queued'].includes(record.state) &&
-        !(record.state === 'failed' && record.nonacceptance.state === 'neverClaimed')
-      )
-        throw new WorkDeliveryRejected('UNSAFE_ATTEMPT');
-      this.database.db
-        .prepare('UPDATE work_deliveries SET prepared_json = ? WHERE request_id = ?')
-        .run(workJson(prepared), requestId);
-      changed();
+      const { prepared, inserted } = this.bindArtifact(this.require(requestId), artifact);
+      if (inserted) changed();
       return prepared;
     });
   }
@@ -579,9 +732,10 @@ export class WorkDeliveriesRepository {
         workJson(binding.threadRef) !== workJson(intake.threadRef) ||
         binding.previousAttemptId !== null ||
         binding.expectedDeliveryRevision !== 0 ||
-        binding.threadRef.instanceId !== this.continuity.assert(this.database.db).ownerInstanceId
+        binding.threadRef.instanceId !== this.owner()
       )
         throw new WorkDeliveryRejected('UNCONFIRMED_RETRY');
+      if (this.retired(intake.threadRef)) throw new WorkDeliveryRejected('TOMBSTONED');
       const prior = this.find(binding.requestId);
       if (prior) {
         this.compare(prior, intake);
@@ -591,32 +745,10 @@ export class WorkDeliveriesRepository {
         return projectWorkDelivery(this.record(prior));
       }
       if (this.sender(intake.requestId)) throw new WorkDeliveryRejected('ID_CONFLICT');
-      const canonical = workJson(intake);
-      const record: WorkDeliveryRecord = {
-        requestId: intake.requestId,
-        threadRef: intake.threadRef,
-        state: 'received',
-        receiptAt: new Date().toISOString(),
-        deliveryRevision: 0,
-      };
-      this.database.db
-        .prepare(
-          `INSERT INTO work_deliveries
-        (request_id, owner_instance_id, thread_id, intake_json, intake_hash, record_json, delivery_revision, retry_confirmation_id)
-        VALUES (?, ?, ?, ?, ?, ?, 0, ?)`,
-        )
-        .run(
-          intake.requestId,
-          intake.threadRef.instanceId,
-          intake.threadRef.threadId,
-          canonical,
-          workHash(canonical),
-          workJson(record),
-          binding.confirmationId,
-        );
+      const row = this.insertReceiver(intake, null, binding.confirmationId);
       this.persistConfirmation(binding, originalCanonical);
       changed();
-      return projectWorkDelivery(record);
+      return projectWorkDelivery(this.record(row));
     });
   }
 
@@ -643,28 +775,15 @@ export class WorkDeliveriesRepository {
         prior.state === 'received' &&
         row.retry_confirmation_id === binding.confirmationId &&
         binding.previousAttemptId === null;
-      if (
-        !reservedAbsence &&
-        (prior.state !== 'failed' ||
-          prior.reason === 'SUPERSEDED' ||
-          prior.nonacceptance.state === 'excludedFromSdkQueue' ||
-          prior.nonacceptance.attemptId !== binding.previousAttemptId)
-      )
-        throw new WorkDeliveryRejected('UNSAFE_ATTEMPT');
-      if (prior.state === 'failed' && prior.nonacceptance.state === 'closedBeforeSdk') {
-        const closed = this.database.db
-          .prepare('SELECT state, fence_id FROM work_delivery_attempts WHERE attempt_id = ? AND request_id = ?')
-          .get(prior.nonacceptance.attemptId, binding.requestId) as { state: string; fence_id: string } | undefined;
-        if (closed?.state !== 'closed' || closed.fence_id !== prior.nonacceptance.fenceId)
-          throw new WorkDeliveryRejected('UNSAFE_ATTEMPT');
-      } else if (
-        this.database.db.prepare('SELECT 1 FROM work_delivery_attempts WHERE request_id = ?').get(binding.requestId)
-      )
-        throw new WorkDeliveryRejected('UNSAFE_ATTEMPT');
+      const eligible = reservedAbsence
+        ? !this.hasAttempt(binding.requestId)
+        : prior.state === 'failed' &&
+          prior.reason !== 'SUPERSEDED' &&
+          prior.nonacceptance.attemptId === binding.previousAttemptId &&
+          this.validPredecessor(prior);
+      if (!eligible) throw new WorkDeliveryRejected('UNSAFE_ATTEMPT');
       const claim = this.newClaim(row);
-      this.database.db
-        .prepare('UPDATE work_delivery_confirmations SET consumed_attempt_id = ? WHERE confirmation_id = ?')
-        .run(claim.attemptId, binding.confirmationId);
+      this.consumeConfirmation(binding, claim);
       changed();
       return { ...claim, consumption: 'first' as const };
     });
@@ -674,23 +793,26 @@ export class WorkDeliveriesRepository {
     this.transaction((changed) => {
       const row = this.find(requestId);
       if (!row || row.tombstone) return;
-      this.database.db
-        .prepare(
-          "UPDATE work_deliveries SET tombstone = 1, intake_json = '{}', prepared_json = NULL WHERE request_id = ?",
-        )
-        .run(requestId);
-      this.database.db
-        .prepare("DELETE FROM work_delivery_confirmations WHERE json_extract(binding_json, '$.requestId') = ?")
-        .run(requestId);
-      // The receiver retains identity/hash; the paired local sender retains only authority and handoff linkage.
-      this.database.db
-        .prepare("UPDATE work_sender_intents SET intake_json = '{}' WHERE request_id = ? AND observation_json IS NULL")
-        .run(requestId);
+      this.scrub(requestId);
       changed();
     });
   }
 
-  private transaction<T>(operation: (changed: () => void) => T): T {
+  private scrub(requestId: string): void {
+    this.database.db
+      .prepare(
+        "UPDATE work_deliveries SET tombstone = 1, intake_json = '{}', prepared_json = NULL WHERE request_id = ?",
+      )
+      .run(requestId);
+    this.database.db
+      .prepare("DELETE FROM work_delivery_confirmations WHERE json_extract(binding_json, '$.requestId') = ?")
+      .run(requestId);
+    this.database.db
+      .prepare("UPDATE work_sender_intents SET intake_json = '{}' WHERE request_id = ? AND observation_json IS NULL")
+      .run(requestId);
+  }
+
+  private transaction<T>(operation: (changed: () => void) => T, beforeWitness?: () => void): T {
     return this.database.durable(() =>
       this.database.db
         .transaction(() => {
@@ -699,25 +821,254 @@ export class WorkDeliveriesRepository {
           const result = operation(() => {
             dirty = true;
           });
-          if (dirty) this.continuity.advance(this.database.db);
+          if (dirty) {
+            // The main transaction can still roll back without moving the witness at this cut.
+            beforeWitness?.();
+            this.continuity.advance(this.database.db);
+          }
           return result;
         })
         .immediate(),
     );
   }
 
-  private retryConfirmation(binding: WorkRetryBinding) {
-    const confirmation = this.database.db
+  private unavailable(): never {
+    throw new WorkDeliveryRejected('REGISTER_UNAVAILABLE');
+  }
+
+  private owner(): string {
+    return this.continuity.assert(this.database.db).ownerInstanceId;
+  }
+
+  private retired(target: VoiceThreadRef): boolean {
+    return !!this.database.db
+      .prepare('SELECT 1 FROM work_delivery_retired_targets WHERE owner_instance_id = ? AND thread_id = ?')
+      .get(target.instanceId, target.threadId);
+  }
+
+  private scopeFor(intake: WorkIntakeEnvelope, actor: string): ReceiverScope {
+    return receiverScopeSchema.parse({ actor, requestId: intake.requestId, threadRef: intake.threadRef });
+  }
+
+  private receiverScope({ actor, requestId, threadRef }: ReceiverScope): ReceiverScope {
+    return { actor, requestId, threadRef };
+  }
+
+  private retryScope(input: RetryScope): RetryScope {
+    const scope = receiverScopeSchema.parse(this.receiverScope(input));
+    const binding = WorkRetryBindingSchema.parse(input.binding);
+    if (
+      binding.callerId !== scope.actor ||
+      binding.requestId !== scope.requestId ||
+      workJson(binding.threadRef) !== workJson(scope.threadRef)
+    )
+      this.unavailable();
+    return { ...scope, binding };
+  }
+
+  private scopedReceiver(scope: ReceiverScope, assertAccess: WorkGuard<ReceiverScope>): DeliveryRow | undefined {
+    assertWorkGuard(assertAccess, this.receiverScope(scope));
+    if (scope.threadRef.instanceId !== this.owner() || this.retired(scope.threadRef)) this.unavailable();
+    const row = this.find(scope.requestId);
+    const sender = this.sender(scope.requestId);
+    if (!row) {
+      if (sender) this.unavailable();
+      return undefined;
+    }
+    if (
+      row.tombstone ||
+      row.actor !== scope.actor ||
+      row.owner_instance_id !== scope.threadRef.instanceId ||
+      row.thread_id !== scope.threadRef.threadId
+    )
+      this.unavailable();
+    if (sender) this.retainedSender(scope.requestId, scope.actor, sender);
+    return row;
+  }
+
+  private verifyOriginal(scope: ReceiverScope, original?: VerifiedOriginal): WorkIntakeEnvelope {
+    if (!original) this.unavailable();
+    const intake = this.originalIntake(scope, original);
+    assertWorkGuard(original.assertOriginal, { ...this.receiverScope(scope), originalIntake: intake });
+    return intake;
+  }
+
+  private originalIntake(scope: ReceiverScope, original: VerifiedOriginal): WorkIntakeEnvelope {
+    let intake: WorkIntakeEnvelope;
+    try {
+      intake = parseWorkIntake(original.intake);
+    } catch {
+      this.unavailable();
+    }
+    if (workJson(this.scopeFor(intake, scope.actor)) !== workJson(this.receiverScope(scope))) this.unavailable();
+    return intake;
+  }
+
+  private pendingCandidate(scope: RetryScope, row: DeliveryRow | undefined, mode: WorkPendingRetryAuthority['mode']) {
+    const { expectedDeliveryRevision, previousAttemptId } = scope.binding;
+    if (mode.kind === 'absent') {
+      if (row || expectedDeliveryRevision !== 0 || previousAttemptId !== null)
+        throw new WorkDeliveryRejected('UNCONFIRMED_RETRY');
+      return { intake: this.originalIntake(scope, mode.original), artifact: undefined };
+    }
+    if (mode.kind !== 'received') throw new WorkDeliveryRejected('UNCONFIRMED_RETRY');
+    if (!row) this.unavailable();
+    const candidate = this.retryCandidate(row, expectedDeliveryRevision);
+    if (candidate.kind !== 'received' || candidate.previousAttemptId !== previousAttemptId)
+      throw new WorkDeliveryRejected('UNCONFIRMED_RETRY');
+    return { intake: candidate.intake, artifact: this.preparedRow(row)?.artifact };
+  }
+
+  private assertPending(
+    scope: RetryScope,
+    originalIntake: WorkIntakeEnvelope,
+    authority: WorkPendingRetryAuthority,
+  ): void {
+    const { deadline, mode, assertPendingProof } = authority;
+    const receiver = this.receiverScope(scope);
+    if (mode.kind === 'absent') assertWorkGuard(mode.original.assertOriginal, { ...receiver, originalIntake });
+    assertWorkGuard(assertPendingProof, {
+      ...receiver,
+      binding: scope.binding,
+      mode: mode.kind,
+      originalIntake,
+      deadline,
+    });
+    if (!Number.isFinite(deadline) || Date.now() >= deadline) throw new WorkDeliveryRejected('UNCONFIRMED_RETRY');
+  }
+
+  private retryCandidate(row: DeliveryRow, expectedRevision: number): WorkRetryCandidate {
+    if (
+      row.delivery_revision !== expectedRevision ||
+      (row.retry_confirmation_id && !this.confirmation(row.retry_confirmation_id)?.consumed_attempt_id)
+    )
+      return { kind: 'blocked' };
+    const prior = this.record(row);
+    if (prior.state !== 'failed' || prior.reason === 'SUPERSEDED' || !this.validPredecessor(prior))
+      return { kind: 'blocked' };
+    return {
+      kind: 'received',
+      previousAttemptId: prior.nonacceptance.attemptId,
+      intake: parseWorkIntake(JSON.parse(row.intake_json)),
+    };
+  }
+
+  private validPredecessor(prior: Extract<WorkDeliveryRecord, { state: 'failed' }>): boolean {
+    const proof = prior.nonacceptance;
+    if (proof.state === 'excludedFromSdkQueue') return false;
+    if (proof.state === 'closedBeforeSdk') {
+      const closed = this.database.db
+        .prepare('SELECT state, fence_id FROM work_delivery_attempts WHERE attempt_id = ? AND request_id = ?')
+        .get(proof.attemptId, prior.requestId) as { state: string; fence_id: string } | undefined;
+      return closed?.state === 'closed' && closed.fence_id === proof.fenceId;
+    }
+    return !this.hasAttempt(prior.requestId);
+  }
+
+  private hasAttempt(requestId: string): boolean {
+    return !!this.database.db.prepare('SELECT 1 FROM work_delivery_attempts WHERE request_id = ?').get(requestId);
+  }
+
+  private consumedRetry(scope: RetryScope, row: DeliveryRow | undefined): DeliveryResult | undefined {
+    if (!row) return undefined;
+    const confirmation = this.confirmation(scope.binding.confirmationId);
+    if (!confirmation?.consumed_attempt_id || confirmation.binding_json !== workJson(scope.binding)) return undefined;
+    if (
+      confirmation.original_intake_json !==
+      (row.retry_confirmation_id === scope.binding.confirmationId ? row.intake_json : null)
+    )
+      this.unavailable();
+    this.claimFor(row, confirmation.consumed_attempt_id);
+    return projectWorkDelivery(this.record(row));
+  }
+
+  private consumeConfirmation(binding: WorkRetryBinding, claim: WorkClaim): void {
+    const consumed = this.database.db
       .prepare(
-        'SELECT binding_json, original_intake_json, consumed_attempt_id FROM work_delivery_confirmations WHERE confirmation_id = ?',
+        'UPDATE work_delivery_confirmations SET consumed_attempt_id = ? WHERE confirmation_id = ? AND consumed_attempt_id IS NULL',
       )
-      .get(binding.confirmationId) as
-      | {
-          binding_json: string;
-          original_intake_json: string | null;
-          consumed_attempt_id: string | null;
-        }
-      | undefined;
+      .run(claim.attemptId, binding.confirmationId);
+    if (consumed.changes !== 1) throw new WorkDeliveryRejected('UNCONFIRMED_RETRY');
+  }
+
+  private insertReceiver(
+    intake: WorkIntakeEnvelope,
+    actor: string | null,
+    confirmationId: string | null = null,
+  ): DeliveryRow {
+    const record: WorkDeliveryRecord = {
+      requestId: intake.requestId,
+      threadRef: intake.threadRef,
+      state: 'received',
+      receiptAt: new Date().toISOString(),
+      deliveryRevision: 0,
+    };
+    const canonical = workJson(intake);
+    this.database.db
+      .prepare(
+        `INSERT INTO work_deliveries
+         (request_id, owner_instance_id, thread_id, intake_json, intake_hash, record_json, delivery_revision, actor, retry_confirmation_id)
+         VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)`,
+      )
+      .run(
+        intake.requestId,
+        intake.threadRef.instanceId,
+        intake.threadRef.threadId,
+        canonical,
+        workHash(canonical),
+        workJson(record),
+        actor,
+        confirmationId,
+      );
+    return this.require(intake.requestId);
+  }
+
+  private enqueue(row: DeliveryRow, expectedRevision: number): DeliveryResult {
+    const prior = this.record(row);
+    this.revision(row, expectedRevision);
+    if (prior.state !== 'received' || row.retry_confirmation_id) throw new WorkDeliveryRejected('UNSAFE_ATTEMPT');
+    const queueEntryId = randomUUID();
+    const record = WorkDeliveryRecordSchema.parse({
+      ...prior,
+      state: 'queued',
+      deliveryRevision: prior.deliveryRevision + 1,
+      queueEntryId,
+      queueAcceptedAt: this.now(prior),
+    });
+    this.setOutboxEntry(row.request_id, queueEntryId);
+    this.save(row, record);
+    return projectWorkDelivery(record);
+  }
+
+  private setOutboxEntry(requestId: string, queueEntryId: string): void {
+    this.database.db
+      .prepare(
+        'UPDATE work_deliveries SET queue_entry_id = ?, outbox_order = (SELECT COALESCE(MAX(outbox_order), 0) + 1 FROM work_deliveries) WHERE request_id = ?',
+      )
+      .run(queueEntryId, requestId);
+  }
+
+  private bindArtifact(row: DeliveryRow, artifact: unknown): { prepared: PreparedWorkIntent; inserted: boolean } {
+    const prepared = prepareWorkIntent(parseWorkIntake(JSON.parse(row.intake_json)), artifact);
+    const canonical = workJson(prepared);
+    if (row.prepared_json) {
+      if (row.prepared_json !== canonical) throw new WorkDeliveryRejected('ID_CONFLICT');
+      return { prepared, inserted: false };
+    }
+    const record = this.record(row);
+    if (
+      !['received', 'queued'].includes(record.state) &&
+      !(record.state === 'failed' && record.nonacceptance.state === 'neverClaimed')
+    )
+      throw new WorkDeliveryRejected('UNSAFE_ATTEMPT');
+    this.database.db
+      .prepare('UPDATE work_deliveries SET prepared_json = ? WHERE request_id = ?')
+      .run(canonical, row.request_id);
+    return { prepared, inserted: true };
+  }
+
+  private retryConfirmation(binding: WorkRetryBinding) {
+    const confirmation = this.confirmation(binding.confirmationId);
     if (!confirmation || confirmation.binding_json !== workJson(binding))
       throw new WorkDeliveryRejected('UNCONFIRMED_RETRY');
     const row = this.require(binding.requestId);
@@ -727,6 +1078,15 @@ export class WorkDeliveriesRepository {
         throw new WorkDeliveryRejected('ID_CONFLICT');
     } else if (confirmation.original_intake_json !== null) throw new WorkDeliveryRejected('UNCONFIRMED_RETRY');
     return { confirmation, row };
+  }
+
+  private confirmation(confirmationId: string) {
+    return this.database.db
+      .prepare(
+        'SELECT binding_json, original_intake_json, consumed_attempt_id FROM work_delivery_confirmations WHERE confirmation_id = ?',
+      )
+      .get(confirmationId) as
+      { binding_json: string; original_intake_json: string | null; consumed_attempt_id: string | null } | undefined;
   }
 
   private persistConfirmation(binding: WorkRetryBinding, originalCanonical: string | null = null): boolean {
@@ -779,11 +1139,7 @@ export class WorkDeliveriesRepository {
     const base = this.base(prior);
     const queueEntryId = row.queue_entry_id ?? randomUUID();
     if (!row.queue_entry_id) {
-      this.database.db
-        .prepare(
-          'UPDATE work_deliveries SET queue_entry_id = ?, outbox_order = (SELECT COALESCE(MAX(outbox_order), 0) + 1 FROM work_deliveries) WHERE request_id = ?',
-        )
-        .run(queueEntryId, row.request_id);
+      this.setOutboxEntry(row.request_id, queueEntryId);
       base.queueAcceptedAt = this.now(prior);
     }
     const claim = { requestId: row.request_id, attemptId: randomUUID(), claimId: randomUUID(), queueEntryId, prepared };
@@ -801,7 +1157,8 @@ export class WorkDeliveriesRepository {
       .prepare('SELECT * FROM work_delivery_attempts WHERE request_id = ? AND attempt_id = ?')
       .get(row.request_id, attemptId) as AttemptRow | undefined;
     const prepared = this.preparedRow(row);
-    if (!attempt || !prepared || !row.queue_entry_id) throw new WorkDeliveryRejected('UNSAFE_ATTEMPT');
+    if (!attempt || !prepared || !row.queue_entry_id || attempt.artifact_hash !== prepared.artifactHash)
+      throw new WorkDeliveryRejected('UNSAFE_ATTEMPT');
     return {
       requestId: row.request_id,
       attemptId,
@@ -897,16 +1254,61 @@ export class WorkDeliveriesRepository {
     ).toISOString();
   }
 
-  private sender(requestId: string) {
+  private sender(requestId: string): SenderRow | undefined {
     return this.database.db.prepare('SELECT * FROM work_sender_intents WHERE request_id = ?').get(requestId) as
-      | {
-          original_json: string;
-          intake_json: string;
-          observation_json: string | null;
-          voice_chat_ref_json: string | null;
-          handoff_revision: number;
-        }
-      | undefined;
+      SenderRow | undefined;
+  }
+  private unconfirmedSender(intake: WorkIntakeEnvelope): DeliveryResult {
+    return {
+      requestId: intake.requestId,
+      threadRef: intake.threadRef,
+      deliveryRevision: 0,
+      receipt: 'notConfirmed',
+      status: 'unknown',
+      reason: 'REPLY_LOST',
+      retry: 'blockedUnknown',
+    };
+  }
+  private senderProjection(requestId: string, sender: SenderRow): DeliveryResult {
+    return sender.observation_json === null
+      ? projectWorkDelivery(this.record(this.require(requestId)))
+      : DeliveryResultSchema.parse(JSON.parse(sender.observation_json));
+  }
+  private parseSender(intake: WorkIntakeEnvelope, input: WorkSender): WorkSender {
+    const sender = workSenderSchema.parse(input);
+    if (
+      sender.original.selectedTarget !== 'current' &&
+      workJson(sender.original.selectedTarget) !== workJson(intake.threadRef)
+    )
+      this.unavailable();
+    return sender;
+  }
+  private retainedSender(requestId: string, callerId: string, row: SenderRow) {
+    const receiver = this.find(requestId);
+    // Local sender payload is scrubbed on retirement. Never parse it before checking its paired receipt.
+    if (row.observation_json === null ? !receiver || receiver.tombstone : receiver) this.unavailable();
+    const sender = workSenderSchema.parse(JSON.parse(row.original_json));
+    if (
+      sender.original.callerId !== callerId ||
+      sender.authority.session.voiceChatRef.instanceId !== this.owner() ||
+      workJson(sender.authority.session.voiceChatRef) !== row.voice_chat_ref_json ||
+      this.original(sender) !== row.original_json
+    )
+      this.unavailable();
+    const intake = parseWorkIntake(JSON.parse(row.intake_json));
+    this.parseSender(intake, sender);
+    if (intake.requestId !== requestId || workJson(intake) !== row.intake_json || this.retired(intake.threadRef))
+      this.unavailable();
+    if (
+      receiver &&
+      (receiver.owner_instance_id !== intake.threadRef.instanceId ||
+        receiver.thread_id !== intake.threadRef.threadId ||
+        (receiver.actor !== null && receiver.actor !== callerId) ||
+        receiver.intake_json !== row.intake_json ||
+        receiver.intake_hash !== workHash(row.intake_json))
+    )
+      this.unavailable();
+    return { ...sender, intake };
   }
   private original(sender: WorkSender): string {
     return workJson({ original: workOriginalSchema.parse(sender.original), authority: sender.authority });
@@ -918,10 +1320,6 @@ export class WorkDeliveriesRepository {
       throw new WorkDeliveryRejected('ID_CONFLICT');
   }
   private insertSender(intake: WorkIntakeEnvelope, sender: WorkSender, delivery: DeliveryResult, local = false): void {
-    this.history.appendHandoff(this.database.db, sender.authority, {
-      text: intake.text,
-      handoff: { requestId: intake.requestId, threadRef: intake.threadRef, status: delivery.status },
-    });
     this.database.db
       .prepare('INSERT INTO work_sender_intents VALUES (?, ?, ?, ?, ?, 0)')
       .run(
@@ -931,6 +1329,13 @@ export class WorkDeliveriesRepository {
         local ? null : workJson(delivery),
         workJson(sender.authority.session.voiceChatRef),
       );
+    this.appendHandoff(intake, sender, delivery.status);
+  }
+  private appendHandoff(intake: WorkIntakeEnvelope, sender: WorkSender, status: DeliveryResult['status']): void {
+    this.history.appendHandoff(this.database.db, sender.authority, {
+      text: intake.text,
+      handoff: { requestId: intake.requestId, threadRef: intake.threadRef, status },
+    });
   }
   private updateSender(delivery: DeliveryResult): void {
     const sender = this.sender(delivery.requestId);
