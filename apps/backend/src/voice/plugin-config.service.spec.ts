@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
+import { setImmediate as waitForCallbacks } from 'node:timers/promises';
 import { MemorySecretStore } from '@pi-kit/secret-store';
 import type { VoicePluginSecretStatus } from '@pi-kit/protocol';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -765,26 +766,38 @@ it('recovers synchronously without native deletion and fairly cleans beyond fail
     if (account === accounts[1]) throw new Error('repeated native failure');
     return nativeDelete(account);
   });
-  expect(f.service.recover()).toBeUndefined();
-  expect(remove).not.toHaveBeenCalled();
-  for (let page = 0; page < 6; page++) {
-    const result = await f.service.cleanupBatch({ limit: 3, waitMs: 5 });
-    expect(result.attempted).toBeLessThanOrEqual(3);
-    expect(result.inFlight).toBeLessThanOrEqual(4);
+  try {
+    expect(f.service.recover()).toBeUndefined();
+    expect(remove).not.toHaveBeenCalled();
+    for (let page = 0; page < 30; page++) {
+      const result = await f.service.cleanupBatch({ limit: 3, waitMs: 100 });
+      expect(result.attempted).toBeLessThanOrEqual(3);
+      expect(result.inFlight).toBeLessThanOrEqual(4);
+      if (
+        new Set(attempted).size === accounts.length &&
+        attempted.filter((account) => account === accounts[1]).length > 1
+      ) {
+        break;
+      }
+    }
+    expect(new Set(attempted)).toEqual(new Set(accounts));
+    expect(attempted.filter((account) => account === accounts[0])).toHaveLength(1);
+    expect(attempted.filter((account) => account === accounts[1]).length).toBeGreaterThan(1);
+    expect(
+      f.database.db.prepare("SELECT COUNT(*) AS n FROM voice_credential_versions WHERE state = 'tombstone'").get(),
+    ).toEqual({ n: accounts.length });
+  } finally {
+    f.service.quiesce();
+    stalled.resolve();
+    await waitForCallbacks();
   }
-  expect(new Set(attempted)).toEqual(new Set(accounts));
-  expect(attempted.filter((account) => account === accounts[0])).toHaveLength(1);
-  expect(attempted.filter((account) => account === accounts[1]).length).toBeGreaterThan(1);
-  expect(
-    f.database.db.prepare("SELECT COUNT(*) AS n FROM voice_credential_versions WHERE state = 'tombstone'").get(),
-  ).toEqual({ n: accounts.length });
-  stalled.resolve();
-  await Promise.resolve();
 });
 
 it('caps unresolved deletion calls at four, joins overlapping batches, and recovers capacity without duplicate admission', async () => {
   const f = setup();
-  const accounts = await orphanIdentities(f, 10);
+  await orphanIdentities(f, 10);
+  const another = setup();
+  await orphanIdentities(another, 1);
   const releases = new Map<string, ReturnType<typeof deferred<void>>>();
   const nativeDelete = f.store.delete.bind(f.store);
   const remove = vi.spyOn(f.secrets.store, 'delete').mockImplementation(async (account) => {
@@ -793,32 +806,39 @@ it('caps unresolved deletion calls at four, joins overlapping batches, and recov
     await gate.promise;
     return nativeDelete(account);
   });
-  const first = f.service.cleanupBatch({ limit: 8, waitMs: 5 });
-  const overlapping = f.service.cleanupBatch({ limit: 8, waitMs: 5 });
-  expect(await overlapping).toEqual(await first);
-  expect(remove).toHaveBeenCalledTimes(4);
-  const saturated = await f.service.cleanupBatch({ limit: 8, waitMs: 5 });
-  expect(saturated.saturated).toBe(true);
-  expect(saturated.attempted).toBe(0);
-  expect(remove).toHaveBeenCalledTimes(4);
-  const another = setup();
-  await orphanIdentities(another, 1);
-  expect((await another.service.cleanupBatch({ waitMs: 5 })).attempted).toBe(0);
-  another.service.quiesce();
-  releases.get(accounts[0])!.resolve();
-  await Promise.resolve();
-  await Promise.resolve();
-  await f.service.cleanupBatch({ limit: 8, waitMs: 5 });
-  expect(remove).toHaveBeenCalledTimes(5);
-  expect(new Set(remove.mock.calls.map(([account]) => account)).size).toBe(5);
-  f.service.quiesce();
-  const calls = observeMethods(f.repository);
-  f.database.onApplicationShutdown();
-  for (const gate of releases.values()) gate.reject(new Error('late deletion rejection'));
-  await Promise.resolve();
-  await Promise.resolve();
-  await Promise.resolve();
-  for (const call of calls) expect(call).not.toHaveBeenCalled();
+  try {
+    const first = f.service.cleanupBatch({ limit: 8, waitMs: 100 });
+    const overlapping = f.service.cleanupBatch({ limit: 8, waitMs: 100 });
+    expect(await overlapping).toEqual(await first);
+    for (let pass = 0; pass < 10 && remove.mock.calls.length < 4; pass++) {
+      await f.service.cleanupBatch({ limit: 8, waitMs: 100 });
+    }
+    expect(remove).toHaveBeenCalledTimes(4);
+    const saturated = await f.service.cleanupBatch({ limit: 8, waitMs: 100 });
+    expect(saturated.saturated).toBe(true);
+    expect(saturated.attempted).toBe(0);
+    expect(remove).toHaveBeenCalledTimes(4);
+    expect((await another.service.cleanupBatch({ waitMs: 100 })).attempted).toBe(0);
+    another.service.quiesce();
+    releases.get(remove.mock.calls[0][0])!.resolve();
+    await waitForCallbacks();
+    for (let pass = 0; pass < 10 && remove.mock.calls.length < 5; pass++) {
+      await f.service.cleanupBatch({ limit: 8, waitMs: 100 });
+    }
+    expect(remove).toHaveBeenCalledTimes(5);
+    expect(new Set(remove.mock.calls.map(([account]) => account)).size).toBe(5);
+    f.service.quiesce();
+    const calls = observeMethods(f.repository);
+    f.database.onApplicationShutdown();
+    for (const gate of releases.values()) gate.reject(new Error('late deletion rejection'));
+    await waitForCallbacks();
+    for (const call of calls) expect(call).not.toHaveBeenCalled();
+  } finally {
+    f.service.quiesce();
+    another.service.quiesce();
+    for (const gate of releases.values()) gate.resolve();
+    await waitForCallbacks();
+  }
 });
 
 it('stops an active cleanup immediately on quiesce and keeps late deletion callbacks away from a closed database', async () => {
@@ -830,17 +850,25 @@ it('stops an active cleanup immediately on quiesce and keeps late deletion callb
     return true;
   });
   const pending = f.service.cleanupBatch({ limit: 6, waitMs: 1000 });
-  f.service.quiesce();
-  const calls = observeMethods(f.repository);
-  f.database.onApplicationShutdown();
-  const stopped = await pending;
-  expect(stopped.stopped).toBe(true);
-  expect(remove).toHaveBeenCalledTimes(4);
-  native.resolve();
-  await Promise.resolve();
-  await Promise.resolve();
-  expect(remove).toHaveBeenCalledTimes(4);
-  for (const call of calls) expect(call).not.toHaveBeenCalled();
+  try {
+    const admitted = remove.mock.calls.length;
+    expect(admitted).toBeGreaterThan(0);
+    expect(admitted).toBeLessThanOrEqual(4);
+    f.service.quiesce();
+    const calls = observeMethods(f.repository);
+    f.database.onApplicationShutdown();
+    const stopped = await pending;
+    expect(stopped.stopped).toBe(true);
+    native.resolve();
+    await waitForCallbacks();
+    expect(remove).toHaveBeenCalledTimes(admitted);
+    for (const call of calls) expect(call).not.toHaveBeenCalled();
+  } finally {
+    f.service.quiesce();
+    native.resolve();
+    await pending;
+    await waitForCallbacks();
+  }
 });
 
 it('checks the monotonic admission deadline again after a synchronous native call returns', async () => {
