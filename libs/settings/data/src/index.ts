@@ -13,3 +13,5 @@ export * from './lib/background-service.store';
 export * from './lib/computer-use.store';
 export * from './lib/voice-settings-dialog.store';
 export * from './lib/voice-settings-channel';
+export * from './lib/voice-settings-source';
+export * from './lib/voice-settings-sources';

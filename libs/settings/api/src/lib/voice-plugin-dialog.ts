@@ -104,6 +104,7 @@ export class VoicePluginDialog implements OnDestroy {
     const source = this.source();
     const confirm = window.piKit?.confirmVoiceSettingsFrame;
     if (!confirm || !/^[A-Za-z][A-Za-z0-9._-]{0,255}$/.test(source.resourceId)) {
+      void source.close?.().catch(() => undefined);
       this.state.fail();
       return;
     }
@@ -129,6 +130,7 @@ export class VoicePluginDialog implements OnDestroy {
       };
       frame.src = `${backend}/api/voice-settings/${source.resourceId}/frame.html`;
     } catch {
+      void source.close?.().catch(() => undefined);
       if (!this.disposed) this.state.fail();
     }
   }
@@ -143,6 +145,9 @@ export class VoicePluginDialog implements OnDestroy {
     this.cleanup?.();
     this.cleanup = undefined;
     this.state.close();
+    void this.source()
+      .close?.()
+      .catch(() => undefined);
   }
 
   ngOnDestroy(): void {

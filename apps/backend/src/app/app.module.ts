@@ -27,6 +27,7 @@ import { TreeModule } from '../tree/tree.module';
 import { UpdateModule } from '../update/update.module';
 import { TranscribeModule } from '../transcribe/transcribe.module';
 import { VoiceSettingsModule } from '../voice-settings/voice-settings.module';
+import { VoiceModule } from '../voice/voice.module';
 import { BearerTokenGuard } from './auth.guard';
 import { loadConfig } from './config';
 import { ConfigModule } from './config.module';
@@ -64,6 +65,7 @@ const config = loadConfig();
     UpdateModule,
     TranscribeModule,
     VoiceSettingsModule,
+    VoiceModule,
     AttendantModule,
     LearnModule,
     ScoreModule,
