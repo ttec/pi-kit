@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ToolDefinition } from '@earendil-works/pi-coding-agent' with { 'resolution-mode': 'import' };
 import type { WorkIntakeEnvelope } from '@pi-kit/protocol';
@@ -51,6 +51,8 @@ async function main() {
     return;
   }
   if (!pi.workDeliveryVerified) throw new Error('Actual pinned SDK import failed verification.');
+  const queueReplay = boundary === 'queue-replay';
+  const queueEdit = boundary.startsWith('queue-') && !queueReplay;
   const agentDir = pi.getAgentDir();
   const settingsManager = pi.SettingsManager.inMemory({ cacheWarming: 'off' });
   const resourceLoader = new pi.DefaultResourceLoader({
@@ -84,7 +86,10 @@ async function main() {
   });
   const model = modelRuntime.getModels().find((candidate) => candidate.provider === 'openai');
   if (!model) throw new Error('Missing fixture model.');
-  const manager = pi.SessionManager.create(directory, agentDir, { id: intake.threadRef.threadId });
+  const pathNote = join(directory, 'session-path.txt');
+  const manager = queueReplay
+    ? pi.SessionManager.open(readFileSync(pathNote, 'utf8'))
+    : pi.SessionManager.create(directory, agentDir, { id: intake.threadRef.threadId });
   const { session } = await pi.createAgentSession({
     cwd: directory,
     agentDir,
@@ -97,9 +102,9 @@ async function main() {
   });
   const sessionFile = manager.getSessionFile();
   if (!sessionFile) throw new Error('The scratch SDK session has no file.');
-  writeFileSync(join(directory, 'session-path.txt'), sessionFile);
+  writeFileSync(pathNote, sessionFile);
   // An identical older user entry is a plausible but invalid text match after process loss.
-  await session.prompt(intake.text);
+  if (!queueReplay) await session.prompt(intake.text);
 
   const append = pi.SessionManager.prototype.appendMessage;
   pi.SessionManager.prototype.appendMessage = function (message) {
@@ -116,7 +121,7 @@ async function main() {
     if (boundary === 'after-receipt') die();
     return result;
   };
-  if (boundary === 'accepted-queue') {
+  if (boundary === 'accepted-queue' || queueEdit) {
     const waiting = new Promise<void>((resolve) => {
       busy = resolve;
     });
@@ -127,7 +132,9 @@ async function main() {
     assertAvailable: () => undefined,
     async run(request) {
       if (boundary === 'before-claim') die();
-      const invocation = request.claim({ text: intake.text, images: [], options: intake.options });
+      const { intake: current } = request;
+      const artifact = request.artifact ?? { text: current.text, images: [], options: current.options };
+      const invocation = request.claim(artifact);
       if (!invocation) throw new Error('Missing claim.');
       if (boundary === 'after-claim') die();
       if (boundary === 'before-sdk') {
@@ -137,19 +144,70 @@ async function main() {
           die();
         };
       }
-      if (boundary === 'accepted-queue') {
+      const replacement = current.requestId !== intake.requestId;
+      if (replacement && boundary === 'queue-before-replacement-sdk') {
+        const enter = invocation.enterSdk;
+        invocation.enterSdk = () => {
+          enter();
+          die();
+        };
+      }
+      if (boundary === 'accepted-queue' || (replacement && boundary === 'queue-after-replacement-handoff')) {
         const accept = invocation.accepted;
         invocation.accepted = () => {
           accept();
           die();
         };
-        await sdk.callQueue('followUp', intake.text, undefined, invocation);
-      } else {
-        await sdk.callPrompt(intake.text, {}, invocation);
       }
+      const invocationPath = join(directory, 'queue-handoffs.txt');
+      if (queueReplay || queueEdit) {
+        const enter = invocation.enterSdk;
+        invocation.enterSdk = () => {
+          enter();
+          appendFileSync(invocationPath, `${current.requestId}\n`);
+        };
+      }
+      if (boundary === 'accepted-queue' || queueEdit)
+        await sdk.callQueue('followUp', artifact.text, undefined, invocation);
+      else await sdk.callPrompt(artifact.text, {}, invocation);
     },
   };
   const service = new WorkDeliveryService(repository, runtime, { lookup: async () => undefined });
+  if (queueReplay) {
+    service.recover();
+    await service.drain();
+    return;
+  }
+  if (queueEdit) {
+    await service.drain();
+    const snapshot = sdk.queueMetadata()?.tracked;
+    if (!snapshot || snapshot.entries.length !== 1) throw new Error('The original queue entry was not accepted.');
+    const target = {
+      threadRef: snapshot.threadRef,
+      queueEntryId: snapshot.entries[0].queueEntryId,
+      expectedRevision: snapshot.revision,
+    };
+    if (boundary === 'queue-witness-split') {
+      const advance = continuity.advance.bind(continuity);
+      continuity.advance = (connection) => {
+        advance(connection);
+        die();
+      };
+    }
+    const edit = repository.editAcceptedQueue.bind(repository);
+    repository.editAcceptedQueue = (claims, artifact, exclude) => {
+      const result = edit(claims, artifact, () => {
+        if (boundary === 'queue-before-exclusion') die();
+        exclude();
+        if (boundary === 'queue-after-exclusion') die();
+      });
+      if (boundary === 'queue-after-commit') die();
+      return result;
+    };
+    sdk.editQueue({ kind: 'replace', target, text: 'new process replacement' }, service.queueEditor());
+    await service.drain();
+    throw new Error('The child missed its queue-edit loss boundary.');
+  }
   if (boundary === 'probe-tool-fence') {
     assert.ok(session.getActiveToolNames().includes(tool.name));
     const entered = latch();

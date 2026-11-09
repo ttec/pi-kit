@@ -1,4 +1,10 @@
-import { StableQueueTargetSchema, TrackedQueueEntrySchema, TrackedQueueSnapshotSchema } from './queue';
+import {
+  QueueSnapshotSchema,
+  StableQueueTargetSchema,
+  TrackedQueueEditSchema,
+  TrackedQueueEntrySchema,
+  TrackedQueueSnapshotSchema,
+} from './queue';
 import {
   DeliveryResultSchema,
   GetDeliveryStatusCallSchema,
@@ -42,6 +48,9 @@ export const WORK_DELIVERY_CONTRACT = {
     'Authenticated owner capability evidence must match C-D version/hash and the required operation before mutation. Absent/blocked/unsupported and malformed/stale/unverified evidence prevent mutation, distinctly from access denial and unavailable transport. Never fall back to a legacy route or replacement target.',
     'Status revisions order authoritative receiver observations for the same request and original target. The first confirmed receipt supersedes an unconfirmed transport observation even at receiver revision 0; the transport placeholder revision does not participate in that comparison. Between authoritative observations ignore stale/equal updates, retain the original receipt and verified visible entry, and never downgrade visibility after run failure. found:false requires verified access and positive continuous-register absence; outage is an error.',
     'Tracked queue edits bind stable entry ID, exact owner/thread and expected revision. Preserve the prepared object/attempt identity after handoff or reject an edit whose exclusion/move cannot be proved. Cancellation/supersession require proved predecessor exclusion. Text-changing merge/edit creates a distinct request with explicit predecessor references. Legacy positional DTOs retain older honest behavior but must not clear/rebuild tracked entries.',
+    'A terminal queue exclusion proves the exact accepted object could no longer reach SDK delivery. It does not erase the SDK input invocation and cannot authorize a retry. Its failed projection uses retry:notNeeded.',
+    'Tracked queue commands use a separate route. Missing capability or route availability must not fall back to a legacy positional or whole-queue action.',
+    'A queue with unverifiable tracked evidence may still display text but must block all queue edits. The editingBlocked marker carries no identity and cannot be treated as a legacy queue. Only a valid scoped observation restores edit controls.',
     'Transport framing checks raw UTF-8 bytes before decoding. Published control payloads are bounded at 128 KiB and JSON depth 64, reject extra fields/versions, cycles and own __proto__ keys. Rich host-only preparation types are not plugin wire messages and retain existing normal-path content policies.',
   ],
   schemas: {
@@ -64,7 +73,9 @@ export const WORK_DELIVERY_CONTRACT = {
     WorkDeliveryProjection: WorkDeliveryProjectionSchema,
     WorkDeliveryAdvance: WorkDeliveryAdvanceSchema,
     StableQueueTarget: StableQueueTargetSchema,
+    TrackedQueueEdit: TrackedQueueEditSchema,
     TrackedQueueEntry: TrackedQueueEntrySchema,
     TrackedQueueSnapshot: TrackedQueueSnapshotSchema,
+    QueueSnapshot: QueueSnapshotSchema,
   },
 } as const;

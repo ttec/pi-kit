@@ -15,6 +15,7 @@ import {
   isPiInterruptReason,
   parsePiCustomEvent,
   piInterruptReason,
+  queueSnapshotFromEvent,
 } from './index';
 
 describe('pi custom events', () => {
@@ -45,6 +46,34 @@ describe('pi custom events', () => {
     expect(parsePiCustomEvent({ name: 'pi.nope', value: {} })).toBeUndefined();
     expect(parsePiCustomEvent({ name: 'pi.queue', value: { steer: -1, followUp: 0 } })).toBeUndefined();
     expect(parsePiCustomEvent({ name: 'pi.notify', value: { level: 'fatal', text: 'x' } })).toBeUndefined();
+  });
+
+  it.each([
+    [
+      { steer: 4294967296, followUp: 0, tracked: { revision: 'invalid' } },
+      { steering: [], followUp: [] },
+    ],
+    [
+      { steer: 4294967296, followUp: 1, followUpTexts: ['Visible'], tracked: { revision: 'invalid' } },
+      { steering: [], followUp: ['Visible'] },
+    ],
+  ] as const)('projects invalid tracked counts from supplied texts only', (value, texts) => {
+    const parsed = parsePiCustomEvent({ name: 'pi.queue', value });
+    expect(parsed?.name).toBe('pi.queue');
+    if (parsed?.name === 'pi.queue') {
+      expect(queueSnapshotFromEvent(parsed.value, 'Queued message')).toEqual({ ...texts, editingBlocked: true });
+    }
+  });
+
+  it('still supplies display placeholders for legacy count-only replay', () => {
+    const parsed = parsePiCustomEvent({ name: 'pi.queue', value: { steer: 2, followUp: 1 } });
+    expect(parsed?.name).toBe('pi.queue');
+    if (parsed?.name === 'pi.queue') {
+      expect(queueSnapshotFromEvent(parsed.value, 'Queued message')).toEqual({
+        steering: ['Queued message', 'Queued message'],
+        followUp: ['Queued message'],
+      });
+    }
   });
 
   it('accepts a session name that is cleared', () => {

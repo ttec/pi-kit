@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ComposerRegistrationSchema } from './composer';
+import { hasQueueEvidence, QueueSnapshotSchema, readQueueSnapshot, type QueueSnapshot } from './queue';
 
 /**
  * Fire-and-forget pi signals carried as AG-UI `CUSTOM { name, value }` events.
@@ -17,12 +18,54 @@ export const PiCompactionSchema = z.object({
  * pi's queue (`queue_update`): how many messages wait for a steer / a follow-up, and what they say. The counts are older than
  * the texts, so an older log replays with counts only.
  */
-export const PiQueueSchema = z.object({
+const piQueueDisplay = z.object({
   steer: z.number().int().nonnegative(),
   followUp: z.number().int().nonnegative(),
   steerTexts: z.array(z.string()).optional(),
   followUpTexts: z.array(z.string()).optional(),
 });
+export const PiQueueSchema = piQueueDisplay.extend({
+  tracked: QueueSnapshotSchema.shape.tracked,
+  trackedRows: QueueSnapshotSchema.shape.trackedRows,
+  editingBlocked: QueueSnapshotSchema.shape.editingBlocked,
+});
+
+export function readPiQueueEvent(value: unknown): z.infer<typeof PiQueueSchema> {
+  const display = piQueueDisplay.safeParse(value);
+  if (!display.success || !value || typeof value !== 'object') return { steer: 0, followUp: 0, editingBlocked: true };
+  if (!hasQueueEvidence(value)) return display.data;
+  const { steerTexts, followUpTexts } = display.data;
+  if (steerTexts?.length !== display.data.steer || followUpTexts?.length !== display.data.followUp) {
+    return { ...display.data, editingBlocked: true };
+  }
+  const { tracked, trackedRows, editingBlocked } = readQueueSnapshot({
+    ...value,
+    steering: steerTexts,
+    followUp: followUpTexts,
+  });
+  return {
+    ...display.data,
+    ...(editingBlocked ? { editingBlocked } : tracked && trackedRows ? { tracked, trackedRows } : {}),
+  };
+}
+
+export function queueSnapshotFromEvent(
+  event: z.infer<typeof PiQueueSchema>,
+  placeholder: string,
+  scope?: Parameters<typeof readQueueSnapshot>[1],
+): QueueSnapshot {
+  if (event.editingBlocked) {
+    return { steering: event.steerTexts ?? [], followUp: event.followUpTexts ?? [], editingBlocked: true };
+  }
+  return readQueueSnapshot(
+    {
+      ...event,
+      steering: event.steerTexts ?? Array.from({ length: event.steer }, () => placeholder),
+      followUp: event.followUpTexts ?? Array.from({ length: event.followUp }, () => placeholder),
+    },
+    scope,
+  );
+}
 
 export const PiRetrySchema = z.object({
   attempt: z.number().int(),
@@ -98,6 +141,10 @@ export function isPiCustomEventName(name: string): name is PiCustomEventName {
 /** Parses the `name`/`value` of an AG-UI `CUSTOM` event; `undefined` when it is not a valid pi signal. */
 export function parsePiCustomEvent(event: { name: string; value: unknown }): PiCustomEvent | undefined {
   if (!isPiCustomEventName(event.name)) return undefined;
+  if (event.name === 'pi.queue') {
+    if (!hasQueueEvidence(event.value) && !piQueueDisplay.safeParse(event.value).success) return undefined;
+    return { name: event.name, value: readPiQueueEvent(event.value) };
+  }
   const parsed = PI_CUSTOM_EVENTS[event.name].safeParse(event.value);
   return parsed.success ? ({ name: event.name, value: parsed.data } as PiCustomEvent) : undefined;
 }

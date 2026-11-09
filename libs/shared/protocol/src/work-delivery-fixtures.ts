@@ -78,6 +78,7 @@ const visibleRecord = {
   association: { kind: 'hostReceiptStore', proofId: 'host-receipt-row' },
 };
 const tracked = { queueEntryId: confirmationId, requestId, kind: 'steer', text: 'same' };
+const stableTarget = { threadRef, queueEntryId: confirmationId, expectedRevision: 3 };
 const lostReply = {
   ...identity,
   deliveryRevision: 0,
@@ -125,6 +126,27 @@ const sdkQueueRecord = {
   queueEntryId: confirmationId,
   queueAcceptedAt: time,
   sdkAcceptedAt: time,
+};
+const excludedQueueProof = {
+  state: 'excludedFromSdkQueue',
+  attemptId,
+  fenceId: confirmationId,
+  nonacceptance: 'noSdkDelivery',
+};
+const excludedQueueRecord = {
+  ...recordBase,
+  deliveryRevision: 4,
+  state: 'failed',
+  reason: 'CANCELLED_BEFORE_DELIVERY',
+  queueAcceptedAt: time,
+  nonacceptance: excludedQueueProof,
+};
+const excludedQueueDelivery = {
+  ...queued,
+  deliveryRevision: 4,
+  status: 'failed',
+  reason: 'CANCELLED_BEFORE_DELIVERY',
+  retry: 'notNeeded',
 };
 
 type Fixture = { name: string; schema: string; valid: boolean; input: unknown; expected?: unknown };
@@ -206,6 +228,29 @@ export const WORK_DELIVERY_CONTRACT_FIXTURES: readonly Fixture[] = [
     error: { code: 'INSTANCE_UNAVAILABLE', message: 'The original owner is unavailable.', recovery: 'retryRead' },
   }),
   valid('retry-closed-fenced-nonacceptance', 'WorkRetryConsistency', retry),
+  invalid('retry-sdk-queue-exclusion-is-not-consent-proof', 'WorkRetryConsistency', {
+    ...retry,
+    previousAttempt: excludedQueueProof,
+  }),
+  valid('sdk-queue-exclusion-projection', 'WorkDeliveryProjection', {
+    record: excludedQueueRecord,
+    delivery: excludedQueueDelivery,
+  }),
+  invalid('sdk-queue-exclusion-cannot-authorize-retry', 'WorkDeliveryProjection', {
+    record: excludedQueueRecord,
+    delivery: { ...excludedQueueDelivery, retry: 'sameIdAfterConfirmation' },
+  }),
+  valid('sdk-queue-supersession-projection', 'WorkDeliveryProjection', {
+    record: { ...excludedQueueRecord, reason: 'SUPERSEDED' },
+    delivery: { ...excludedQueueDelivery, reason: 'SUPERSEDED' },
+  }),
+  invalid('sdk-queue-exclusion-preserves-historical-acceptance', 'WorkDeliveryRecord', {
+    ...recordBase,
+    deliveryRevision: 4,
+    state: 'failed',
+    reason: 'CANCELLED_BEFORE_DELIVERY',
+    nonacceptance: excludedQueueProof,
+  }),
   ...[
     ['caller', { ...binding, callerId: 'other-caller' }],
     ['request', { ...binding, requestId: otherId }],
@@ -416,6 +461,26 @@ export const WORK_DELIVERY_CONTRACT_FIXTURES: readonly Fixture[] = [
     next: { ...visible, threadRef: { ...threadRef, instanceId: otherId } },
   }),
   valid('stable-queue-target', 'StableQueueTarget', { threadRef, queueEntryId: confirmationId, expectedRevision: 3 }),
+  valid('tracked-queue-merge-command', 'TrackedQueueEdit', { kind: 'merge', target: stableTarget }),
+  valid('tracked-queue-replace-command', 'TrackedQueueEdit', {
+    kind: 'replace',
+    target: stableTarget,
+    text: '  revised\n',
+  }),
+  invalid('tracked-queue-command-rejects-positional', 'TrackedQueueEdit', {
+    kind: 'remove',
+    target: { kind: 'steer', index: 0, text: 'same' },
+  }),
+  invalid('tracked-queue-replace-requires-nonblank-text', 'TrackedQueueEdit', {
+    kind: 'replace',
+    target: stableTarget,
+    text: ' ',
+  }),
+  invalid('tracked-queue-merge-forbids-replacement-text', 'TrackedQueueEdit', {
+    kind: 'merge',
+    target: stableTarget,
+    text: 'same',
+  }),
   invalid('tracked-queue-no-positional-fallback', 'StableQueueTarget', {
     threadRef,
     index: 0,
@@ -429,4 +494,30 @@ export const WORK_DELIVERY_CONTRACT_FIXTURES: readonly Fixture[] = [
     entries: [tracked, { ...tracked, requestId: otherId, queueEntryId: otherId }],
   }),
   invalid('duplicate-queue-id', 'TrackedQueueSnapshot', { threadRef, revision: 3, entries: [tracked, tracked] }),
+  valid('legacy-queue-display', 'QueueSnapshot', { steering: ['same'], followUp: [] }),
+  valid('unverified-queue-display', 'QueueSnapshot', { steering: ['same'], followUp: [], editingBlocked: true }),
+  valid('verified-queue-display', 'QueueSnapshot', {
+    steering: ['same'],
+    followUp: [],
+    tracked: { threadRef, revision: 3, entries: [tracked] },
+    trackedRows: { steering: [tracked.queueEntryId], followUp: [] },
+  }),
+  invalid('blocked-queue-cannot-include-identity', 'QueueSnapshot', {
+    steering: ['same'],
+    followUp: [],
+    editingBlocked: true,
+    tracked: { threadRef, revision: 3, entries: [tracked] },
+    trackedRows: { steering: [tracked.queueEntryId], followUp: [] },
+  }),
+  invalid('partial-queue-evidence-cannot-be-legacy', 'QueueSnapshot', {
+    steering: ['same'],
+    followUp: [],
+    tracked: { threadRef, revision: 3, entries: [tracked] },
+  }),
+  invalid('misaligned-queue-evidence-cannot-be-legacy', 'QueueSnapshot', {
+    steering: ['same'],
+    followUp: [],
+    tracked: { threadRef, revision: 3, entries: [tracked] },
+    trackedRows: { steering: [null], followUp: [] },
+  }),
 ];

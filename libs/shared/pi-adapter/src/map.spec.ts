@@ -190,6 +190,17 @@ describe('queue run', () => {
       { steer: 0, followUp: 0, steerTexts: [], followUpTexts: [] },
     ]);
   });
+  it('preserves an explicit block and blocks invalid tracking evidence in queue updates', () => {
+    const display = { type: 'queue_update', steering: [], followUp: ['same'] };
+    const mapped = run([
+      { ...display, editingBlocked: true },
+      { ...display, tracked: { revision: 'invalid' } },
+    ]).out;
+    expect(custom(mapped, 'pi.queue').map((e) => (e as unknown as { value: unknown }).value)).toEqual([
+      { steer: 0, followUp: 1, steerTexts: [], followUpTexts: ['same'], editingBlocked: true },
+      { steer: 0, followUp: 1, steerTexts: [], followUpTexts: ['same'], editingBlocked: true },
+    ]);
+  });
   it('produces two assistant text messages, the follow-up as a user message, and one run', () => {
     const roles = only(out, EventType.TEXT_MESSAGE_START).map((e) => (e as unknown as { role: string }).role);
     expect(roles.filter((r) => r === 'assistant')).toHaveLength(2);

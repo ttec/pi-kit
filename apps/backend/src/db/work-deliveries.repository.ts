@@ -405,6 +405,113 @@ export class WorkDeliveriesRepository {
     );
   }
 
+  assertAcceptedQueue(claims: readonly WorkClaim[]): void {
+    this.transaction(() => this.queuePredecessors(claims));
+  }
+
+  /** Stages all durable writes before the owning SDK callback excludes the exact objects. */
+  editAcceptedQueue(
+    claims: readonly WorkClaim[],
+    replacement: PreparedWorkIntent['artifact'] | undefined,
+    exclude: () => void,
+  ): WorkIntakeEnvelope | undefined {
+    return this.transaction((changed) => {
+      const predecessors = this.queuePredecessors(claims);
+      for (const { row, prior } of predecessors) {
+        const nonacceptance = {
+          state: 'excludedFromSdkQueue',
+          attemptId: prior.attemptId,
+          fenceId: randomUUID(),
+          nonacceptance: 'noSdkDelivery',
+        } as const;
+        this.database.db
+          .prepare(
+            "UPDATE work_delivery_attempts SET state = 'closed', fence_id = ?, proof_json = ? WHERE attempt_id = ?",
+          )
+          .run(nonacceptance.fenceId, workJson(nonacceptance), prior.attemptId);
+        this.save(row, {
+          ...this.base(prior),
+          state: 'failed',
+          reason: replacement ? 'SUPERSEDED' : 'CANCELLED_BEFORE_DELIVERY',
+          nonacceptance,
+        });
+      }
+      const intake = replacement && this.insertQueueReplacement(predecessors, replacement);
+      exclude();
+      changed();
+      return intake;
+    });
+  }
+
+  private queuePredecessors(claims: readonly WorkClaim[]) {
+    const target = claims[0]?.prepared.intake.threadRef;
+    if (!target || new Set(claims.map((claim) => claim.requestId)).size !== claims.length)
+      throw new WorkDeliveryRejected('UNSAFE_ATTEMPT');
+    return claims.map((claim) => {
+      const attempt = this.attempt(claim);
+      const row = this.require(claim.requestId);
+      this.assertTarget(row, target);
+      const prior = this.record(row);
+      if (
+        attempt.state !== 'sdkAccepted' ||
+        prior.state !== 'sdkQueued' ||
+        prior.attemptId !== claim.attemptId ||
+        prior.claimId !== claim.claimId ||
+        prior.queueEntryId !== claim.queueEntryId ||
+        prior.artifactHash !== claim.prepared.artifactHash
+      )
+        throw new WorkDeliveryRejected('UNSAFE_ATTEMPT');
+      return { row, prior };
+    });
+  }
+
+  private insertQueueReplacement(
+    predecessors: ReturnType<WorkDeliveriesRepository['queuePredecessors']>,
+    artifact: PreparedWorkIntent['artifact'],
+  ): WorkIntakeEnvelope {
+    const intake = parseWorkIntake({
+      ...artifact,
+      requestId: randomUUID(),
+      threadRef: predecessors[0].prior.threadRef,
+      fileRefs: [],
+      chips: [],
+    });
+    const prepared = prepareWorkIntent(intake, artifact);
+    const acceptedAt = new Date().toISOString();
+    const record = WorkDeliveryRecordSchema.parse({
+      requestId: intake.requestId,
+      threadRef: intake.threadRef,
+      deliveryRevision: 1,
+      receiptAt: acceptedAt,
+      state: 'queued',
+      queueEntryId: randomUUID(),
+      queueAcceptedAt: acceptedAt,
+    });
+    if (record.state !== 'queued') throw new WorkDeliveryRejected('UNSAFE_ATTEMPT');
+    this.database.db
+      .prepare(
+        `INSERT INTO work_deliveries (request_id, owner_instance_id, thread_id, intake_json, intake_hash, prepared_json,
+        record_json, delivery_revision, queue_entry_id, outbox_order)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(outbox_order), 0) + 1 FROM work_deliveries))`,
+      )
+      .run(
+        intake.requestId,
+        intake.threadRef.instanceId,
+        intake.threadRef.threadId,
+        workJson(intake),
+        prepared.intakeHash,
+        workJson(prepared),
+        workJson(record),
+        record.deliveryRevision,
+        record.queueEntryId,
+      );
+    const link = this.database.db.prepare(
+      'INSERT INTO work_queue_predecessors (predecessor_request_id, replacement_request_id, ordinal) VALUES (?, ?, ?)',
+    );
+    predecessors.forEach(({ row }, index) => link.run(row.request_id, intake.requestId, index));
+    return intake;
+  }
+
   handled(claim: WorkClaim): DeliveryResult {
     return this.runtimeUpdate(
       claim,
@@ -540,6 +647,7 @@ export class WorkDeliveriesRepository {
         !reservedAbsence &&
         (prior.state !== 'failed' ||
           prior.reason === 'SUPERSEDED' ||
+          prior.nonacceptance.state === 'excludedFromSdkQueue' ||
           prior.nonacceptance.attemptId !== binding.previousAttemptId)
       )
         throw new WorkDeliveryRejected('UNSAFE_ATTEMPT');

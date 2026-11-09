@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AguiModule } from '../agui/agui.module';
 import { DbModule } from '../db/db.module';
 import { PiModule } from '../pi/pi.module';
 import { ThreadsModule } from '../threads/threads.module';
@@ -15,7 +16,7 @@ import { SessionController } from './session.controller';
  * and files.
  */
 @Module({
-  imports: [DbModule, PiModule, ThreadsModule, FolderChangesModule],
+  imports: [DbModule, PiModule, ThreadsModule, FolderChangesModule, AguiModule],
   controllers: [SessionController, ComposerController, QueueController],
   providers: [CommandsService, FilesService, FsService],
 })

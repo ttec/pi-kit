@@ -676,6 +676,12 @@
       "deliverAfterTheCurrentTurnInsteadOf": "Deliver after the current turn instead of after the run",
       "steerNow": "Steer now",
       "putTheTextBackInTheComposer": "Put the text back in the composer",
+      "editQueuedMessage": "Edit queued message",
+      "queuedEditMayProgress": "The original message stays queued and may be delivered while you edit.",
+      "saveQueueEdit": "Save edit",
+      "cancelQueueEdit": "Cancel edit",
+      "queueUnavailable": "Queue edits are unavailable until the queue can be verified.",
+      "refreshQueue": "Refresh queue",
       "edit": "Edit",
       "remove": "Remove"
     },

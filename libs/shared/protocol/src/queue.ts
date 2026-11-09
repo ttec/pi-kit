@@ -14,26 +14,15 @@ import { boundedVoiceJson } from './voice-json';
 export const QueueKindSchema = z.enum(['steer', 'followUp']);
 export type QueueKind = z.infer<typeof QueueKindSchema>;
 
-export const QueueSnapshotSchema = z
-  .object({
-    steering: z.array(z.string()),
-    followUp: z.array(z.string()),
-  })
-  .meta({ id: 'QueueSnapshot' });
-export type QueueSnapshot = z.infer<typeof QueueSnapshotSchema>;
-
 /** One message of the queue, as a row of the bar. */
 export interface QueueItem {
   kind: QueueKind;
   /** Position inside its own list (steering and follow-ups are numbered separately). */
   index: number;
   text: string;
+  stable?: StableQueueTarget;
+  editingBlocked?: true;
 }
-
-export const queueItems = (queue: QueueSnapshot): QueueItem[] => [
-  ...queue.steering.map((text, index): QueueItem => ({ kind: 'steer', index, text })),
-  ...queue.followUp.map((text, index): QueueItem => ({ kind: 'followUp', index, text })),
-];
 
 /** `POST /threads/:id/queue/promote` and `.../remove`: the message is named by list, position and text, so a queue that moved on is not edited blindly. */
 export const QueueTargetSchema = z
@@ -82,6 +71,104 @@ export const TrackedQueueSnapshotSchema = boundedVoiceJson(
   VOICE_CONTROL_MAX_BYTES,
 ).meta({ id: 'TrackedQueueSnapshot' });
 export type TrackedQueueSnapshot = z.infer<typeof TrackedQueueSnapshotSchema>;
+
+/** Identifies tracked rows in mixed queues without inferring identity from identical text. */
+const TrackedQueueRowsSchema = z
+  .object({ steering: z.array(z.uuid().nullable()), followUp: z.array(z.uuid().nullable()) })
+  .meta({ id: 'TrackedQueueRows' });
+
+const queueTexts = z.object({
+  steering: z.array(z.string()),
+  followUp: z.array(z.string()),
+});
+const queueSnapshotFields = queueTexts.extend({
+  tracked: TrackedQueueSnapshotSchema.optional(),
+  trackedRows: TrackedQueueRowsSchema.optional(),
+  editingBlocked: z.literal(true).optional(),
+});
+export const QueueSnapshotSchema = queueSnapshotFields
+  .refine((queue) => {
+    const tracked = Object.hasOwn(queue, 'tracked') || Object.hasOwn(queue, 'trackedRows');
+    if (Object.hasOwn(queue, 'editingBlocked')) return queue.editingBlocked === true && !tracked;
+    return !tracked || !!trackedTargets(queue);
+  }, 'Tracked rows must align with the queue or editing must be blocked without identity.')
+  .meta({ id: 'QueueSnapshot' });
+export type QueueSnapshot = z.infer<typeof QueueSnapshotSchema>;
+
+export function hasQueueEvidence(value: unknown): boolean {
+  return (
+    value !== null &&
+    typeof value === 'object' &&
+    ['tracked', 'trackedRows', 'editingBlocked'].some((key) => Object.hasOwn(value, key))
+  );
+}
+
+/** An invalid or out-of-scope projection keeps display text without offering positional targets. */
+export function readQueueSnapshot(value: unknown, scope?: Partial<StableQueueTarget['threadRef']>): QueueSnapshot {
+  const parsed = QueueSnapshotSchema.safeParse(value);
+  if (parsed.success) {
+    const ref = parsed.data.tracked?.threadRef;
+    if (
+      !ref ||
+      ((!scope?.threadId || ref.threadId === scope.threadId) &&
+        (!scope?.instanceId || ref.instanceId === scope.instanceId))
+    )
+      return parsed.data;
+  }
+  const display = queueTexts.safeParse(value);
+  return { ...(display.success ? display.data : { steering: [], followUp: [] }), editingBlocked: true };
+}
+
+/** Uses a separate route so an older backend cannot execute a tracked edit as a legacy action. */
+export const TrackedQueueEditSchema = boundedVoiceJson(
+  z.discriminatedUnion('kind', [
+    z.strictObject({ kind: z.enum(['promote', 'remove', 'clear', 'merge']), target: StableQueueTargetSchema }),
+    z.strictObject({
+      kind: z.literal('replace'),
+      target: StableQueueTargetSchema,
+      text: voiceTextSchema(64 * 1024).refine((value) => value.trim().length > 0, 'Enter nonblank text.'),
+    }),
+  ]),
+  VOICE_CONTROL_MAX_BYTES,
+).meta({ id: 'TrackedQueueEdit' });
+export type TrackedQueueEdit = z.infer<typeof TrackedQueueEditSchema>;
+
+function trackedTargets(queue: z.infer<typeof queueSnapshotFields>): Map<string, StableQueueTarget> | undefined {
+  const { tracked, trackedRows } = queue;
+  if (!tracked || !trackedRows || tracked.entries.length === 0) return;
+  const entries = new Map(tracked.entries.map((entry) => [entry.queueEntryId, entry]));
+  const targets = new Map<string, StableQueueTarget>();
+  for (const key of ['steering', 'followUp'] as const) {
+    if (queue[key].length !== trackedRows[key].length) return;
+    for (const [index, id] of trackedRows[key].entries()) {
+      if (id === null) continue;
+      const entry = entries.get(id);
+      if (!entry || entry.text !== queue[key][index] || entry.kind !== (key === 'steering' ? 'steer' : 'followUp'))
+        return;
+      entries.delete(id);
+      targets.set(id, { queueEntryId: id, threadRef: tracked.threadRef, expectedRevision: tracked.revision });
+    }
+  }
+  return entries.size === 0 ? targets : undefined;
+}
+
+export function queueItems(queue: QueueSnapshot): QueueItem[] {
+  const verified = readQueueSnapshot(queue);
+  const targets = trackedTargets(verified);
+  const rows = (key: 'steering' | 'followUp', kind: QueueKind) =>
+    verified[key].map((text, index): QueueItem => {
+      const id = verified.trackedRows?.[key][index];
+      const stable = id ? targets?.get(id) : undefined;
+      return {
+        kind,
+        index,
+        text,
+        ...(stable ? { stable } : {}),
+        ...(verified.editingBlocked ? { editingBlocked: true } : {}),
+      };
+    });
+  return [...rows('steering', 'steer'), ...rows('followUp', 'followUp')];
+}
 
 /**
  * What `merge` queues instead of the whole queue: every text in delivery order, joined by blank lines, as one steer. A queue of

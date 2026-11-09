@@ -6,11 +6,17 @@ import { QueueBar } from './queue-bar';
 
 describe('QueueBar', () => {
   const rows = signal<QueueItem[]>([]);
+  const queue = signal<{ editingBlocked?: true }>({});
   const chat = {
     queueRows: rows,
+    queue,
+    loadQueue: vi.fn(),
+    threadId: signal('thread'),
     steerQueued: vi.fn(),
     removeQueued: vi.fn(),
     editQueued: vi.fn(),
+    saveQueueEdit: vi.fn(async () => false),
+    focusComposer: vi.fn(),
     mergeQueued: vi.fn(),
     clearQueued: vi.fn(),
   };
@@ -38,6 +44,7 @@ describe('QueueBar', () => {
 
   beforeEach(() => {
     rows.set([]);
+    queue.set({});
     for (const fn of Object.values(chat)) if (typeof fn === 'function' && 'mockClear' in fn) fn.mockClear();
     TestBed.resetTestingModule();
     TestBed.configureTestingModule({ providers: [{ provide: ChatStore, useValue: chat }] });
@@ -45,6 +52,17 @@ describe('QueueBar', () => {
 
   it('draws nothing for an empty queue', () => {
     expect(render().el.querySelector('.pk-queue')).toBeNull();
+  });
+
+  it('keeps unverified queue text visible and offers a refresh without mutation controls', () => {
+    rows.set([{ kind: 'followUp', index: 0, text: 'unverified queue text' }]);
+    queue.set({ editingBlocked: true });
+    const { el } = render();
+    expect(el.textContent).toContain('unverified queue text');
+    expect(el.textContent).toContain('Queue edits are unavailable until the queue can be verified.');
+    for (const label of ['Merge', 'Clear all', 'Edit', 'Remove', 'Steer now']) expect(find(label, el)).toBeUndefined();
+    button('Refresh queue', el).click();
+    expect(chat.loadQueue).toHaveBeenCalledOnce();
   });
 
   it('lists steering first, then follow-ups, with the count and the delivery rule', () => {
@@ -100,5 +118,39 @@ describe('QueueBar', () => {
     part(item, '.txt').click();
     TestBed.tick();
     expect(item.classList.contains('open')).toBe(false);
+  });
+
+  it('keeps a rejected tracked edit staged against its original row after an identical row replaces it', async () => {
+    const threadRef = { instanceId: '11111111-1111-4111-8111-111111111111', threadId: 'thread' };
+    const stable = { threadRef, queueEntryId: '22222222-2222-4222-8222-222222222222', expectedRevision: 7 };
+    const other = { threadRef, queueEntryId: '33333333-3333-4333-8333-333333333333', expectedRevision: 8 };
+    const item = { kind: 'followUp' as const, index: 0, text: 'identical queue text', stable };
+    rows.set([item]);
+    const { el, fixture } = render();
+    button('Edit', part(el, '.acts')).click();
+    TestBed.tick();
+    const editor = part(el, '[data-testid="queue-editor"]');
+    const textarea = part<HTMLTextAreaElement>(editor, 'textarea');
+    expect(textarea.value).toBe(item.text);
+    expect(editor.textContent).toContain('may be delivered while you edit');
+    expect(chat.editQueued).not.toHaveBeenCalled();
+    textarea.value = '   exact changed text\n';
+    textarea.dispatchEvent(new Event('input'));
+    rows.set([{ ...item, stable: other }]);
+    queue.set({ editingBlocked: true });
+    TestBed.tick();
+    expect(button('Save edit', editor).disabled).toBe(true);
+    expect(chat.saveQueueEdit).not.toHaveBeenCalled();
+    expect(textarea.value).toBe('   exact changed text\n');
+    queue.set({});
+    TestBed.tick();
+    button('Save edit', editor).click();
+    await fixture.whenStable();
+    expect(chat.saveQueueEdit).toHaveBeenCalledExactlyOnceWith(stable, '   exact changed text\n');
+    expect(textarea.value).toBe('   exact changed text\n');
+    button('Cancel edit', editor).click();
+    TestBed.tick();
+    expect(el.querySelector('[data-testid="queue-editor"]')).toBeNull();
+    expect(el.querySelector('.txt')?.textContent?.trim()).toBe(item.text);
   });
 });

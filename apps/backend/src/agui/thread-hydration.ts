@@ -21,7 +21,12 @@ import {
   type ActivityDeltaEvent,
   type StateDeltaEvent,
 } from '@ag-ui/client';
-import { parsePiCustomEvent, type ComposerRegistration, type ThreadHydration } from '@pi-kit/protocol';
+import {
+  parsePiCustomEvent,
+  queueSnapshotFromEvent,
+  type ComposerRegistration,
+  type ThreadHydration,
+} from '@pi-kit/protocol';
 import { applyPatch } from 'fast-json-patch';
 
 /**
@@ -236,11 +241,7 @@ export function hydrateThread(events: readonly BaseEvent[]): ThreadHydration<Mes
         if (!parsed) break;
         switch (parsed.name) {
           case 'pi.queue':
-            result.view.queue = {
-              steering: parsed.value.steerTexts ?? Array.from({ length: parsed.value.steer }, () => 'Queued message'),
-              followUp:
-                parsed.value.followUpTexts ?? Array.from({ length: parsed.value.followUp }, () => 'Queued message'),
-            };
+            result.view.queue = queueSnapshotFromEvent(parsed.value, 'Queued message');
             break;
           case 'pi.compaction':
             result.view.compacting = parsed.value.phase === 'start';

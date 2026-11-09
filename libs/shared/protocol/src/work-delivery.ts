@@ -241,6 +241,13 @@ const neverClaimed = z.strictObject({
   attemptId: z.null(),
   nonacceptance: z.literal('noSdkInvocation'),
 });
+/** The SDK ran input handling, but its exact queued object was excluded before delivery. */
+const excludedFromSdkQueue = z.strictObject({
+  state: z.literal('excludedFromSdkQueue'),
+  attemptId: WorkAttemptIdSchema,
+  fenceId: z.uuid(),
+  nonacceptance: z.literal('noSdkDelivery'),
+});
 const nonacceptance = z.discriminatedUnion('state', [
   closedBeforeSdk,
   neverClaimed,
@@ -375,7 +382,7 @@ export const WorkDeliveryRecordSchema = boundedVoiceJson(
         ...outboxEvidence,
         state: z.literal('failed'),
         reason: safeFailure,
-        nonacceptance: z.discriminatedUnion('state', [closedBeforeSdk, neverClaimed]),
+        nonacceptance: z.discriminatedUnion('state', [closedBeforeSdk, neverClaimed, excludedFromSdkQueue]),
       }),
       z.strictObject({
         ...recordBase,
@@ -400,6 +407,20 @@ export const WorkDeliveryRecordSchema = boundedVoiceJson(
           path: ['sdkAcceptedAt'],
           message: 'SDK acceptance cannot precede durable outbox acceptance.',
         });
+      }
+      if (record.state === 'failed' && record.nonacceptance.state === 'excludedFromSdkQueue') {
+        if (!record.queueAcceptedAt)
+          ctx.addIssue({
+            code: 'custom',
+            path: ['queueAcceptedAt'],
+            message: 'Queue exclusion retains acceptance evidence.',
+          });
+        if (record.reason !== 'CANCELLED_BEFORE_DELIVERY' && record.reason !== 'SUPERSEDED')
+          ctx.addIssue({
+            code: 'custom',
+            path: ['reason'],
+            message: 'Queue exclusion proves cancellation or supersession.',
+          });
       }
       if (
         record.state === 'visible' &&
@@ -468,6 +489,12 @@ export const WorkDeliveryProjectionSchema = boundedVoiceJson(
         });
       if (record.state === 'failed' && (delivery.status !== 'failed' || record.reason !== delivery.reason))
         ctx.addIssue({ code: 'custom', message: 'Use the proved failure reason.' });
+      if (
+        record.state === 'failed' &&
+        record.nonacceptance.state === 'excludedFromSdkQueue' &&
+        (delivery.status !== 'failed' || delivery.retry !== 'notNeeded')
+      )
+        ctx.addIssue({ code: 'custom', message: 'Excluding a queued object does not authorize an SDK retry.' });
     }),
   VOICE_CONTROL_MAX_BYTES,
 ).meta({ id: 'WorkDeliveryProjection' });

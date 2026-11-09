@@ -1993,6 +1993,9 @@ export type PutReviewComments = {
 export type QueueSnapshot = {
     steering: Array<string>;
     followUp: Array<string>;
+    tracked?: TrackedQueueSnapshot;
+    trackedRows?: TrackedQueueRows;
+    editingBlocked?: true;
 };
 
 export type QueueTarget = {
@@ -2475,6 +2478,12 @@ export type SkillVerification = {
     cost?: number;
 };
 
+export type StableQueueTarget = {
+    threadRef: VoiceThreadRef;
+    queueEntryId: string;
+    expectedRevision: number;
+};
+
 export type StageRequest = {
     source: 'thread' | 'worktree';
     files?: Array<string>;
@@ -2770,6 +2779,34 @@ export type ToolOutputPage = {
     offset: number;
     nextOffset: number;
     complete: boolean;
+};
+
+export type TrackedQueueEdit = {
+    kind: 'promote' | 'remove' | 'clear' | 'merge';
+    target: StableQueueTarget;
+} | {
+    kind: 'replace';
+    target: StableQueueTarget;
+    text: string;
+};
+
+export type TrackedQueueEntry = {
+    queueEntryId: string;
+    requestId: string;
+    attemptId?: string;
+    kind: 'steer' | 'followUp';
+    text: string;
+};
+
+export type TrackedQueueRows = {
+    steering: Array<string | null>;
+    followUp: Array<string | null>;
+};
+
+export type TrackedQueueSnapshot = {
+    threadRef: VoiceThreadRef;
+    revision: number;
+    entries: Array<TrackedQueueEntry>;
 };
 
 export type TranscribeResult = {
@@ -6783,6 +6820,890 @@ export type QueueClearResponses = {
 
 export type QueueClearResponse = QueueClearResponses[keyof QueueClearResponses];
 
+export type QueueTrackedEditData = {
+    body: TrackedQueueEdit;
+    path: {
+        /**
+         * The thread id (the pi session id).
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/threads/{id}/queue/tracked';
+};
+
+export type QueueTrackedEditErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * The queue changed or the requested messages can no longer be safely edited.
+     */
+    409: Problem;
+};
+
+export type QueueTrackedEditError = QueueTrackedEditErrors[keyof QueueTrackedEditErrors];
+
+export type QueueTrackedEditResponses = {
+    /**
+     * OK
+     */
+    200: QueueSnapshot;
+};
+
+export type QueueTrackedEditResponse = QueueTrackedEditResponses[keyof QueueTrackedEditResponses];
+
+export type GenUiSandboxFrameData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/genui-sandbox/frame.html';
+};
+
+export type GenUiSandboxFrameResponses = {
+    /**
+     * The sandbox bootstrap document.
+     */
+    200: string;
+};
+
+export type GenUiSandboxFrameResponse = GenUiSandboxFrameResponses[keyof GenUiSandboxFrameResponses];
+
+export type McpOverviewData = {
+    body?: never;
+    path?: never;
+    query?: {
+        thread?: string;
+    };
+    url: '/api/mcp';
+};
+
+export type McpOverviewErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type McpOverviewError = McpOverviewErrors[keyof McpOverviewErrors];
+
+export type McpOverviewResponses = {
+    /**
+     * OK
+     */
+    200: McpOverview;
+};
+
+export type McpOverviewResponse = McpOverviewResponses[keyof McpOverviewResponses];
+
+export type McpCheckData = {
+    body: McpCheckRequestWritable;
+    path?: never;
+    query?: never;
+    url: '/api/mcp/check';
+};
+
+export type McpCheckErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type McpCheckError = McpCheckErrors[keyof McpCheckErrors];
+
+export type McpCheckResponses = {
+    /**
+     * OK
+     */
+    200: McpCheckResult;
+};
+
+export type McpCheckResponse = McpCheckResponses[keyof McpCheckResponses];
+
+export type McpOpenFileData = {
+    body: McpFileRequest;
+    path?: never;
+    query?: {
+        thread?: string;
+    };
+    url: '/api/mcp/files/open';
+};
+
+export type McpOpenFileErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * The file does not exist yet.
+     */
+    404: Problem;
+};
+
+export type McpOpenFileError = McpOpenFileErrors[keyof McpOpenFileErrors];
+
+export type McpOpenFileResponses = {
+    /**
+     * OK
+     */
+    200: OpenPathResult;
+};
+
+export type McpOpenFileResponse = McpOpenFileResponses[keyof McpOpenFileResponses];
+
+export type McpRevealFileData = {
+    body: McpFileRequest;
+    path?: never;
+    query?: {
+        thread?: string;
+    };
+    url: '/api/mcp/files/reveal';
+};
+
+export type McpRevealFileErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * The file does not exist yet.
+     */
+    404: Problem;
+};
+
+export type McpRevealFileError = McpRevealFileErrors[keyof McpRevealFileErrors];
+
+export type McpRevealFileResponses = {
+    /**
+     * OK
+     */
+    200: OpenPathResult;
+};
+
+export type McpRevealFileResponse = McpRevealFileResponses[keyof McpRevealFileResponses];
+
+export type McpFileData = {
+    body?: never;
+    path?: never;
+    query: {
+        scope: 'user' | 'project';
+        thread?: string;
+    };
+    url: '/api/mcp/file';
+};
+
+export type McpFileErrors = {
+    /**
+     * The project’s file needs a thread.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type McpFileError = McpFileErrors[keyof McpFileErrors];
+
+export type McpFileResponses = {
+    /**
+     * OK
+     */
+    200: McpFile;
+};
+
+export type McpFileResponse = McpFileResponses[keyof McpFileResponses];
+
+export type McpSaveFileData = {
+    body: McpFilePut;
+    path?: never;
+    query: {
+        scope: 'user' | 'project';
+        thread?: string;
+    };
+    url: '/api/mcp/file';
+};
+
+export type McpSaveFileErrors = {
+    /**
+     * The text is not a valid mcp.json; the message names the line.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * The file changed since it was opened.
+     */
+    409: Problem;
+};
+
+export type McpSaveFileError = McpSaveFileErrors[keyof McpSaveFileErrors];
+
+export type McpSaveFileResponses = {
+    /**
+     * OK
+     */
+    200: McpFileSaved;
+};
+
+export type McpSaveFileResponse = McpSaveFileResponses[keyof McpSaveFileResponses];
+
+export type McpCreateData = {
+    body: McpServerCreateWritable;
+    path?: never;
+    query?: {
+        thread?: string;
+    };
+    url: '/api/mcp/servers';
+};
+
+export type McpCreateErrors = {
+    /**
+     * A project entry cannot hold a secret.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * The name is taken, the folder is not trusted, or a run holds the thread.
+     */
+    409: Problem;
+};
+
+export type McpCreateError = McpCreateErrors[keyof McpCreateErrors];
+
+export type McpCreateResponses = {
+    /**
+     * OK
+     */
+    200: McpActionResult;
+};
+
+export type McpCreateResponse = McpCreateResponses[keyof McpCreateResponses];
+
+export type McpRemoveData = {
+    body?: never;
+    path: {
+        /**
+         * The name of the MCP server, as configured.
+         */
+        name: string;
+    };
+    query?: {
+        thread?: string;
+    };
+    url: '/api/mcp/servers/{name}';
+};
+
+export type McpRemoveErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * No MCP server with that name is configured.
+     */
+    404: Problem;
+    /**
+     * An OAuth server needs a thread to sign out in, or a run holds the thread.
+     */
+    409: Problem;
+};
+
+export type McpRemoveError = McpRemoveErrors[keyof McpRemoveErrors];
+
+export type McpRemoveResponses = {
+    /**
+     * OK
+     */
+    200: McpActionResult;
+};
+
+export type McpRemoveResponse = McpRemoveResponses[keyof McpRemoveResponses];
+
+export type McpDetailData = {
+    body?: never;
+    path: {
+        /**
+         * The name of the MCP server, as configured.
+         */
+        name: string;
+    };
+    query?: {
+        scope?: 'user' | 'project';
+        thread?: string;
+    };
+    url: '/api/mcp/servers/{name}';
+};
+
+export type McpDetailErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * No MCP server with that name is configured.
+     */
+    404: Problem;
+};
+
+export type McpDetailError = McpDetailErrors[keyof McpDetailErrors];
+
+export type McpDetailResponses = {
+    /**
+     * OK
+     */
+    200: McpServerDetail;
+};
+
+export type McpDetailResponse = McpDetailResponses[keyof McpDetailResponses];
+
+export type McpChangeData = {
+    body: McpServerBodyWritable;
+    path: {
+        /**
+         * The name of the MCP server, as configured.
+         */
+        name: string;
+    };
+    query?: {
+        scope?: 'user' | 'project';
+        thread?: string;
+    };
+    url: '/api/mcp/servers/{name}';
+};
+
+export type McpChangeErrors = {
+    /**
+     * A project entry cannot hold a secret.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * No MCP server with that name is configured.
+     */
+    404: Problem;
+    /**
+     * The new name is taken, or a run holds the thread.
+     */
+    409: Problem;
+};
+
+export type McpChangeError = McpChangeErrors[keyof McpChangeErrors];
+
+export type McpChangeResponses = {
+    /**
+     * OK
+     */
+    200: McpActionResult;
+};
+
+export type McpChangeResponse = McpChangeResponses[keyof McpChangeResponses];
+
+export type McpReloadData = {
+    body?: never;
+    path?: never;
+    query: {
+        thread: string;
+    };
+    url: '/api/mcp/reload';
+};
+
+export type McpReloadErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * There is no such thread.
+     */
+    404: Problem;
+    /**
+     * A run holds the thread: stop it first.
+     */
+    409: Problem;
+};
+
+export type McpReloadError = McpReloadErrors[keyof McpReloadErrors];
+
+export type McpReloadResponses = {
+    /**
+     * OK
+     */
+    200: McpActionResult;
+};
+
+export type McpReloadResponse = McpReloadResponses[keyof McpReloadResponses];
+
+export type McpEnabledData = {
+    body: McpEnabledRequest;
+    path: {
+        /**
+         * The name of the MCP server, as configured.
+         */
+        name: string;
+    };
+    query: {
+        thread: string;
+    };
+    url: '/api/mcp/servers/{name}/enabled';
+};
+
+export type McpEnabledErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * No MCP server with that name is configured.
+     */
+    404: Problem;
+    /**
+     * A run holds the thread: stop it first.
+     */
+    409: Problem;
+};
+
+export type McpEnabledError = McpEnabledErrors[keyof McpEnabledErrors];
+
+export type McpEnabledResponses = {
+    /**
+     * OK
+     */
+    200: McpActionResult;
+};
+
+export type McpEnabledResponse = McpEnabledResponses[keyof McpEnabledResponses];
+
+export type McpReconnectData = {
+    body?: never;
+    path: {
+        /**
+         * The name of the MCP server, as configured.
+         */
+        name: string;
+    };
+    query: {
+        thread: string;
+    };
+    url: '/api/mcp/servers/{name}/reconnect';
+};
+
+export type McpReconnectErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * No MCP server with that name is configured.
+     */
+    404: Problem;
+    /**
+     * A run holds the thread: stop it first.
+     */
+    409: Problem;
+};
+
+export type McpReconnectError = McpReconnectErrors[keyof McpReconnectErrors];
+
+export type McpReconnectResponses = {
+    /**
+     * OK
+     */
+    200: McpActionResult;
+};
+
+export type McpReconnectResponse = McpReconnectResponses[keyof McpReconnectResponses];
+
+export type McpLoginData = {
+    body?: never;
+    path: {
+        /**
+         * The name of the MCP server, as configured.
+         */
+        name: string;
+    };
+    query: {
+        thread: string;
+    };
+    url: '/api/mcp/servers/{name}/login';
+};
+
+export type McpLoginErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * No MCP server with that name is configured.
+     */
+    404: Problem;
+    /**
+     * A run holds the thread: stop it first.
+     */
+    409: Problem;
+};
+
+export type McpLoginError = McpLoginErrors[keyof McpLoginErrors];
+
+export type McpLoginResponses = {
+    /**
+     * OK
+     */
+    200: McpActionResult;
+};
+
+export type McpLoginResponse = McpLoginResponses[keyof McpLoginResponses];
+
+export type McpCancelSignInData = {
+    body?: never;
+    path: {
+        /**
+         * The name of the MCP server, as configured.
+         */
+        name: string;
+    };
+    query: {
+        thread: string;
+    };
+    url: '/api/mcp/servers/{name}/signin/cancel';
+};
+
+export type McpCancelSignInErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * No MCP server with that name is configured.
+     */
+    404: Problem;
+};
+
+export type McpCancelSignInError = McpCancelSignInErrors[keyof McpCancelSignInErrors];
+
+export type McpCancelSignInResponses = {
+    /**
+     * OK
+     */
+    200: McpActionResult;
+};
+
+export type McpCancelSignInResponse = McpCancelSignInResponses[keyof McpCancelSignInResponses];
+
+export type McpPasteSignInData = {
+    body: SignInPasteRequest;
+    path: {
+        /**
+         * The name of the MCP server, as configured.
+         */
+        name: string;
+    };
+    query: {
+        thread: string;
+    };
+    url: '/api/mcp/servers/{name}/signin/paste';
+};
+
+export type McpPasteSignInErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * No MCP server with that name is configured.
+     */
+    404: Problem;
+    /**
+     * No sign-in to that server is waiting for a redirect URL.
+     */
+    409: Problem;
+};
+
+export type McpPasteSignInError = McpPasteSignInErrors[keyof McpPasteSignInErrors];
+
+export type McpPasteSignInResponses = {
+    /**
+     * OK
+     */
+    200: McpActionResult;
+};
+
+export type McpPasteSignInResponse = McpPasteSignInResponses[keyof McpPasteSignInResponses];
+
+export type McpLogoutData = {
+    body?: never;
+    path: {
+        /**
+         * The name of the MCP server, as configured.
+         */
+        name: string;
+    };
+    query: {
+        thread: string;
+    };
+    url: '/api/mcp/servers/{name}/logout';
+};
+
+export type McpLogoutErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * No MCP server with that name is configured.
+     */
+    404: Problem;
+    /**
+     * A run holds the thread: stop it first.
+     */
+    409: Problem;
+};
+
+export type McpLogoutError = McpLogoutErrors[keyof McpLogoutErrors];
+
+export type McpLogoutResponses = {
+    /**
+     * OK
+     */
+    200: McpActionResult;
+};
+
+export type McpLogoutResponse = McpLogoutResponses[keyof McpLogoutResponses];
+
+export type McpSandboxProxyData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/mcp-sandbox/proxy.html';
+};
+
+export type McpSandboxProxyResponses = {
+    /**
+     * The proxy document.
+     */
+    200: string;
+};
+
+export type McpSandboxProxyResponse = McpSandboxProxyResponses[keyof McpSandboxProxyResponses];
+
+export type ConnectorsCatalogData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/connectors/catalog';
+};
+
+export type ConnectorsCatalogErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type ConnectorsCatalogError = ConnectorsCatalogErrors[keyof ConnectorsCatalogErrors];
+
+export type ConnectorsCatalogResponses = {
+    /**
+     * OK
+     */
+    200: ConnectorCatalog;
+};
+
+export type ConnectorsCatalogResponse = ConnectorsCatalogResponses[keyof ConnectorsCatalogResponses];
+
+export type ConnectorsConnectData = {
+    body: ConnectRequestWritable;
+    path?: never;
+    query?: {
+        thread?: string;
+    };
+    url: '/api/connectors/connect';
+};
+
+export type ConnectorsConnectErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * The catalog has no such connector, or the thread does not exist.
+     */
+    404: Problem;
+    /**
+     * The session could not connect, the folder is not trusted, or "Project only" needs a thread.
+     */
+    409: Problem;
+};
+
+export type ConnectorsConnectError = ConnectorsConnectErrors[keyof ConnectorsConnectErrors];
+
+export type ConnectorsConnectResponses = {
+    /**
+     * OK
+     */
+    200: McpActionResult;
+};
+
+export type ConnectorsConnectResponse = ConnectorsConnectResponses[keyof ConnectorsConnectResponses];
+
+export type ConnectorsDisconnectData = {
+    body?: never;
+    path: {
+        /**
+         * The name of the connector's server in pi's MCP configuration.
+         */
+        name: string;
+    };
+    query?: {
+        thread?: string;
+    };
+    url: '/api/connectors/{name}/disconnect';
+};
+
+export type ConnectorsDisconnectErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * No MCP server with that name is configured.
+     */
+    404: Problem;
+    /**
+     * An OAuth server needs a thread to sign out in, or the session could not reload.
+     */
+    409: Problem;
+};
+
+export type ConnectorsDisconnectError = ConnectorsDisconnectErrors[keyof ConnectorsDisconnectErrors];
+
+export type ConnectorsDisconnectResponses = {
+    /**
+     * OK
+     */
+    200: McpActionResult;
+};
+
+export type ConnectorsDisconnectResponse = ConnectorsDisconnectResponses[keyof ConnectorsDisconnectResponses];
+
+export type ConnectorsExposureData = {
+    body: ConnectorExposureRequest;
+    path: {
+        /**
+         * The name of the connector's server in pi's MCP configuration.
+         */
+        name: string;
+    };
+    query: {
+        thread: string;
+    };
+    url: '/api/connectors/{name}/exposure';
+};
+
+export type ConnectorsExposureErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * No MCP server with that name is configured.
+     */
+    404: Problem;
+    /**
+     * A run holds the thread: stop it first.
+     */
+    409: Problem;
+};
+
+export type ConnectorsExposureError = ConnectorsExposureErrors[keyof ConnectorsExposureErrors];
+
+export type ConnectorsExposureResponses = {
+    /**
+     * OK
+     */
+    200: McpActionResult;
+};
+
+export type ConnectorsExposureResponse = ConnectorsExposureResponses[keyof ConnectorsExposureResponses];
+
 export type ChangesListData = {
     body?: never;
     path: {
@@ -8243,836 +9164,6 @@ export type TreeLabelResponses = {
 
 export type TreeLabelResponse = TreeLabelResponses[keyof TreeLabelResponses];
 
-export type McpOverviewData = {
-    body?: never;
-    path?: never;
-    query?: {
-        thread?: string;
-    };
-    url: '/api/mcp';
-};
-
-export type McpOverviewErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-};
-
-export type McpOverviewError = McpOverviewErrors[keyof McpOverviewErrors];
-
-export type McpOverviewResponses = {
-    /**
-     * OK
-     */
-    200: McpOverview;
-};
-
-export type McpOverviewResponse = McpOverviewResponses[keyof McpOverviewResponses];
-
-export type McpCheckData = {
-    body: McpCheckRequestWritable;
-    path?: never;
-    query?: never;
-    url: '/api/mcp/check';
-};
-
-export type McpCheckErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-};
-
-export type McpCheckError = McpCheckErrors[keyof McpCheckErrors];
-
-export type McpCheckResponses = {
-    /**
-     * OK
-     */
-    200: McpCheckResult;
-};
-
-export type McpCheckResponse = McpCheckResponses[keyof McpCheckResponses];
-
-export type McpOpenFileData = {
-    body: McpFileRequest;
-    path?: never;
-    query?: {
-        thread?: string;
-    };
-    url: '/api/mcp/files/open';
-};
-
-export type McpOpenFileErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * The file does not exist yet.
-     */
-    404: Problem;
-};
-
-export type McpOpenFileError = McpOpenFileErrors[keyof McpOpenFileErrors];
-
-export type McpOpenFileResponses = {
-    /**
-     * OK
-     */
-    200: OpenPathResult;
-};
-
-export type McpOpenFileResponse = McpOpenFileResponses[keyof McpOpenFileResponses];
-
-export type McpRevealFileData = {
-    body: McpFileRequest;
-    path?: never;
-    query?: {
-        thread?: string;
-    };
-    url: '/api/mcp/files/reveal';
-};
-
-export type McpRevealFileErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * The file does not exist yet.
-     */
-    404: Problem;
-};
-
-export type McpRevealFileError = McpRevealFileErrors[keyof McpRevealFileErrors];
-
-export type McpRevealFileResponses = {
-    /**
-     * OK
-     */
-    200: OpenPathResult;
-};
-
-export type McpRevealFileResponse = McpRevealFileResponses[keyof McpRevealFileResponses];
-
-export type McpFileData = {
-    body?: never;
-    path?: never;
-    query: {
-        scope: 'user' | 'project';
-        thread?: string;
-    };
-    url: '/api/mcp/file';
-};
-
-export type McpFileErrors = {
-    /**
-     * The project’s file needs a thread.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-};
-
-export type McpFileError = McpFileErrors[keyof McpFileErrors];
-
-export type McpFileResponses = {
-    /**
-     * OK
-     */
-    200: McpFile;
-};
-
-export type McpFileResponse = McpFileResponses[keyof McpFileResponses];
-
-export type McpSaveFileData = {
-    body: McpFilePut;
-    path?: never;
-    query: {
-        scope: 'user' | 'project';
-        thread?: string;
-    };
-    url: '/api/mcp/file';
-};
-
-export type McpSaveFileErrors = {
-    /**
-     * The text is not a valid mcp.json; the message names the line.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * The file changed since it was opened.
-     */
-    409: Problem;
-};
-
-export type McpSaveFileError = McpSaveFileErrors[keyof McpSaveFileErrors];
-
-export type McpSaveFileResponses = {
-    /**
-     * OK
-     */
-    200: McpFileSaved;
-};
-
-export type McpSaveFileResponse = McpSaveFileResponses[keyof McpSaveFileResponses];
-
-export type McpCreateData = {
-    body: McpServerCreateWritable;
-    path?: never;
-    query?: {
-        thread?: string;
-    };
-    url: '/api/mcp/servers';
-};
-
-export type McpCreateErrors = {
-    /**
-     * A project entry cannot hold a secret.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * The name is taken, the folder is not trusted, or a run holds the thread.
-     */
-    409: Problem;
-};
-
-export type McpCreateError = McpCreateErrors[keyof McpCreateErrors];
-
-export type McpCreateResponses = {
-    /**
-     * OK
-     */
-    200: McpActionResult;
-};
-
-export type McpCreateResponse = McpCreateResponses[keyof McpCreateResponses];
-
-export type McpRemoveData = {
-    body?: never;
-    path: {
-        /**
-         * The name of the MCP server, as configured.
-         */
-        name: string;
-    };
-    query?: {
-        thread?: string;
-    };
-    url: '/api/mcp/servers/{name}';
-};
-
-export type McpRemoveErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * No MCP server with that name is configured.
-     */
-    404: Problem;
-    /**
-     * An OAuth server needs a thread to sign out in, or a run holds the thread.
-     */
-    409: Problem;
-};
-
-export type McpRemoveError = McpRemoveErrors[keyof McpRemoveErrors];
-
-export type McpRemoveResponses = {
-    /**
-     * OK
-     */
-    200: McpActionResult;
-};
-
-export type McpRemoveResponse = McpRemoveResponses[keyof McpRemoveResponses];
-
-export type McpDetailData = {
-    body?: never;
-    path: {
-        /**
-         * The name of the MCP server, as configured.
-         */
-        name: string;
-    };
-    query?: {
-        scope?: 'user' | 'project';
-        thread?: string;
-    };
-    url: '/api/mcp/servers/{name}';
-};
-
-export type McpDetailErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * No MCP server with that name is configured.
-     */
-    404: Problem;
-};
-
-export type McpDetailError = McpDetailErrors[keyof McpDetailErrors];
-
-export type McpDetailResponses = {
-    /**
-     * OK
-     */
-    200: McpServerDetail;
-};
-
-export type McpDetailResponse = McpDetailResponses[keyof McpDetailResponses];
-
-export type McpChangeData = {
-    body: McpServerBodyWritable;
-    path: {
-        /**
-         * The name of the MCP server, as configured.
-         */
-        name: string;
-    };
-    query?: {
-        scope?: 'user' | 'project';
-        thread?: string;
-    };
-    url: '/api/mcp/servers/{name}';
-};
-
-export type McpChangeErrors = {
-    /**
-     * A project entry cannot hold a secret.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * No MCP server with that name is configured.
-     */
-    404: Problem;
-    /**
-     * The new name is taken, or a run holds the thread.
-     */
-    409: Problem;
-};
-
-export type McpChangeError = McpChangeErrors[keyof McpChangeErrors];
-
-export type McpChangeResponses = {
-    /**
-     * OK
-     */
-    200: McpActionResult;
-};
-
-export type McpChangeResponse = McpChangeResponses[keyof McpChangeResponses];
-
-export type McpReloadData = {
-    body?: never;
-    path?: never;
-    query: {
-        thread: string;
-    };
-    url: '/api/mcp/reload';
-};
-
-export type McpReloadErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * There is no such thread.
-     */
-    404: Problem;
-    /**
-     * A run holds the thread: stop it first.
-     */
-    409: Problem;
-};
-
-export type McpReloadError = McpReloadErrors[keyof McpReloadErrors];
-
-export type McpReloadResponses = {
-    /**
-     * OK
-     */
-    200: McpActionResult;
-};
-
-export type McpReloadResponse = McpReloadResponses[keyof McpReloadResponses];
-
-export type McpEnabledData = {
-    body: McpEnabledRequest;
-    path: {
-        /**
-         * The name of the MCP server, as configured.
-         */
-        name: string;
-    };
-    query: {
-        thread: string;
-    };
-    url: '/api/mcp/servers/{name}/enabled';
-};
-
-export type McpEnabledErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * No MCP server with that name is configured.
-     */
-    404: Problem;
-    /**
-     * A run holds the thread: stop it first.
-     */
-    409: Problem;
-};
-
-export type McpEnabledError = McpEnabledErrors[keyof McpEnabledErrors];
-
-export type McpEnabledResponses = {
-    /**
-     * OK
-     */
-    200: McpActionResult;
-};
-
-export type McpEnabledResponse = McpEnabledResponses[keyof McpEnabledResponses];
-
-export type McpReconnectData = {
-    body?: never;
-    path: {
-        /**
-         * The name of the MCP server, as configured.
-         */
-        name: string;
-    };
-    query: {
-        thread: string;
-    };
-    url: '/api/mcp/servers/{name}/reconnect';
-};
-
-export type McpReconnectErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * No MCP server with that name is configured.
-     */
-    404: Problem;
-    /**
-     * A run holds the thread: stop it first.
-     */
-    409: Problem;
-};
-
-export type McpReconnectError = McpReconnectErrors[keyof McpReconnectErrors];
-
-export type McpReconnectResponses = {
-    /**
-     * OK
-     */
-    200: McpActionResult;
-};
-
-export type McpReconnectResponse = McpReconnectResponses[keyof McpReconnectResponses];
-
-export type McpLoginData = {
-    body?: never;
-    path: {
-        /**
-         * The name of the MCP server, as configured.
-         */
-        name: string;
-    };
-    query: {
-        thread: string;
-    };
-    url: '/api/mcp/servers/{name}/login';
-};
-
-export type McpLoginErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * No MCP server with that name is configured.
-     */
-    404: Problem;
-    /**
-     * A run holds the thread: stop it first.
-     */
-    409: Problem;
-};
-
-export type McpLoginError = McpLoginErrors[keyof McpLoginErrors];
-
-export type McpLoginResponses = {
-    /**
-     * OK
-     */
-    200: McpActionResult;
-};
-
-export type McpLoginResponse = McpLoginResponses[keyof McpLoginResponses];
-
-export type McpCancelSignInData = {
-    body?: never;
-    path: {
-        /**
-         * The name of the MCP server, as configured.
-         */
-        name: string;
-    };
-    query: {
-        thread: string;
-    };
-    url: '/api/mcp/servers/{name}/signin/cancel';
-};
-
-export type McpCancelSignInErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * No MCP server with that name is configured.
-     */
-    404: Problem;
-};
-
-export type McpCancelSignInError = McpCancelSignInErrors[keyof McpCancelSignInErrors];
-
-export type McpCancelSignInResponses = {
-    /**
-     * OK
-     */
-    200: McpActionResult;
-};
-
-export type McpCancelSignInResponse = McpCancelSignInResponses[keyof McpCancelSignInResponses];
-
-export type McpPasteSignInData = {
-    body: SignInPasteRequest;
-    path: {
-        /**
-         * The name of the MCP server, as configured.
-         */
-        name: string;
-    };
-    query: {
-        thread: string;
-    };
-    url: '/api/mcp/servers/{name}/signin/paste';
-};
-
-export type McpPasteSignInErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * No MCP server with that name is configured.
-     */
-    404: Problem;
-    /**
-     * No sign-in to that server is waiting for a redirect URL.
-     */
-    409: Problem;
-};
-
-export type McpPasteSignInError = McpPasteSignInErrors[keyof McpPasteSignInErrors];
-
-export type McpPasteSignInResponses = {
-    /**
-     * OK
-     */
-    200: McpActionResult;
-};
-
-export type McpPasteSignInResponse = McpPasteSignInResponses[keyof McpPasteSignInResponses];
-
-export type McpLogoutData = {
-    body?: never;
-    path: {
-        /**
-         * The name of the MCP server, as configured.
-         */
-        name: string;
-    };
-    query: {
-        thread: string;
-    };
-    url: '/api/mcp/servers/{name}/logout';
-};
-
-export type McpLogoutErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * No MCP server with that name is configured.
-     */
-    404: Problem;
-    /**
-     * A run holds the thread: stop it first.
-     */
-    409: Problem;
-};
-
-export type McpLogoutError = McpLogoutErrors[keyof McpLogoutErrors];
-
-export type McpLogoutResponses = {
-    /**
-     * OK
-     */
-    200: McpActionResult;
-};
-
-export type McpLogoutResponse = McpLogoutResponses[keyof McpLogoutResponses];
-
-export type McpSandboxProxyData = {
-    body?: never;
-    path?: never;
-    query?: never;
-    url: '/api/mcp-sandbox/proxy.html';
-};
-
-export type McpSandboxProxyResponses = {
-    /**
-     * The proxy document.
-     */
-    200: string;
-};
-
-export type McpSandboxProxyResponse = McpSandboxProxyResponses[keyof McpSandboxProxyResponses];
-
-export type ConnectorsCatalogData = {
-    body?: never;
-    path?: never;
-    query?: never;
-    url: '/api/connectors/catalog';
-};
-
-export type ConnectorsCatalogErrors = {
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-};
-
-export type ConnectorsCatalogError = ConnectorsCatalogErrors[keyof ConnectorsCatalogErrors];
-
-export type ConnectorsCatalogResponses = {
-    /**
-     * OK
-     */
-    200: ConnectorCatalog;
-};
-
-export type ConnectorsCatalogResponse = ConnectorsCatalogResponses[keyof ConnectorsCatalogResponses];
-
-export type ConnectorsConnectData = {
-    body: ConnectRequestWritable;
-    path?: never;
-    query?: {
-        thread?: string;
-    };
-    url: '/api/connectors/connect';
-};
-
-export type ConnectorsConnectErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * The catalog has no such connector, or the thread does not exist.
-     */
-    404: Problem;
-    /**
-     * The session could not connect, the folder is not trusted, or "Project only" needs a thread.
-     */
-    409: Problem;
-};
-
-export type ConnectorsConnectError = ConnectorsConnectErrors[keyof ConnectorsConnectErrors];
-
-export type ConnectorsConnectResponses = {
-    /**
-     * OK
-     */
-    200: McpActionResult;
-};
-
-export type ConnectorsConnectResponse = ConnectorsConnectResponses[keyof ConnectorsConnectResponses];
-
-export type ConnectorsDisconnectData = {
-    body?: never;
-    path: {
-        /**
-         * The name of the connector's server in pi's MCP configuration.
-         */
-        name: string;
-    };
-    query?: {
-        thread?: string;
-    };
-    url: '/api/connectors/{name}/disconnect';
-};
-
-export type ConnectorsDisconnectErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * No MCP server with that name is configured.
-     */
-    404: Problem;
-    /**
-     * An OAuth server needs a thread to sign out in, or the session could not reload.
-     */
-    409: Problem;
-};
-
-export type ConnectorsDisconnectError = ConnectorsDisconnectErrors[keyof ConnectorsDisconnectErrors];
-
-export type ConnectorsDisconnectResponses = {
-    /**
-     * OK
-     */
-    200: McpActionResult;
-};
-
-export type ConnectorsDisconnectResponse = ConnectorsDisconnectResponses[keyof ConnectorsDisconnectResponses];
-
-export type ConnectorsExposureData = {
-    body: ConnectorExposureRequest;
-    path: {
-        /**
-         * The name of the connector's server in pi's MCP configuration.
-         */
-        name: string;
-    };
-    query: {
-        thread: string;
-    };
-    url: '/api/connectors/{name}/exposure';
-};
-
-export type ConnectorsExposureErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * No MCP server with that name is configured.
-     */
-    404: Problem;
-    /**
-     * A run holds the thread: stop it first.
-     */
-    409: Problem;
-};
-
-export type ConnectorsExposureError = ConnectorsExposureErrors[keyof ConnectorsExposureErrors];
-
-export type ConnectorsExposureResponses = {
-    /**
-     * OK
-     */
-    200: McpActionResult;
-};
-
-export type ConnectorsExposureResponse = ConnectorsExposureResponses[keyof ConnectorsExposureResponses];
-
 export type PackagesListData = {
     body?: never;
     path?: never;
@@ -9831,22 +9922,6 @@ export type SkillsReadResponses = {
 };
 
 export type SkillsReadResponse = SkillsReadResponses[keyof SkillsReadResponses];
-
-export type GenUiSandboxFrameData = {
-    body?: never;
-    path?: never;
-    query?: never;
-    url: '/api/genui-sandbox/frame.html';
-};
-
-export type GenUiSandboxFrameResponses = {
-    /**
-     * The sandbox bootstrap document.
-     */
-    200: string;
-};
-
-export type GenUiSandboxFrameResponse = GenUiSandboxFrameResponses[keyof GenUiSandboxFrameResponses];
 
 export type TranscribeStatusData = {
     body?: never;
