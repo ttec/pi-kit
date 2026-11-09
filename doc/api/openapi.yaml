@@ -1825,6 +1825,138 @@ paths:
       tags:
         - threads
       x-remote: true
+  /api/chat-history/capabilities:
+    post:
+      operationId: History_capabilities
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GetChatCapabilitiesCall'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GetChatCapabilitiesReply'
+        '400':
+          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: The bearer token is missing or wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: Read authenticated owner history capabilities
+      tags:
+        - chat history
+      x-remote: true
+  /api/chat-history/read:
+    post:
+      operationId: History_read
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GetChatHistoryCall'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GetChatHistoryReply'
+        '400':
+          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: The bearer token is missing or wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: Read a bounded page of the selected chat branch
+      tags:
+        - chat history
+      x-remote: true
+  /api/chat-history/search:
+    post:
+      operationId: History_search
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SearchChatHistoryCall'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SearchChatHistoryReply'
+        '400':
+          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: The bearer token is missing or wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: Search visible text in the selected chat branch
+      tags:
+        - chat history
+      x-remote: true
+  /api/chat-history/tool-output:
+    post:
+      operationId: History_toolOutput
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GetStoredToolOutputCall'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GetStoredToolOutputReply'
+        '400':
+          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: The bearer token is missing or wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: Read saved tool output without executing a tool
+      tags:
+        - chat history
+      x-remote: true
   /api/workspaces/{id}/terminal:
     post:
       description: Starts the shell of the project's terminal panel at the given size, or attaches to the one already running, and answers with its details.
@@ -2020,6 +2152,271 @@ paths:
       summary: Resize the terminal
       tags:
         - terminal
+      x-remote: true
+  /api/instances:
+    get:
+      description: Self and reciprocal peers, filtered to the requesting device; this is not tailnet-wide discovery.
+      operationId: Peers_list
+      parameters: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PeerManager'
+        '401':
+          description: The bearer token is missing or wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: List configured instances
+      tags:
+        - instances
+  /api/instances/invitations:
+    post:
+      description: Owner-only, short-lived instance enrollment; creates an OS-protected key only on this explicit action.
+      operationId: Peers_invite
+      parameters: []
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PeerInvitationResult'
+        '401':
+          description: The bearer token is missing or wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: Invite an instance
+      tags:
+        - instances
+  /api/instances/connect:
+    post:
+      description: Owner-initiated enrollment bound to the invitation identity; the other owner must approve the matching code.
+      operationId: Peers_connect
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PeerConnect'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PeerManager'
+        '400':
+          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: The bearer token is missing or wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: Request reciprocal pairing
+      tags:
+        - instances
+  /api/instances/requests/{pairId}/approve:
+    post:
+      description: Owner explicitly approves both directions and chooses whether approved phones may relay through the pair.
+      operationId: Peers_approve
+      parameters:
+        - name: pairId
+          required: true
+          in: path
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PeerConsent'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PeerManager'
+        '400':
+          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: The bearer token is missing or wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: Approve reciprocal control
+      tags:
+        - instances
+  /api/instances/requests/{pairId}:
+    delete:
+      description: Owner rejects pending enrollment without granting access or changing publication.
+      operationId: Peers_reject
+      parameters:
+        - name: pairId
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PeerManager'
+        '401':
+          description: The bearer token is missing or wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: Reject an instance request
+      tags:
+        - instances
+  /api/instances/{peerId}:
+    delete:
+      description: Local access stops immediately and a durable notification is retried if the peer is offline.
+      operationId: Peers_unpair
+      parameters:
+        - name: peerId
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PeerManager'
+        '401':
+          description: The bearer token is missing or wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: Unpair an instance
+      tags:
+        - instances
+    patch:
+      description: Owner changes a display alias, never the peer identity, endpoint or project ownership.
+      operationId: Peers_rename
+      parameters:
+        - name: peerId
+          required: true
+          in: path
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RenameEnvironment'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PeerManager'
+        '400':
+          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: The bearer token is missing or wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: Rename a peer locally
+      tags:
+        - instances
+  /api/instances/{peerId}/projects:
+    get:
+      description: Reads only the selected authorized peer; failures do not replace local projects or change chat targets.
+      operationId: Peers_projects
+      parameters:
+        - name: peerId
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Workspace'
+        '401':
+          description: The bearer token is missing or wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: List projects on a paired instance
+      tags:
+        - instances
+  /api/project-folders:
+    get:
+      description: Lists directory names on the authenticated execution owner; never interprets a remote path on the controller machine or loads project resources.
+      operationId: ProjectFolders_list
+      parameters:
+        - name: directory
+          required: false
+          in: query
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 4096
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectFolders'
+        '400':
+          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: The bearer token is missing or wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: Browse project folders on this instance
+      tags:
+        - instances
       x-remote: true
   /api/threads/{id}/commands:
     get:
@@ -9613,271 +10010,6 @@ paths:
       tags:
         - pi-settings
       x-remote: true
-  /api/instances:
-    get:
-      description: Self and reciprocal peers, filtered to the requesting device; this is not tailnet-wide discovery.
-      operationId: Peers_list
-      parameters: []
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/PeerManager'
-        '401':
-          description: The bearer token is missing or wrong.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-      summary: List configured instances
-      tags:
-        - instances
-  /api/instances/invitations:
-    post:
-      description: Owner-only, short-lived instance enrollment; creates an OS-protected key only on this explicit action.
-      operationId: Peers_invite
-      parameters: []
-      responses:
-        '201':
-          description: Created
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/PeerInvitationResult'
-        '401':
-          description: The bearer token is missing or wrong.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-      summary: Invite an instance
-      tags:
-        - instances
-  /api/instances/connect:
-    post:
-      description: Owner-initiated enrollment bound to the invitation identity; the other owner must approve the matching code.
-      operationId: Peers_connect
-      parameters: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/PeerConnect'
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/PeerManager'
-        '400':
-          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '401':
-          description: The bearer token is missing or wrong.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-      summary: Request reciprocal pairing
-      tags:
-        - instances
-  /api/instances/requests/{pairId}/approve:
-    post:
-      description: Owner explicitly approves both directions and chooses whether approved phones may relay through the pair.
-      operationId: Peers_approve
-      parameters:
-        - name: pairId
-          required: true
-          in: path
-          schema:
-            type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/PeerConsent'
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/PeerManager'
-        '400':
-          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '401':
-          description: The bearer token is missing or wrong.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-      summary: Approve reciprocal control
-      tags:
-        - instances
-  /api/instances/requests/{pairId}:
-    delete:
-      description: Owner rejects pending enrollment without granting access or changing publication.
-      operationId: Peers_reject
-      parameters:
-        - name: pairId
-          required: true
-          in: path
-          schema:
-            type: string
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/PeerManager'
-        '401':
-          description: The bearer token is missing or wrong.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-      summary: Reject an instance request
-      tags:
-        - instances
-  /api/instances/{peerId}:
-    delete:
-      description: Local access stops immediately and a durable notification is retried if the peer is offline.
-      operationId: Peers_unpair
-      parameters:
-        - name: peerId
-          required: true
-          in: path
-          schema:
-            type: string
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/PeerManager'
-        '401':
-          description: The bearer token is missing or wrong.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-      summary: Unpair an instance
-      tags:
-        - instances
-    patch:
-      description: Owner changes a display alias, never the peer identity, endpoint or project ownership.
-      operationId: Peers_rename
-      parameters:
-        - name: peerId
-          required: true
-          in: path
-          schema:
-            type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/RenameEnvironment'
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/PeerManager'
-        '400':
-          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '401':
-          description: The bearer token is missing or wrong.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-      summary: Rename a peer locally
-      tags:
-        - instances
-  /api/instances/{peerId}/projects:
-    get:
-      description: Reads only the selected authorized peer; failures do not replace local projects or change chat targets.
-      operationId: Peers_projects
-      parameters:
-        - name: peerId
-          required: true
-          in: path
-          schema:
-            type: string
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/Workspace'
-        '401':
-          description: The bearer token is missing or wrong.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-      summary: List projects on a paired instance
-      tags:
-        - instances
-  /api/project-folders:
-    get:
-      description: Lists directory names on the authenticated execution owner; never interprets a remote path on the controller machine or loads project resources.
-      operationId: ProjectFolders_list
-      parameters:
-        - name: directory
-          required: false
-          in: query
-          schema:
-            type: string
-            minLength: 1
-            maxLength: 4096
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ProjectFolders'
-        '400':
-          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '401':
-          description: The bearer token is missing or wrong.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-      summary: Browse project folders on this instance
-      tags:
-        - instances
-      x-remote: true
 components:
   securitySchemes:
     bearer:
@@ -10670,6 +10802,10 @@ components:
         - git
         - files
       additionalProperties: false
+    ChatRef:
+      oneOf:
+        - $ref: '#/components/schemas/WorkChatRef'
+        - $ref: '#/components/schemas/SavedVoiceChatRef'
     CliInstallResult:
       type: object
       properties:
@@ -11389,6 +11525,13 @@ components:
       required:
         - mtime
       additionalProperties: false
+    DeliveryStatus:
+      type: string
+      enum:
+        - queued
+        - visible
+        - failed
+        - unknown
     Diagnostics:
       type: object
       properties:
@@ -11885,6 +12028,241 @@ components:
         - from
         - to
       additionalProperties: false
+    GetChatCapabilitiesCall:
+      type: object
+      properties:
+        v:
+          type: number
+          enum:
+            - 1
+        callId:
+          type: string
+          format: uuid
+          pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+        op:
+          type: string
+          enum:
+            - getChatCapabilities
+        params:
+          type: object
+          properties: {}
+          additionalProperties: false
+      required:
+        - v
+        - callId
+        - op
+        - params
+      additionalProperties: false
+    GetChatCapabilitiesReply:
+      oneOf:
+        - type: object
+          properties:
+            v:
+              type: number
+              enum:
+                - 1
+            callId:
+              type: string
+              format: uuid
+              pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+            ok:
+              type: boolean
+              enum:
+                - true
+            result:
+              $ref: '#/components/schemas/VoiceCapabilities'
+          required:
+            - v
+            - callId
+            - ok
+            - result
+          additionalProperties: false
+        - type: object
+          properties:
+            v:
+              type: number
+              enum:
+                - 1
+            callId:
+              type: string
+              format: uuid
+              pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+            ok:
+              type: boolean
+              enum:
+                - false
+            error:
+              $ref: '#/components/schemas/VoiceContextFreeError'
+          required:
+            - v
+            - callId
+            - ok
+            - error
+          additionalProperties: false
+    GetChatHistoryCall:
+      type: object
+      properties:
+        v:
+          type: number
+          enum:
+            - 1
+        callId:
+          type: string
+          format: uuid
+          pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+        op:
+          type: string
+          enum:
+            - getChatHistory
+        params:
+          $ref: '#/components/schemas/GetHistoryParams'
+      required:
+        - v
+        - callId
+        - op
+        - params
+      additionalProperties: false
+    GetChatHistoryReply:
+      oneOf:
+        - type: object
+          properties:
+            v:
+              type: number
+              enum:
+                - 1
+            callId:
+              type: string
+              format: uuid
+              pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+            ok:
+              type: boolean
+              enum:
+                - true
+            result:
+              $ref: '#/components/schemas/HistoryPage'
+          required:
+            - v
+            - callId
+            - ok
+            - result
+          additionalProperties: false
+        - type: object
+          properties:
+            v:
+              type: number
+              enum:
+                - 1
+            callId:
+              type: string
+              format: uuid
+              pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+            ok:
+              type: boolean
+              enum:
+                - false
+            error:
+              $ref: '#/components/schemas/VoiceContextFreeError'
+          required:
+            - v
+            - callId
+            - ok
+            - error
+          additionalProperties: false
+    GetHistoryParams:
+      type: object
+      properties:
+        chatRef:
+          $ref: '#/components/schemas/ChatRef'
+        selection:
+          $ref: '#/components/schemas/HistorySelection'
+        cursor:
+          $ref: '#/components/schemas/VoiceCursor'
+      required:
+        - chatRef
+        - selection
+      additionalProperties: false
+    GetStoredToolOutputCall:
+      type: object
+      properties:
+        v:
+          type: number
+          enum:
+            - 1
+        callId:
+          type: string
+          format: uuid
+          pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+        op:
+          type: string
+          enum:
+            - getStoredToolOutput
+        params:
+          $ref: '#/components/schemas/GetToolOutputParams'
+      required:
+        - v
+        - callId
+        - op
+        - params
+      additionalProperties: false
+    GetStoredToolOutputReply:
+      oneOf:
+        - type: object
+          properties:
+            v:
+              type: number
+              enum:
+                - 1
+            callId:
+              type: string
+              format: uuid
+              pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+            ok:
+              type: boolean
+              enum:
+                - true
+            result:
+              $ref: '#/components/schemas/ToolOutputPage'
+          required:
+            - v
+            - callId
+            - ok
+            - result
+          additionalProperties: false
+        - type: object
+          properties:
+            v:
+              type: number
+              enum:
+                - 1
+            callId:
+              type: string
+              format: uuid
+              pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+            ok:
+              type: boolean
+              enum:
+                - false
+            error:
+              $ref: '#/components/schemas/VoiceContextFreeError'
+          required:
+            - v
+            - callId
+            - ok
+            - error
+          additionalProperties: false
+    GetToolOutputParams:
+      type: object
+      properties:
+        chatRef:
+          $ref: '#/components/schemas/ChatRef'
+        entryId:
+          $ref: '#/components/schemas/VoiceId'
+        cursor:
+          $ref: '#/components/schemas/VoiceCursor'
+      required:
+        - chatRef
+        - entryId
+      additionalProperties: false
     GitInitResult:
       type: object
       properties:
@@ -11925,6 +12303,173 @@ components:
         - pid
         - backgroundAgents
       additionalProperties: false
+    HistoryItem:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/VoiceId'
+        sourceEntryId:
+          $ref: '#/components/schemas/VoiceId'
+        type:
+          type: string
+          enum:
+            - message
+            - agent_report
+            - visible_note
+            - handoff
+        role:
+          type: string
+          enum:
+            - user
+            - assistant
+            - system
+        text:
+          type: string
+          minLength: 0
+          maxLength: 1048576
+        timestamp:
+          $ref: '#/components/schemas/VoiceDateTimeOutput'
+        hasNonText:
+          type: boolean
+          enum:
+            - true
+        agent:
+          type: object
+          properties:
+            id:
+              $ref: '#/components/schemas/VoiceId'
+            name:
+              type: string
+          required:
+            - id
+          additionalProperties: false
+        handoff:
+          type: object
+          properties:
+            requestId:
+              type: string
+              format: uuid
+              pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+            threadRef:
+              $ref: '#/components/schemas/VoiceThreadRef'
+            status:
+              $ref: '#/components/schemas/DeliveryStatus'
+          required:
+            - requestId
+            - threadRef
+            - status
+          additionalProperties: false
+        toolOutputs:
+          type: array
+          items:
+            type: object
+            properties:
+              entryId:
+                $ref: '#/components/schemas/VoiceId'
+              toolName:
+                type: string
+                minLength: 1
+              isError:
+                type: boolean
+              storedTruncated:
+                type: boolean
+            required:
+              - entryId
+              - toolName
+              - isError
+              - storedTruncated
+            additionalProperties: false
+      required:
+        - id
+        - sourceEntryId
+        - type
+        - role
+        - text
+      additionalProperties: false
+    HistoryPage:
+      type: object
+      properties:
+        chatRef:
+          $ref: '#/components/schemas/ChatRef'
+        snapshotId:
+          $ref: '#/components/schemas/VoiceId'
+        nextCursor:
+          $ref: '#/components/schemas/VoiceCursor'
+        items:
+          maxItems: 50
+          type: array
+          items:
+            $ref: '#/components/schemas/HistoryItem'
+      required:
+        - chatRef
+        - snapshotId
+        - items
+      additionalProperties: false
+    HistoryRange:
+      oneOf:
+        - type: object
+          properties:
+            kind:
+              type: string
+              enum:
+                - time
+            from:
+              $ref: '#/components/schemas/VoiceDateTimeInput'
+            to:
+              $ref: '#/components/schemas/VoiceDateTimeInput'
+          required:
+            - kind
+          additionalProperties: false
+        - type: object
+          properties:
+            kind:
+              type: string
+              enum:
+                - messages
+            from:
+              $ref: '#/components/schemas/VoiceId'
+            to:
+              $ref: '#/components/schemas/VoiceId'
+          required:
+            - kind
+          additionalProperties: false
+    HistorySelection:
+      oneOf:
+        - type: object
+          properties:
+            kind:
+              type: string
+              enum:
+                - all
+          required:
+            - kind
+          additionalProperties: false
+        - type: object
+          properties:
+            kind:
+              type: string
+              enum:
+                - latest
+            count:
+              type: integer
+              minimum: 1
+              maximum: 10000
+          required:
+            - kind
+            - count
+          additionalProperties: false
+        - type: object
+          properties:
+            kind:
+              type: string
+              enum:
+                - range
+            range:
+              $ref: '#/components/schemas/HistoryRange'
+          required:
+            - kind
+            - range
+          additionalProperties: false
     HunkLabelEntry:
       type: object
       properties:
@@ -16309,6 +16854,26 @@ components:
         - reopened
         - running
       additionalProperties: false
+    SavedVoiceChatRef:
+      type: object
+      properties:
+        instanceId:
+          type: string
+          format: uuid
+          pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+        voiceChatId:
+          type: string
+          format: uuid
+          pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+        type:
+          type: string
+          enum:
+            - voice
+      required:
+        - instanceId
+        - voiceChatId
+        - type
+      additionalProperties: false
     SaveLearnedSkill:
       type: object
       properties:
@@ -16374,6 +16939,143 @@ components:
           type: string
       required:
         - path
+      additionalProperties: false
+    SearchChatHistoryCall:
+      type: object
+      properties:
+        v:
+          type: number
+          enum:
+            - 1
+        callId:
+          type: string
+          format: uuid
+          pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+        op:
+          type: string
+          enum:
+            - searchChatHistory
+        params:
+          $ref: '#/components/schemas/SearchHistoryParams'
+      required:
+        - v
+        - callId
+        - op
+        - params
+      additionalProperties: false
+    SearchChatHistoryReply:
+      oneOf:
+        - type: object
+          properties:
+            v:
+              type: number
+              enum:
+                - 1
+            callId:
+              type: string
+              format: uuid
+              pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+            ok:
+              type: boolean
+              enum:
+                - true
+            result:
+              $ref: '#/components/schemas/SearchPage'
+          required:
+            - v
+            - callId
+            - ok
+            - result
+          additionalProperties: false
+        - type: object
+          properties:
+            v:
+              type: number
+              enum:
+                - 1
+            callId:
+              type: string
+              format: uuid
+              pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+            ok:
+              type: boolean
+              enum:
+                - false
+            error:
+              $ref: '#/components/schemas/VoiceContextFreeError'
+          required:
+            - v
+            - callId
+            - ok
+            - error
+          additionalProperties: false
+    SearchHistoryParams:
+      type: object
+      properties:
+        chatRef:
+          $ref: '#/components/schemas/ChatRef'
+        query:
+          type: string
+        range:
+          $ref: '#/components/schemas/HistoryRange'
+        before:
+          default: 1
+          type: integer
+          minimum: 0
+          maximum: 5
+        after:
+          default: 1
+          type: integer
+          minimum: 0
+          maximum: 5
+        cursor:
+          $ref: '#/components/schemas/VoiceCursor'
+      required:
+        - chatRef
+        - query
+      additionalProperties: false
+    SearchPage:
+      type: object
+      properties:
+        chatRef:
+          $ref: '#/components/schemas/ChatRef'
+        snapshotId:
+          $ref: '#/components/schemas/VoiceId'
+        nextCursor:
+          $ref: '#/components/schemas/VoiceCursor'
+        items:
+          maxItems: 44
+          type: array
+          items:
+            $ref: '#/components/schemas/HistoryItem'
+        hits:
+          maxItems: 4
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                $ref: '#/components/schemas/VoiceId'
+              beforeIds:
+                maxItems: 5
+                type: array
+                items:
+                  $ref: '#/components/schemas/VoiceId'
+              afterIds:
+                maxItems: 5
+                type: array
+                items:
+                  $ref: '#/components/schemas/VoiceId'
+            required:
+              - id
+              - beforeIds
+              - afterIds
+            additionalProperties: false
+      required:
+        - chatRef
+        - snapshotId
+        - items
+        - hits
       additionalProperties: false
     SecretsProtection:
       type: object
@@ -18198,6 +18900,50 @@ components:
         - key
         - enabled
       additionalProperties: false
+    ToolOutputPage:
+      type: object
+      properties:
+        chatRef:
+          $ref: '#/components/schemas/ChatRef'
+        snapshotId:
+          $ref: '#/components/schemas/VoiceId'
+        nextCursor:
+          $ref: '#/components/schemas/VoiceCursor'
+        entryId:
+          $ref: '#/components/schemas/VoiceId'
+        toolName:
+          type: string
+          minLength: 1
+        isError:
+          type: boolean
+        storedTruncated:
+          type: boolean
+        text:
+          type: string
+          minLength: 0
+          maxLength: 32768
+        offset:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        nextOffset:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        complete:
+          type: boolean
+      required:
+        - chatRef
+        - snapshotId
+        - entryId
+        - toolName
+        - isError
+        - storedTruncated
+        - text
+        - offset
+        - nextOffset
+        - complete
+      additionalProperties: false
     TranscribeResult:
       type: object
       properties:
@@ -18937,6 +19683,94 @@ components:
         - model
         - busy
       additionalProperties: false
+    VoiceCapabilities:
+      type: object
+      properties:
+        ownerInstanceId:
+          type: string
+          format: uuid
+          pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+        contracts:
+          minItems: 1
+          type: array
+          items:
+            type: object
+            properties:
+              name:
+                type: string
+                enum:
+                  - C-0
+                  - C-H
+                  - C-P
+                  - C-L
+                  - C-D
+                  - C-A
+                  - C-W
+              version:
+                type: integer
+                minimum: 1
+                maximum: 9007199254740991
+              sha256:
+                type: string
+                pattern: ^[a-f0-9]{64}$
+            required:
+              - name
+              - version
+              - sha256
+            additionalProperties: false
+        operations:
+          type: array
+          items:
+            type: object
+            properties:
+              op:
+                type: string
+                enum:
+                  - getChatCapabilities
+                  - listInstances
+                  - findInstances
+                  - findProjects
+                  - findChats
+                  - listWorkingChats
+                  - setCurrentChat
+                  - getChatStatus
+                  - getChatHistory
+                  - searchChatHistory
+                  - getStoredToolOutput
+                  - listWorkModels
+                  - createWorkChat
+                  - sendChatMessage
+                  - getDeliveryStatus
+                  - startSession
+                  - submitText
+                  - savePluginState
+                  - endSession
+                  - finishSession
+              versions:
+                minItems: 1
+                type: array
+                items:
+                  type: integer
+                  minimum: 1
+                  maximum: 9007199254740991
+            required:
+              - op
+              - versions
+            additionalProperties: false
+        historySources:
+          maxItems: 2
+          type: array
+          items:
+            type: string
+            enum:
+              - work
+              - voice
+      required:
+        - ownerInstanceId
+        - contracts
+        - operations
+        - historySources
+      additionalProperties: false
     VoiceChatRef:
       type: object
       properties:
@@ -19441,6 +20275,114 @@ components:
         - operationId
         - result
       additionalProperties: false
+    VoiceContextFreeError:
+      oneOf:
+        - type: object
+          properties:
+            message:
+              type: string
+              minLength: 1
+              maxLength: 131072
+            recovery:
+              type: string
+              enum:
+                - none
+                - retryRead
+                - restartHistory
+                - refreshSession
+                - checkDelivery
+            fieldErrors:
+              type: array
+              items:
+                type: object
+                properties:
+                  path:
+                    type: string
+                  code:
+                    type: string
+                  message:
+                    type: string
+                required:
+                  - path
+                  - code
+                  - message
+                additionalProperties: false
+            code:
+              type: string
+              enum:
+                - UNSUPPORTED_VERSION
+                - INVALID_ARGUMENT
+                - ACCESS_DENIED
+                - NOT_FOUND
+                - WRONG_CHAT_TYPE
+                - UNSUPPORTED_OPTION
+                - ID_CONFLICT
+                - INSTANCE_UNAVAILABLE
+                - PLUGIN_UNAVAILABLE
+                - STORAGE_FAILED
+                - SESSION_STALE
+                - SESSION_CONFLICT
+                - REVISION_CONFLICT
+                - STATE_INCOMPATIBLE
+                - INVALID_RANGE
+                - HISTORY_CORRUPT
+                - HISTORY_LIMIT_EXCEEDED
+                - TOOL_OUTPUT_NOT_AVAILABLE
+                - INVALID_CURSOR
+                - CURSOR_EXPIRED
+                - CURSOR_MISMATCH
+          required:
+            - message
+            - recovery
+            - code
+          additionalProperties: false
+        - type: object
+          properties:
+            message:
+              type: string
+              minLength: 1
+              maxLength: 131072
+            recovery:
+              type: string
+              enum:
+                - restartHistory
+            fieldErrors:
+              type: array
+              items:
+                type: object
+                properties:
+                  path:
+                    type: string
+                  code:
+                    type: string
+                  message:
+                    type: string
+                required:
+                  - path
+                  - code
+                  - message
+                additionalProperties: false
+            code:
+              type: string
+              enum:
+                - HISTORY_CHANGED
+          required:
+            - message
+            - recovery
+            - code
+          additionalProperties: false
+    VoiceCursor:
+      type: string
+      minLength: 1
+      maxLength: 4096
+    VoiceDateTimeInput:
+      type: string
+      format: date-time
+      pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|([+-](?:[01]\d|2[0-3]):[0-5]\d)))$
+    VoiceDateTimeOutput:
+      type: string
+      format: date-time
+      pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
     VoiceId:
       type: string
       minLength: 1
@@ -19544,6 +20486,19 @@ components:
         enum:
           - present
           - missing
+    VoiceThreadRef:
+      type: object
+      properties:
+        instanceId:
+          type: string
+          format: uuid
+          pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+        threadId:
+          $ref: '#/components/schemas/VoiceId'
+      required:
+        - instanceId
+        - threadId
+      additionalProperties: false
     WatchEvent:
       oneOf:
         - type: object
@@ -19584,6 +20539,24 @@ components:
           required:
             - type
           additionalProperties: false
+    WorkChatRef:
+      type: object
+      properties:
+        instanceId:
+          type: string
+          format: uuid
+          pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+        threadId:
+          $ref: '#/components/schemas/VoiceId'
+        type:
+          type: string
+          enum:
+            - work
+      required:
+        - instanceId
+        - threadId
+        - type
+      additionalProperties: false
     Workspace:
       type: object
       properties:

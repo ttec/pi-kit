@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { DbModule } from '../db/db.module';
 import { DesktopModule } from '../desktop/desktop.module';
 import { PeerHttp } from './peer-http';
+import { HistoryAccessService } from './history-access.service';
 import { PeerProofs } from './peer-proofs';
 import { PeerProxy } from './peer-proxy';
 import { PeerSessions } from './peer-sessions';
@@ -16,7 +17,7 @@ import {
 
 @Module({
   imports: [DbModule, DesktopModule],
-  providers: [PeerHttp, PeerProofs, PeerSessions, PeersService, PeerProxy],
+  providers: [PeerHttp, PeerProofs, PeerSessions, PeersService, PeerProxy, HistoryAccessService],
   controllers: [
     PeersController,
     ProjectFoldersController,
@@ -24,6 +25,6 @@ import {
     OutgoingPeerProxyController,
     IncomingPeerProxyController,
   ],
-  exports: [PeersService, PeerSessions, PeerProxy],
+  exports: [PeersService, PeerSessions, PeerProxy, HistoryAccessService],
 })
 export class PeersModule {}

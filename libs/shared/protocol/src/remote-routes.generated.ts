@@ -2,6 +2,10 @@
 export const REMOTE_ROUTES: readonly (readonly [method: string, path: string])[] = [
   ['GET', '/api/about'],
   ['GET', '/api/changelog'],
+  ['POST', '/api/chat-history/capabilities'],
+  ['POST', '/api/chat-history/read'],
+  ['POST', '/api/chat-history/search'],
+  ['POST', '/api/chat-history/tool-output'],
   ['GET', '/api/health'],
   ['GET', '/api/instance'],
   ['GET', '/api/models'],

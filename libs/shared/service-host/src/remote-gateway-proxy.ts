@@ -1,4 +1,11 @@
-import { isRemoteDataType } from '@pi-kit/protocol';
+import {
+  AuthenticatedDeviceContextSchema,
+  DEVICE_CONTEXT_DOMAIN,
+  DEVICE_CONTEXT_HEADER,
+  DEVICE_CONTEXT_MAX_AGE_MS,
+  isRemoteDataType,
+} from '@pi-kit/protocol';
+import { createHash, createHmac } from 'node:crypto';
 import { request, type IncomingMessage, type ServerResponse } from 'node:http';
 import { pipeline } from 'node:stream';
 import { Http } from './remote-gateway-http';
@@ -6,6 +13,7 @@ import { Http } from './remote-gateway-http';
 export type Backend = { url: string; token: string };
 export type ProxyOptions = {
   deviceId?: string;
+  deviceContext?: { grantHash: string; gatewayEpoch: string };
   streams?: Set<() => void>;
   path?: string;
   body?: Buffer;
@@ -36,8 +44,26 @@ export class BackendProxy {
     const target = this.target();
     if (!target) return Http.json(res, 503, { error: 'Backend unavailable' });
     const outgoing = Http.headers(req.headers);
+    const path = options.path ?? req.url ?? '/';
     outgoing['authorization'] = `Bearer ${target.backend.token}`;
     if (options.deviceId) outgoing['x-pi-device-id'] = options.deviceId;
+    if (options.deviceId && options.deviceContext) {
+      const now = Date.now();
+      const assertion = AuthenticatedDeviceContextSchema.parse({
+        v: 1,
+        deviceId: options.deviceId,
+        ...options.deviceContext,
+        method: req.method,
+        targetDigest: createHash('sha256').update(path).digest('hex'),
+        issuedAt: now,
+        expiresAt: now + DEVICE_CONTEXT_MAX_AGE_MS,
+      });
+      const payload = Buffer.from(JSON.stringify(assertion)).toString('base64url');
+      const signature = createHmac('sha256', target.backend.token)
+        .update(DEVICE_CONTEXT_DOMAIN + '\n' + payload)
+        .digest('base64url');
+      outgoing[DEVICE_CONTEXT_HEADER] = payload + '.' + signature;
+    }
     if (options.peerToken) outgoing['x-pi-peer-session'] = options.peerToken;
     if (options.body !== undefined) outgoing['content-length'] = String(options.body.length);
     // Never pass the public browser Origin into local backend CORS handling.
@@ -47,7 +73,7 @@ export class BackendProxy {
         protocol: 'http:',
         hostname: target.url.hostname.replace(/^\[|\]$/g, ''),
         port: target.url.port || 80,
-        path: options.path ?? req.url,
+        path,
         method: req.method,
         headers: outgoing,
       },

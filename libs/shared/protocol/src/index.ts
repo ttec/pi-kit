@@ -45,6 +45,7 @@ export * from './packages';
 export * from './computer-use';
 export * from './browser';
 export * from './remote-access';
+export * from './authenticated-device-context';
 export * from './local-runtime';
 export * from './replay';
 export * from './llama-swap-yaml';
