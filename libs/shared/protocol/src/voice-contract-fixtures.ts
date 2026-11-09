@@ -1,5 +1,6 @@
 import { VOICE_PLUGIN_CONTRACT_FIXTURES } from './voice-plugin-fixtures';
 import { VOICE_SESSION_CONTRACT_FIXTURES } from './voice-session-fixtures';
+import { WORK_DELIVERY_CONTRACT_FIXTURES } from './work-delivery-fixtures';
 
 const instanceId = '11111111-1111-4111-8111-111111111111';
 const callId = '33333333-3333-4333-8333-333333333333';
@@ -241,4 +242,5 @@ export const VOICE_CONTRACT_FIXTURES = [
   },
   ...VOICE_PLUGIN_CONTRACT_FIXTURES,
   ...VOICE_SESSION_CONTRACT_FIXTURES,
+  ...WORK_DELIVERY_CONTRACT_FIXTURES,
 ] as const;

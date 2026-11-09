@@ -23,14 +23,21 @@
       "name": "C-L",
       "sha256": "6f49b3647d048e510f30f36d5e0fd0112dd43bd78074e106a0ac46d714514cab",
       "version": 1
+    },
+    {
+      "file": "c-d.schemas.json",
+      "name": "C-D",
+      "sha256": "62c3b4cb0d6b9800c7e5fa3a3a7a1dc603fd36fa41c09edcb261d5a36f9a497d",
+      "version": 1
     }
   ],
   "files": {
     "c-0.schemas.json": "ae178391c3c006b283aa5f7f152c104c9a8b7e2ee713bf1c1637572fce0ce68f",
+    "c-d.schemas.json": "e9715c07e81a7965a0850dd7f3f36162308d6cf3fdc9f663baf1fcb64946389b",
     "c-h.schemas.json": "6159b98bf375f7923dbfdc1f30e0d5c99090862367fc06c70324664c824d0f21",
     "c-l.schemas.json": "e20164e06223d49f4c5d19885e3b3e26949aabd586c7195d10961ecbb25d50f1",
     "c-p.schemas.json": "e71c19592506827853babaa93bfc2194e95a4fd7900ce6d09ca6124c36ee194f",
-    "fixtures.json": "50d44c5a032b33ad7e234e1ce19e793eeb754c4986e61341b9ad1d81b834a3e1"
+    "fixtures.json": "b74d3993c24242381958116b51946d351eabac207a2bfeb63adbfa7c596f1bf8"
   },
   "formatVersion": 1,
   "schemaDialect": "https://json-schema.org/draft/2020-12/schema"
