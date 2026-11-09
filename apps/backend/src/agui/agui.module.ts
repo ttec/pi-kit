@@ -8,11 +8,11 @@ import { AguiController } from './agui.controller';
 import { AguiService } from './agui.service';
 import { PiAgentRunner } from './pi-agent-runner';
 import { GenUiSandboxController } from './genui-sandbox.controller';
+import { RunnerWorkDeliveryRuntime } from './runner-work-delivery.runtime';
 import {
   WorkDeliveryRuntime,
   WorkDeliveryService,
   WorkRetryIssuer,
-  unavailableWorkRuntime,
   unavailableWorkRetryIssuer,
 } from './work-delivery.service';
 
@@ -28,7 +28,7 @@ import {
     AguiService,
     PiAgentRunner,
     WorkDeliveryService,
-    { provide: WorkDeliveryRuntime, useValue: unavailableWorkRuntime },
+    { provide: WorkDeliveryRuntime, useClass: RunnerWorkDeliveryRuntime },
     { provide: WorkRetryIssuer, useValue: unavailableWorkRetryIssuer },
   ],
   // `AguiService.runHeadless` starts a run without a browser (a skill verification thread); the runner takes the `pi-bg` agent's runner.

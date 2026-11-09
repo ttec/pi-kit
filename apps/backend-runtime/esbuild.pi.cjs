@@ -1,4 +1,5 @@
 const path = require('node:path');
+const { workSdkProvenancePlugin } = require('./work-sdk-build.cjs');
 
 module.exports = {
   outbase: 'apps/backend-runtime/src/pi',
@@ -10,6 +11,7 @@ module.exports = {
   define: { PI_BUNDLED_NODE: 'true' },
   alias: { 'pi-internal': path.resolve(__dirname, '../../node_modules/@earendil-works/pi-coding-agent/dist') },
   plugins: [
+    workSdkProvenancePlugin,
     {
       name: 'dynamic-cjs-exports',
       setup(build) {

@@ -1,4 +1,6 @@
-export type PiModule = typeof import('@earendil-works/pi-coding-agent', { with: { 'resolution-mode': 'import' } });
+export type PiModule = typeof import('@earendil-works/pi-coding-agent', { with: { 'resolution-mode': 'import' } }) & {
+  readonly workDeliveryVerified?: boolean;
+};
 export type PiMcpModule = typeof import('@earendil-works/pi-mcp', { with: { 'resolution-mode': 'import' } });
 
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -10,6 +12,7 @@ import type { PiResolution, PiSdkRange } from '@pi-kit/protocol';
 import rootPackage from '../../../../package.json';
 import { agentDirOf, bundledPiDir, piMcpEntry, resolvePi } from './pi-resolution';
 import { createApiKeyOnlyRuntime } from './anthropic-api-key-policy';
+import { inspectWorkSdk, observeWorkSdkImport, verifyWorkSdk } from './work-sdk-verification';
 
 /**
  * `@earendil-works/pi-coding-agent` is ESM-only (its `exports` map has no `require` condition) and
@@ -25,6 +28,7 @@ const nativeImport = new Function('specifier', 'return import(specifier)') as <T
 let piModule: Promise<PiModule> | undefined;
 let piMcpModule: Promise<PiMcpModule> | undefined;
 let resolution: PiResolution | undefined;
+let loadedWorkSdk: boolean | undefined;
 
 /** Preserve the SDK's per-session credential/model paths when supplying our runtime. */
 export function sessionRuntimeOptions(agentDir?: string): Parameters<PiModule['ModelRuntime']['create']>[0] {
@@ -86,6 +90,12 @@ export function resetPiResolution(): void {
   resolution = undefined;
   piModule = undefined;
   piMcpModule = undefined;
+  loadedWorkSdk = undefined;
+}
+
+export function assertWorkDeliverySdkAvailable(): void {
+  if (!(loadedWorkSdk ?? verifyWorkSdk(piResolution())))
+    throw new Error('The selected pi SDK does not support durable work delivery.');
 }
 
 /** pi's MCP client package (a dependency of pi); the transports in it are what pi's own MCP extension connects with. */
@@ -94,31 +104,35 @@ export function loadPiMcp(): Promise<PiMcpModule> {
   return piMcpModule;
 }
 export function loadPi(): Promise<PiModule> {
-  piModule ??= nativeImport<PiModule>(pathToFileURL(join(piResolution().packageDir, 'dist', 'index.js')).href).then(
-    (pi) => {
-      try {
-        // Extensions read `ctx.ui.theme`; pi's own RPC mode has the same global to hand them.
-        pi.initTheme('dark', false);
-      } catch {
-        // No theme means `ctx.ui.theme` throws for an extension that uses it; nothing else depends on it.
-      }
-      // ESM namespaces are immutable. Expose an app-owned facade rather than
-      // mutating the installed SDK; direct runtime creation must obey the same
-      // policy as session-lifecycle's createModelRuntime helper.
-      const PolicyModelRuntime = Object.assign(Object.create(pi.ModelRuntime) as PiModule['ModelRuntime'], {
-        create: (options?: Parameters<PiModule['ModelRuntime']['create']>[0]) => createApiKeyOnlyRuntime(pi, options),
-      });
-      return {
-        ...pi,
-        ModelRuntime: PolicyModelRuntime,
-        createAgentSession: async (options: Parameters<PiModule['createAgentSession']>[0] = {}) =>
-          pi.createAgentSession({
-            ...options,
-            modelRuntime:
-              options.modelRuntime ?? (await createApiKeyOnlyRuntime(pi, sessionRuntimeOptions(options.agentDir))),
-          }),
-      } as PiModule;
-    },
-  );
+  if (piModule) return piModule;
+  const selected = piResolution();
+  const source = inspectWorkSdk(selected);
+  const entry = pathToFileURL(join(selected.packageDir, 'dist', 'index.js')).href;
+  piModule = observeWorkSdkImport(source, () => nativeImport<PiModule>(entry)).then(({ module: pi, verified }) => {
+    loadedWorkSdk = verified;
+    try {
+      // Extensions read `ctx.ui.theme`; pi's own RPC mode has the same global to hand them.
+      pi.initTheme('dark', false);
+    } catch {
+      // No theme means `ctx.ui.theme` throws for an extension that uses it; nothing else depends on it.
+    }
+    // ESM namespaces are immutable. Expose an app-owned facade rather than
+    // mutating the installed SDK; direct runtime creation must obey the same
+    // policy as session-lifecycle's createModelRuntime helper.
+    const PolicyModelRuntime = Object.assign(Object.create(pi.ModelRuntime) as PiModule['ModelRuntime'], {
+      create: (options?: Parameters<PiModule['ModelRuntime']['create']>[0]) => createApiKeyOnlyRuntime(pi, options),
+    });
+    return {
+      ...pi,
+      workDeliveryVerified: verified,
+      ModelRuntime: PolicyModelRuntime,
+      createAgentSession: async (options: Parameters<PiModule['createAgentSession']>[0] = {}) =>
+        pi.createAgentSession({
+          ...options,
+          modelRuntime:
+            options.modelRuntime ?? (await createApiKeyOnlyRuntime(pi, sessionRuntimeOptions(options.agentDir))),
+        }),
+    } as PiModule;
+  });
   return piModule;
 }

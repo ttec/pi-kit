@@ -12,7 +12,9 @@ import { SecretStoreModule } from '../secrets/secrets.module';
 import { SECRET_STORE } from '../secrets/tokens';
 import { DbModule } from '../db/db.module';
 import { InstanceRepository } from '../db/instance.repository';
-import { unavailableWorkRuntime, unavailableWorkRetryIssuer, type WorkRuntimeResult } from './work-delivery.service';
+import { unavailableWorkRuntime, unavailableWorkRetryIssuer } from './work-delivery.service';
+
+import { workRuntimeFixture, type FixtureRuntimeResult } from './work-delivery-runtime.fixture';
 
 describe('durable delivery continuation ownership', () => {
   it('boots the actual DbModule and delivery service on an existing unenrolled installation while legacy metadata remains usable', async () => {
@@ -79,8 +81,7 @@ describe('durable delivery continuation ownership', () => {
           );
         });
       const invoke = vi.fn(async () => ({ kind: 'handled' as const }));
-      const runtime: WorkDeliveryRuntime = {
-        assertAvailable: () => undefined,
+      const runtime = workRuntimeFixture({
         async prepare(intake, signal) {
           if (boundary === 'preparation') await holdUntilAbort(signal);
           return { text: intake.text, images: [...intake.images], options: { ...intake.options } };
@@ -89,7 +90,7 @@ describe('durable delivery continuation ownership', () => {
           if (boundary === 'claimed') await holdUntilAbort(signal);
         },
         invoke,
-      };
+      });
       const service = new WorkDeliveryService(f.repository, runtime, { lookup: async () => undefined });
       const app = await Test.createTestingModule({
         providers: [
@@ -126,8 +127,7 @@ describe('durable delivery continuation ownership', () => {
 
   it('coalesces drain races without preparing or invoking twice', async () => {
     const f = workDeliveryFixture();
-    const runtime: WorkDeliveryRuntime = {
-      assertAvailable: () => undefined,
+    const runtime = workRuntimeFixture({
       prepare: vi.fn(async (intake) => ({
         text: intake.text,
         images: [...intake.images],
@@ -135,7 +135,7 @@ describe('durable delivery continuation ownership', () => {
       })),
       ready: async () => undefined,
       invoke: vi.fn(async () => ({ kind: 'handled' as const })),
-    };
+    });
     const service = new WorkDeliveryService(f.repository, runtime, { lookup: async () => undefined });
     service.receive(f.envelope);
     service.queue(f.envelope.requestId, 0);
@@ -148,12 +148,11 @@ describe('durable delivery continuation ownership', () => {
 
   it('does not grant retry consent from a schema-valid caller confirmation', async () => {
     const f = workDeliveryFixture();
-    const runtime: WorkDeliveryRuntime = {
-      assertAvailable: () => undefined,
+    const runtime = workRuntimeFixture({
       prepare: vi.fn(),
       ready: vi.fn(),
       invoke: vi.fn(),
-    };
+    });
     const service = new WorkDeliveryService(f.repository, runtime, { lookup: async () => undefined });
     const input = {
       requestId: f.envelope.requestId,
@@ -177,8 +176,7 @@ describe('durable delivery continuation ownership', () => {
       ready = resolve;
     });
     let readiness = 0;
-    const runtime: WorkDeliveryRuntime = {
-      assertAvailable: () => undefined,
+    const runtime = workRuntimeFixture({
       prepare: vi.fn(async (intake) => ({
         text: 'once prepared',
         images: [...intake.images],
@@ -192,7 +190,7 @@ describe('durable delivery continuation ownership', () => {
           });
       },
       invoke: vi.fn(async () => ({ kind: 'handled' as const })),
-    };
+    });
     const callerId = 'authenticated-caller';
     const service = new WorkDeliveryService(f.repository, runtime, {
       lookup: async () => ({ mode: 'received', binding: issued }),
@@ -230,13 +228,12 @@ describe('durable delivery continuation ownership', () => {
     const atSdk = new Promise<void>((resolve) => {
       invoked = resolve;
     });
-    const runtime: WorkDeliveryRuntime = {
-      assertAvailable: () => undefined,
+    const runtime = workRuntimeFixture({
       prepare: async (intake) => ({ text: intake.text, images: [...intake.images], options: { ...intake.options } }),
       ready: async () => undefined,
       invoke: vi.fn(
         (_claim, signal) =>
-          new Promise<WorkRuntimeResult>((resolve) => {
+          new Promise<FixtureRuntimeResult>((resolve) => {
             invoked();
             signal.addEventListener(
               'abort',
@@ -248,7 +245,7 @@ describe('durable delivery continuation ownership', () => {
             );
           }),
       ),
-    };
+    });
     const service = new WorkDeliveryService(f.repository, runtime, { lookup: async () => undefined });
     const app = await Test.createTestingModule({
       providers: [

@@ -3,6 +3,7 @@ const ts = require('typescript');
 const { nativePackages, optionalImports } = require('../../scripts/backend-runtime.cjs');
 const { voiceSettingsRuntimePlugin } = require('./voice-settings-build.cjs');
 const { historyProcessingPlugin } = require('./history-processing-build.cjs');
+const { workSdkBundlePlugin } = require('../backend-runtime/work-sdk-build.cjs');
 
 module.exports = {
   outExtension: { '.js': '.js' },
@@ -19,6 +20,7 @@ module.exports = {
   define: { 'import.meta.url': '__piKitModuleUrl' },
   banner: { js: 'const __piKitModuleUrl = require("node:url").pathToFileURL(__filename).href;' },
   plugins: [
+    workSdkBundlePlugin,
     voiceSettingsRuntimePlugin,
     historyProcessingPlugin,
     {

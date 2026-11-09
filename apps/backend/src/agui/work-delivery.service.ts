@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Injectable, type OnModuleDestroy } from '@nestjs/common';
 import {
   WorkRetryBindingSchema,
@@ -6,26 +7,25 @@ import {
   type WorkIntakeEnvelope,
   type WorkRetryBinding,
 } from '@pi-kit/protocol';
-import {
-  WorkDeliveriesRepository,
-  type WorkAppendProof,
-  type WorkClaim,
-  type WorkSender,
-} from '../db/work-deliveries.repository';
+import { WorkDeliveriesRepository, type WorkClaim, type WorkSender } from '../db/work-deliveries.repository';
 import { WorkDeliveryRejected, parseWorkIntake, workJson, type WorkRetryConsent } from '../db/work-deliveries.schema';
+import type { PiWorkInvocation } from '../pi/pi-session.service';
 
-export type WorkRuntimeResult =
-  { kind: 'sdkAccepted' } | { kind: 'handled' } | { kind: 'visible'; proof: WorkAppendProof };
+type WorkArtifact = PreparedWorkIntent['artifact'];
+
+export interface WorkRuntimeRun {
+  intake: WorkIntakeEnvelope;
+  artifact?: WorkArtifact;
+  signal: AbortSignal;
+  claim(artifact: WorkArtifact): PiWorkInvocation | undefined;
+}
 
 /** T18 owns the actual existing runner/SDK seam. No production append proof is synthesized here. */
 export abstract class WorkDeliveryRuntime {
   /** Synchronous denial when no trusted runtime is installed; never a caller-supplied dispatch authorization. */
   abstract assertAvailable(): void;
-  abstract prepare(intake: WorkIntakeEnvelope, signal: AbortSignal): Promise<PreparedWorkIntent['artifact']>;
-  /** Runner readiness may await here; this method must not invoke the SDK or schedule an unowned invocation. */
-  abstract ready(claim: WorkClaim, signal: AbortSignal): Promise<void>;
-  /** Begins the real SDK call synchronously; all asynchronous work remains owned until this promise settles. */
-  abstract invoke(claim: WorkClaim, signal: AbortSignal): Promise<WorkRuntimeResult>;
+  /** Owns the runner handoff until submission, handled input, or a stopped or failed preparation. */
+  abstract run(request: WorkRuntimeRun): Promise<void>;
 }
 
 /** T20 supplies stored consent and, for absence, independently loaded original sender bytes. */
@@ -37,9 +37,7 @@ export const unavailableWorkRuntime: WorkDeliveryRuntime = {
   assertAvailable: () => {
     throw new Error('The durable work runtime is not installed.');
   },
-  prepare: () => Promise.reject(new Error('The durable work runtime is not installed.')),
-  ready: () => Promise.reject(new Error('The durable work runtime is not installed.')),
-  invoke: () => Promise.reject(new Error('The durable work runtime is not installed.')),
+  run: () => Promise.reject(new Error('The durable work runtime is not installed.')),
 };
 export const unavailableWorkRetryIssuer: WorkRetryIssuer = { lookup: () => Promise.resolve(undefined) };
 
@@ -107,20 +105,11 @@ export class WorkDeliveryService implements OnModuleDestroy {
     for (const intake of this.repository.queued()) {
       this.admit();
       await this.own(intake.requestId, async (signal, recordClaim) => {
-        this.runtime.assertAvailable();
-        const prepared = this.repository.prepared(intake.requestId);
-        if (!prepared) {
-          const artifact = await this.runtime.prepare(intake, signal);
-          this.admit(signal);
-          this.repository.bindPrepared(intake.requestId, artifact);
-        }
-        this.admit(signal);
         const current = this.repository.status(intake.requestId, intake.threadRef);
         if (!current.found || current.delivery.status !== 'queued') return;
-        this.runtime.assertAvailable();
-        const claim = this.repository.claim(intake.requestId, current.delivery.deliveryRevision);
-        recordClaim(claim);
-        await this.invoke(claim, signal);
+        await this.run(intake, signal, recordClaim, () =>
+          this.repository.claim(intake.requestId, current.delivery.deliveryRevision),
+        );
       });
     }
   }
@@ -146,18 +135,10 @@ export class WorkDeliveryService implements OnModuleDestroy {
         if (intake && consent.mode === 'absent') this.repository.reserveAbsentRetry(intake, consent);
         else this.repository.storeConfirmation(consent.binding);
         if (this.repository.retryReplay(request)) return;
-        this.runtime.assertAvailable();
-        if (!this.repository.prepared(request.requestId)) {
-          const artifact = await this.runtime.prepare(this.repository.intake(request.requestId), signal);
-          this.admit(signal);
-          this.repository.bindPrepared(request.requestId, artifact);
-        }
-        this.runtime.assertAvailable();
-        const claim = this.repository.retry(request);
-        if (claim.consumption === 'first') {
-          recordClaim(claim);
-          await this.invoke(claim, signal);
-        }
+        await this.run(this.repository.intake(request.requestId), signal, recordClaim, () => {
+          const claim = this.repository.retry(request);
+          return claim.consumption === 'first' ? claim : undefined;
+        });
       },
       // Only exact inputs share consent lookup; unverified calls cannot reserve priority over other inputs.
       `retry:${workJson({ callerId, request, retryInput })}`,
@@ -176,7 +157,7 @@ export class WorkDeliveryService implements OnModuleDestroy {
     this.closing.add(requestId);
     try {
       const owned = [...this.continuations.values()].filter((continuation) => continuation.requestId === requestId);
-      for (const continuation of owned) continuation.abort.abort();
+      for (const continuation of owned) continuation.abort.abort(new WorkDeliveryRejected('CONTINUATION_CANCELLED'));
       await Promise.allSettled(owned.map((continuation) => continuation.done));
       this.admit();
       const claims = owned.flatMap((continuation) => (continuation.claim ? [continuation.claim] : []));
@@ -193,28 +174,75 @@ export class WorkDeliveryService implements OnModuleDestroy {
 
   async onModuleDestroy(): Promise<void> {
     this.stopping = true;
-    for (const continuation of this.continuations.values()) continuation.abort.abort();
+    for (const continuation of this.continuations.values())
+      continuation.abort.abort(new WorkDeliveryRejected('SHUTTING_DOWN'));
     await Promise.allSettled([...this.continuations.values()].map((continuation) => continuation.done));
   }
 
-  private async invoke(claim: WorkClaim, signal: AbortSignal): Promise<void> {
-    await this.runtime.ready(claim, signal);
+  private async run(
+    intake: WorkIntakeEnvelope,
+    signal: AbortSignal,
+    recordClaim: (claim: WorkClaim) => void,
+    takeClaim: () => WorkClaim | undefined,
+  ): Promise<void> {
     this.admit(signal);
-    this.repository.enterSdk(claim);
-    // There is deliberately no await between this durable recheck and the real runtime entry.
-    const outcome = await this.runtime.invoke(claim, signal);
-    // Claimed ambiguity is retained if teardown or storage failure prevents proof publication.
-    this.admit();
-    switch (outcome.kind) {
-      case 'sdkAccepted':
-        this.repository.sdkAccepted(claim);
-        break;
-      case 'handled':
-        this.repository.handled(claim);
-        break;
-      case 'visible':
-        this.repository.visible(claim, outcome.proof);
-        break;
+    this.runtime.assertAvailable();
+    let running = true;
+    let claimed = false;
+    const assertOwned = () => {
+      this.admit(signal);
+      if (!running) throw new WorkDeliveryRejected('UNSAFE_ATTEMPT');
+    };
+    try {
+      await this.runtime.run({
+        intake,
+        artifact: this.repository.prepared(intake.requestId)?.artifact,
+        signal,
+        claim: (artifact) => {
+          assertOwned();
+          if (claimed) throw new WorkDeliveryRejected('UNSAFE_ATTEMPT');
+          claimed = true;
+          this.runtime.assertAvailable();
+          this.repository.bindPrepared(intake.requestId, artifact);
+          const claim = takeClaim();
+          if (!claim) return;
+          recordClaim(claim);
+          return {
+            queueEntryId: claim.queueEntryId,
+            signal,
+            enterSdk: () => {
+              assertOwned();
+              this.repository.enterSdk(claim);
+            },
+            assertSdkCurrent: () => {
+              assertOwned();
+              this.repository.assertInvoking(claim);
+            },
+            submitted: assertOwned,
+            accepted: () => {
+              assertOwned();
+              this.repository.sdkAccepted(claim);
+            },
+            handled: () => {
+              assertOwned();
+              this.repository.handled(claim);
+            },
+            assertBoundOwner: (afterAppend) => {
+              this.admit(signal);
+              this.repository.assertBoundAttempt(claim, afterAppend);
+            },
+            appended: (entry) => {
+              // A queued object's owning SDK session can append after the admission promise settles.
+              this.admit(signal);
+              if (entry.sessionId !== intake.threadRef.threadId) throw new WorkDeliveryRejected('UNSAFE_ATTEMPT');
+              this.repository.visible(claim, { ...entry, proofId: randomUUID() });
+            },
+          };
+        },
+      });
+      this.admit(signal);
+    } finally {
+      running = false;
     }
   }
 

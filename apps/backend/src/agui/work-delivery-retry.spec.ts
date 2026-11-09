@@ -3,14 +3,16 @@ import { describe, expect, it, vi } from 'vitest';
 import type { WorkIntakeEnvelope, WorkRetryBinding } from '@pi-kit/protocol';
 import { workDeliveryFixture } from '../db/work-deliveries.fixture';
 import { workJson, type workIntakeSchema } from '../db/work-deliveries.schema';
-import { WorkDeliveryService, unavailableWorkRuntime, type WorkDeliveryRuntime } from './work-delivery.service';
+import { WorkDeliveryService, unavailableWorkRuntime } from './work-delivery.service';
 
-const runtime = (): WorkDeliveryRuntime => ({
-  assertAvailable: () => undefined,
-  prepare: vi.fn(async (intake) => ({ text: intake.text, images: intake.images, options: intake.options })),
-  ready: async () => undefined,
-  invoke: vi.fn(async () => ({ kind: 'handled' as const })),
-});
+import { workRuntimeFixture } from './work-delivery-runtime.fixture';
+
+const runtime = () =>
+  workRuntimeFixture({
+    prepare: vi.fn(async (intake) => ({ text: intake.text, images: intake.images, options: intake.options })),
+    ready: async () => undefined,
+    invoke: vi.fn(async () => ({ kind: 'handled' as const })),
+  });
 const confirmation = (intake: WorkIntakeEnvelope): WorkRetryBinding => ({
   requestId: intake.requestId,
   threadRef: intake.threadRef,
