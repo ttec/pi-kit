@@ -14,3 +14,4 @@ export * from './lib/login-flow';
 export * from './lib/setting-row';
 export * from './lib/file-editor';
 export * from './lib/local-runtime-wizard';
+export * from './lib/voice-plugin-dialog';

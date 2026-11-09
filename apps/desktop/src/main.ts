@@ -60,6 +60,7 @@ import { UiStorage } from './ui-storage';
 import { RemoteAccessIpc } from './remote-access-ipc';
 import { RemoteAccessSetup } from './remote-access-setup';
 import { SafeStorageEncryption } from './instance-key-encryption';
+import { VoiceSettingsGuard, configureVoiceSettingsConfinement } from './voice-settings-guard';
 
 /** Set by `pnpm run dev` to the Angular dev server. Unset in production: the static build is served. */
 const DEV_URL = process.env['PI_KIT_DEV_URL'];
@@ -93,6 +94,7 @@ let switching = false;
 const SUPERVISOR = process.argv.includes(SUPERVISOR_FLAG);
 let backendReady = false;
 let endpoint: BackendEndpoint | undefined;
+const voiceSettingsGuard = new VoiceSettingsGuard(() => endpoint?.url);
 let latestStatus: WatchdogStatus = { state: 'starting', restarts: 0 };
 let mainLog: FileLog | undefined;
 let appUpdater: AppUpdater | undefined;
@@ -115,6 +117,7 @@ const splashState = { loaded: false, shown: false };
 // Fixes the userData folder (and with it the database) to .../pi-kit however Electron is launched.
 app.setName('pi-kit');
 configureLoopbackConnections(app.commandLine);
+configureVoiceSettingsConfinement(app.commandLine);
 
 // Smoke mode (scripts/release-smoke.mjs): data and logs in the scratch folder the script names, a SIGTERM quits like Cmd+Q.
 const SMOKE_DIR = smokeDataDir();
@@ -377,8 +380,10 @@ function createWindow(): BrowserWindow {
       additionalArguments: theme ? [omarchyThemeArgument(theme)] : [],
     },
   });
-  // A link that wants a new window (an OAuth sign-in page, an MCP server's login) opens in the user's browser, never in the app.
+  voiceSettingsGuard.attach(win.webContents);
+  // Electron does not identify the popup's initiating frame: keep the modal window closed to external opening while editing credentials.
   win.webContents.setWindowOpenHandler(({ url }) => {
+    if (voiceSettingsGuard.blocksPopups(win.webContents)) return { action: 'deny' };
     if (/^https:\/\//.test(url) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test(url))
       void shell.openExternal(url);
     return { action: 'deny' };
@@ -622,6 +627,9 @@ function commandStatus(): {
  * backend serves (the MCP app and GenUI sandboxes) send no app Origin and get none: the missing token is what keeps them out.
  */
 function authorizeAppRequests({ url, token }: BackendEndpoint): void {
+  session.defaultSession.webRequest.onBeforeRequest((details, callback) => {
+    callback({ cancel: voiceSettingsGuard.blocksRequest(details) });
+  });
   session.defaultSession.webRequest.onBeforeSendHeaders({ urls: [`${url}/*`] }, (details, callback) => {
     const headers = details.requestHeaders;
     if ((headers['Origin'] ?? headers['origin']) === RENDERER_ORIGIN) headers['Authorization'] = `Bearer ${token}`;
@@ -835,6 +843,11 @@ async function boot(): Promise<void> {
 
   createTray();
   ipcMain.handle('pi-kit:backend-url', (event) => (fromRenderer(event) ? url : Promise.reject(new Error('forbidden'))));
+  ipcMain.handle(
+    'pi-kit:voice-settings-confirm',
+    (event, dialogId: unknown, resourceId: unknown) =>
+      fromRenderer(event) && voiceSettingsGuard.confirm(event.sender, event.senderFrame, dialogId, resourceId),
+  );
   // The watchdog's state, for a window that opened after the last change.
   ipcMain.handle('pi-kit:backend-status-get', (event) =>
     fromRenderer(event) ? latestStatus : Promise.reject(new Error('forbidden')),

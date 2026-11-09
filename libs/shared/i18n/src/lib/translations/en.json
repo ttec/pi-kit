@@ -4307,6 +4307,17 @@
       "unattendedHint": "Keeps a copy of each key in your Keychain that only pi-kit can read without Touch ID, so the background service doesn’t wait for your fingerprint. Turning it on asks for Touch ID once per key; turning it off removes the copies.",
       "unattendedBusy": "Updating key copies…",
       "unattendedFailed": "Could not change “Read keys while I’m away”: {{value1}}"
+    },
+    "voiceEditor": {
+      "optionsFailed": "Could not load the options.",
+      "loading": "Loading settings…",
+      "saveFailed": "Could not save the settings. Check the fields and try again.",
+      "save": "Save",
+      "cancel": "Close",
+      "saving": "Saving…",
+      "unavailable": "The isolated settings editor is unavailable. Close this dialog and try again in the desktop app.",
+      "title": "Voice plugin settings",
+      "saved": "Settings saved."
     }
   },
   "agents": {
