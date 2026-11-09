@@ -24,6 +24,7 @@ import { MaintenanceRepository } from './maintenance.repository';
 import { TerminalReplayRepository } from './terminal-replay.repository';
 import { ThreadsRepository } from './threads.repository';
 import { VoiceChatsRepository } from './voice-chats.repository';
+import { PluginConfigRepository } from './plugin-config.repository';
 import { VOICE_SESSION_CLOCK, VoiceSessionWriteGuard } from './voice-session-write-guard';
 
 /**
@@ -41,6 +42,7 @@ import { VOICE_SESSION_CLOCK, VoiceSessionWriteGuard } from './voice-session-wri
     ThreadsRepository,
     HistoryMetadataRepository,
     VoiceChatsRepository,
+    PluginConfigRepository,
     { provide: VOICE_SESSION_CLOCK, useValue: { now: () => Date.now() } },
     VoiceSessionWriteGuard,
     EventLogRepository,
@@ -65,6 +67,7 @@ import { VOICE_SESSION_CLOCK, VoiceSessionWriteGuard } from './voice-session-wri
     ThreadsRepository,
     HistoryMetadataRepository,
     VoiceChatsRepository,
+    PluginConfigRepository,
     VoiceSessionWriteGuard,
     EventLogRepository,
     MetaRepository,

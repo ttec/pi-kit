@@ -571,6 +571,10 @@ describe('RemoteGateway', () => {
         `${method} ${path}`,
       ).toBe(200);
     for (const [method, path] of [
+      ['POST', '/api/voice-config/open'],
+      ['POST', '/api/voice-config/restore'],
+      ['POST', '/api/voice-config/save'],
+      ['POST', '/api/voice-config/close'],
       ['PUT', '/api/settings/theme'],
       ['PUT', '/api/settings/pi'],
       ['PATCH', '/api/pi-settings'],
