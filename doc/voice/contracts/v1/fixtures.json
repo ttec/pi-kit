@@ -5476,5 +5476,788 @@
     "name": "delivery-duplicate-queue-id",
     "schema": "TrackedQueueSnapshot",
     "valid": false
+  },
+  {
+    "contract": "C-A",
+    "expected": {
+      "captureBlockSamples": 480,
+      "channels": 1,
+      "codec": "pcm16le",
+      "formatVersion": 1,
+      "playbackMaxSamples": 2400,
+      "sampleRateHz": 24000
+    },
+    "input": {
+      "captureBlockSamples": 480,
+      "channels": 1,
+      "codec": "pcm16le",
+      "formatVersion": 1,
+      "playbackMaxSamples": 2400,
+      "sampleRateHz": 24000
+    },
+    "name": "audio-format-v1",
+    "schema": "VoiceAudioFormat",
+    "valid": true
+  },
+  {
+    "contract": "C-A",
+    "input": {
+      "captureBlockSamples": 480,
+      "channels": 1,
+      "codec": "pcm16le",
+      "formatVersion": 1,
+      "playbackMaxSamples": 2400,
+      "sampleRateHz": 48000
+    },
+    "name": "audio-format-fixed-rate",
+    "schema": "VoiceAudioFormat",
+    "valid": false
+  },
+  {
+    "contract": "C-A",
+    "input": {
+      "directions": "duplex",
+      "format": {
+        "captureBlockSamples": 480,
+        "channels": 1,
+        "codec": "pcm16le",
+        "formatVersion": 1,
+        "playbackMaxSamples": 2400,
+        "sampleRateHz": 24000
+      },
+      "framingVersion": 2
+    },
+    "name": "audio-framing-version-distinct",
+    "schema": "VoiceAudioNegotiation",
+    "valid": false
+  },
+  {
+    "contract": "C-A",
+    "expected": {
+      "endpoint": "ws://127.0.0.1:8012/audio",
+      "expiresAtMs": 31000,
+      "issuedAtMs": 1000,
+      "negotiation": {
+        "directions": "duplex",
+        "format": {
+          "captureBlockSamples": 480,
+          "channels": 1,
+          "codec": "pcm16le",
+          "formatVersion": 1,
+          "playbackMaxSamples": 2400,
+          "sampleRateHz": 24000
+        },
+        "framingVersion": 1
+      },
+      "origin": "app://pi-kit",
+      "principalId": "local-desktop",
+      "session": {
+        "generation": 7,
+        "sessionId": "33333333-3333-4333-8333-333333333333",
+        "voiceChatRef": {
+          "instanceId": "11111111-1111-4111-8111-111111111111",
+          "voiceChatId": "22222222-2222-4222-8222-222222222222"
+        }
+      },
+      "surfaceId": "surface-a"
+    },
+    "input": {
+      "endpoint": "ws://127.0.0.1:8012/audio",
+      "expiresAtMs": 31000,
+      "issuedAtMs": 1000,
+      "negotiation": {
+        "directions": "duplex",
+        "format": {
+          "captureBlockSamples": 480,
+          "channels": 1,
+          "codec": "pcm16le",
+          "formatVersion": 1,
+          "playbackMaxSamples": 2400,
+          "sampleRateHz": 24000
+        },
+        "framingVersion": 1
+      },
+      "origin": "app://pi-kit",
+      "principalId": "local-desktop",
+      "session": {
+        "generation": 7,
+        "sessionId": "33333333-3333-4333-8333-333333333333",
+        "voiceChatRef": {
+          "instanceId": "11111111-1111-4111-8111-111111111111",
+          "voiceChatId": "22222222-2222-4222-8222-222222222222"
+        }
+      },
+      "surfaceId": "surface-a"
+    },
+    "name": "audio-grant-binding",
+    "schema": "VoiceAudioGrantBinding",
+    "valid": true
+  },
+  {
+    "contract": "C-A",
+    "expected": {
+      "endpoint": "ws://127.0.0.1:8012/audio",
+      "expiresAtMs": 31000,
+      "issuedAtMs": 1000,
+      "negotiation": {
+        "directions": "duplex",
+        "format": {
+          "captureBlockSamples": 480,
+          "channels": 1,
+          "codec": "pcm16le",
+          "formatVersion": 1,
+          "playbackMaxSamples": 2400,
+          "sampleRateHz": 24000
+        },
+        "framingVersion": 1
+      },
+      "origin": "http://localhost:4200",
+      "principalId": "local-desktop",
+      "session": {
+        "generation": 7,
+        "sessionId": "33333333-3333-4333-8333-333333333333",
+        "voiceChatRef": {
+          "instanceId": "11111111-1111-4111-8111-111111111111",
+          "voiceChatId": "22222222-2222-4222-8222-222222222222"
+        }
+      },
+      "surfaceId": "surface-a"
+    },
+    "input": {
+      "endpoint": "ws://127.0.0.1:8012/audio",
+      "expiresAtMs": 31000,
+      "issuedAtMs": 1000,
+      "negotiation": {
+        "directions": "duplex",
+        "format": {
+          "captureBlockSamples": 480,
+          "channels": 1,
+          "codec": "pcm16le",
+          "formatVersion": 1,
+          "playbackMaxSamples": 2400,
+          "sampleRateHz": 24000
+        },
+        "framingVersion": 1
+      },
+      "origin": "http://localhost:4200",
+      "principalId": "local-desktop",
+      "session": {
+        "generation": 7,
+        "sessionId": "33333333-3333-4333-8333-333333333333",
+        "voiceChatRef": {
+          "instanceId": "11111111-1111-4111-8111-111111111111",
+          "voiceChatId": "22222222-2222-4222-8222-222222222222"
+        }
+      },
+      "surfaceId": "surface-a"
+    },
+    "name": "audio-grant-valid-dev-origin",
+    "schema": "VoiceAudioGrantBinding",
+    "valid": true
+  },
+  {
+    "contract": "C-A",
+    "input": {
+      "endpoint": "ws://127.0.0.1:8012/audio",
+      "expiresAtMs": 31001,
+      "issuedAtMs": 1000,
+      "negotiation": {
+        "directions": "duplex",
+        "format": {
+          "captureBlockSamples": 480,
+          "channels": 1,
+          "codec": "pcm16le",
+          "formatVersion": 1,
+          "playbackMaxSamples": 2400,
+          "sampleRateHz": 24000
+        },
+        "framingVersion": 1
+      },
+      "origin": "app://pi-kit",
+      "principalId": "local-desktop",
+      "session": {
+        "generation": 7,
+        "sessionId": "33333333-3333-4333-8333-333333333333",
+        "voiceChatRef": {
+          "instanceId": "11111111-1111-4111-8111-111111111111",
+          "voiceChatId": "22222222-2222-4222-8222-222222222222"
+        }
+      },
+      "surfaceId": "surface-a"
+    },
+    "name": "audio-grant-expiry-bound",
+    "schema": "VoiceAudioGrantBinding",
+    "valid": false
+  },
+  {
+    "contract": "C-A",
+    "input": {
+      "endpoint": "ws://127.0.0.1:8012/audio",
+      "expiresAtMs": 31000,
+      "issuedAtMs": 1000,
+      "negotiation": {
+        "directions": "duplex",
+        "format": {
+          "captureBlockSamples": 480,
+          "channels": 1,
+          "codec": "pcm16le",
+          "formatVersion": 1,
+          "playbackMaxSamples": 2400,
+          "sampleRateHz": 24000
+        },
+        "framingVersion": 1
+      },
+      "origin": "https://*.example.test",
+      "principalId": "local-desktop",
+      "session": {
+        "generation": 7,
+        "sessionId": "33333333-3333-4333-8333-333333333333",
+        "voiceChatRef": {
+          "instanceId": "11111111-1111-4111-8111-111111111111",
+          "voiceChatId": "22222222-2222-4222-8222-222222222222"
+        }
+      },
+      "surfaceId": "surface-a"
+    },
+    "name": "audio-grant-no-wildcard-origin",
+    "schema": "VoiceAudioGrantBinding",
+    "valid": false
+  },
+  {
+    "contract": "C-A",
+    "input": {
+      "endpoint": "ws://127.0.0.1:8012/audio",
+      "expiresAtMs": 31000,
+      "issuedAtMs": 1000,
+      "negotiation": {
+        "directions": "duplex",
+        "format": {
+          "captureBlockSamples": 480,
+          "channels": 1,
+          "codec": "pcm16le",
+          "formatVersion": 1,
+          "playbackMaxSamples": 2400,
+          "sampleRateHz": 24000
+        },
+        "framingVersion": 1
+      },
+      "origin": "null",
+      "principalId": "local-desktop",
+      "session": {
+        "generation": 7,
+        "sessionId": "33333333-3333-4333-8333-333333333333",
+        "voiceChatRef": {
+          "instanceId": "11111111-1111-4111-8111-111111111111",
+          "voiceChatId": "22222222-2222-4222-8222-222222222222"
+        }
+      },
+      "surfaceId": "surface-a"
+    },
+    "name": "audio-grant-no-null-origin",
+    "schema": "VoiceAudioGrantBinding",
+    "valid": false
+  },
+  {
+    "contract": "C-A",
+    "input": {
+      "endpoint": "ws://127.0.0.1:8012/audio?token=opaque",
+      "expiresAtMs": 31000,
+      "issuedAtMs": 1000,
+      "negotiation": {
+        "directions": "duplex",
+        "format": {
+          "captureBlockSamples": 480,
+          "channels": 1,
+          "codec": "pcm16le",
+          "formatVersion": 1,
+          "playbackMaxSamples": 2400,
+          "sampleRateHz": 24000
+        },
+        "framingVersion": 1
+      },
+      "origin": "app://pi-kit",
+      "principalId": "local-desktop",
+      "session": {
+        "generation": 7,
+        "sessionId": "33333333-3333-4333-8333-333333333333",
+        "voiceChatRef": {
+          "instanceId": "11111111-1111-4111-8111-111111111111",
+          "voiceChatId": "22222222-2222-4222-8222-222222222222"
+        }
+      },
+      "surfaceId": "surface-a"
+    },
+    "name": "audio-grant-endpoint-no-query",
+    "schema": "VoiceAudioGrantBinding",
+    "valid": false
+  },
+  {
+    "contract": "C-A",
+    "input": {
+      "endpoint": "ws://127.0.0.1:65536/audio",
+      "expiresAtMs": 31000,
+      "issuedAtMs": 1000,
+      "negotiation": {
+        "directions": "duplex",
+        "format": {
+          "captureBlockSamples": 480,
+          "channels": 1,
+          "codec": "pcm16le",
+          "formatVersion": 1,
+          "playbackMaxSamples": 2400,
+          "sampleRateHz": 24000
+        },
+        "framingVersion": 1
+      },
+      "origin": "app://pi-kit",
+      "principalId": "local-desktop",
+      "session": {
+        "generation": 7,
+        "sessionId": "33333333-3333-4333-8333-333333333333",
+        "voiceChatRef": {
+          "instanceId": "11111111-1111-4111-8111-111111111111",
+          "voiceChatId": "22222222-2222-4222-8222-222222222222"
+        }
+      },
+      "surfaceId": "surface-a"
+    },
+    "name": "audio-grant-endpoint-invalid-port",
+    "schema": "VoiceAudioGrantBinding",
+    "valid": false
+  },
+  {
+    "contract": "C-A",
+    "expected": {
+      "grant": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+      "kind": "redeemAudioGrant"
+    },
+    "input": {
+      "grant": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+      "kind": "redeemAudioGrant"
+    },
+    "name": "audio-grant-canonical-handshake",
+    "schema": "VoiceAudioHandshake",
+    "valid": true
+  },
+  {
+    "contract": "C-A",
+    "input": {
+      "grant": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+      "kind": "redeemAudioGrant",
+      "surfaceId": "surface-a"
+    },
+    "name": "audio-grant-no-client-surface-assertion",
+    "schema": "VoiceAudioHandshake",
+    "valid": false
+  },
+  {
+    "contract": "C-A",
+    "expected": {
+      "captureEpoch": 0,
+      "connectionId": "66666666-6666-4666-8666-666666666666",
+      "negotiation": {
+        "directions": "duplex",
+        "format": {
+          "captureBlockSamples": 480,
+          "channels": 1,
+          "codec": "pcm16le",
+          "formatVersion": 1,
+          "playbackMaxSamples": 2400,
+          "sampleRateHz": 24000
+        },
+        "framingVersion": 1
+      },
+      "playbackEpoch": 0,
+      "session": {
+        "generation": 7,
+        "sessionId": "33333333-3333-4333-8333-333333333333",
+        "voiceChatRef": {
+          "instanceId": "11111111-1111-4111-8111-111111111111",
+          "voiceChatId": "22222222-2222-4222-8222-222222222222"
+        }
+      }
+    },
+    "input": {
+      "captureEpoch": 0,
+      "connectionId": "66666666-6666-4666-8666-666666666666",
+      "negotiation": {
+        "directions": "duplex",
+        "format": {
+          "captureBlockSamples": 480,
+          "channels": 1,
+          "codec": "pcm16le",
+          "formatVersion": 1,
+          "playbackMaxSamples": 2400,
+          "sampleRateHz": 24000
+        },
+        "framingVersion": 1
+      },
+      "playbackEpoch": 0,
+      "session": {
+        "generation": 7,
+        "sessionId": "33333333-3333-4333-8333-333333333333",
+        "voiceChatRef": {
+          "instanceId": "11111111-1111-4111-8111-111111111111",
+          "voiceChatId": "22222222-2222-4222-8222-222222222222"
+        }
+      }
+    },
+    "name": "audio-connection-initial-epochs",
+    "schema": "VoiceAudioConnection",
+    "valid": true
+  },
+  {
+    "contract": "C-A",
+    "input": {
+      "captureEpoch": 0,
+      "connectionId": "66666666-6666-4666-8666-666666666666",
+      "negotiation": {
+        "directions": "capture",
+        "format": {
+          "captureBlockSamples": 480,
+          "channels": 1,
+          "codec": "pcm16le",
+          "formatVersion": 1,
+          "playbackMaxSamples": 2400,
+          "sampleRateHz": 24000
+        },
+        "framingVersion": 1
+      },
+      "playbackEpoch": 0,
+      "session": {
+        "generation": 7,
+        "sessionId": "33333333-3333-4333-8333-333333333333",
+        "voiceChatRef": {
+          "instanceId": "11111111-1111-4111-8111-111111111111",
+          "voiceChatId": "22222222-2222-4222-8222-222222222222"
+        }
+      }
+    },
+    "name": "audio-connection-rejects-unnegotiated-epoch",
+    "schema": "VoiceAudioConnection",
+    "valid": false
+  },
+  {
+    "contract": "C-A",
+    "input": {
+      "connectionId": "66666666-6666-4666-8666-666666666666",
+      "negotiation": {
+        "directions": "duplex",
+        "format": {
+          "captureBlockSamples": 480,
+          "channels": 1,
+          "codec": "pcm16le",
+          "formatVersion": 1,
+          "playbackMaxSamples": 2400,
+          "sampleRateHz": 24000
+        },
+        "framingVersion": 1
+      },
+      "playbackEpoch": 0,
+      "session": {
+        "generation": 7,
+        "sessionId": "33333333-3333-4333-8333-333333333333",
+        "voiceChatRef": {
+          "instanceId": "11111111-1111-4111-8111-111111111111",
+          "voiceChatId": "22222222-2222-4222-8222-222222222222"
+        }
+      }
+    },
+    "name": "audio-connection-missing-capture-epoch",
+    "schema": "VoiceAudioConnection",
+    "valid": false
+  },
+  {
+    "contract": "C-A",
+    "input": {
+      "captureEpoch": 0,
+      "connectionId": "66666666-6666-4666-8666-666666666666",
+      "negotiation": {
+        "directions": "duplex",
+        "format": {
+          "captureBlockSamples": 480,
+          "channels": 1,
+          "codec": "pcm16le",
+          "formatVersion": 1,
+          "playbackMaxSamples": 2400,
+          "sampleRateHz": 24000
+        },
+        "framingVersion": 1
+      },
+      "session": {
+        "generation": 7,
+        "sessionId": "33333333-3333-4333-8333-333333333333",
+        "voiceChatRef": {
+          "instanceId": "11111111-1111-4111-8111-111111111111",
+          "voiceChatId": "22222222-2222-4222-8222-222222222222"
+        }
+      }
+    },
+    "name": "audio-connection-missing-playback-epoch",
+    "schema": "VoiceAudioConnection",
+    "valid": false
+  },
+  {
+    "contract": "C-A",
+    "input": {
+      "captureEpoch": 0,
+      "connectionId": "66666666-6666-4666-8666-666666666666",
+      "negotiation": {
+        "directions": "playback",
+        "format": {
+          "captureBlockSamples": 480,
+          "channels": 1,
+          "codec": "pcm16le",
+          "formatVersion": 1,
+          "playbackMaxSamples": 2400,
+          "sampleRateHz": 24000
+        },
+        "framingVersion": 1
+      },
+      "playbackEpoch": 0,
+      "session": {
+        "generation": 7,
+        "sessionId": "33333333-3333-4333-8333-333333333333",
+        "voiceChatRef": {
+          "instanceId": "11111111-1111-4111-8111-111111111111",
+          "voiceChatId": "22222222-2222-4222-8222-222222222222"
+        }
+      }
+    },
+    "name": "audio-connection-rejects-unnegotiated-capture-epoch",
+    "schema": "VoiceAudioConnection",
+    "valid": false
+  },
+  {
+    "contract": "C-A",
+    "expected": {
+      "endpoint": "ws://127.0.0.1:8013/control",
+      "expiresAtMs": 61000,
+      "issuedAtMs": 1000,
+      "processStartId": "44444444-4444-4444-8444-444444444444"
+    },
+    "input": {
+      "endpoint": "ws://127.0.0.1:8013/control",
+      "expiresAtMs": 61000,
+      "issuedAtMs": 1000,
+      "processStartId": "44444444-4444-4444-8444-444444444444"
+    },
+    "name": "audio-pairing-binding",
+    "schema": "VoiceSidecarPairingBinding",
+    "valid": true
+  },
+  {
+    "contract": "C-A",
+    "input": {
+      "endpoint": "ws://127.0.0.1:8013/control",
+      "expiresAtMs": 61001,
+      "issuedAtMs": 1000,
+      "processStartId": "44444444-4444-4444-8444-444444444444"
+    },
+    "name": "audio-pairing-expiry-bound",
+    "schema": "VoiceSidecarPairingBinding",
+    "valid": false
+  },
+  {
+    "contract": "C-A",
+    "expected": {
+      "code": "bcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbc",
+      "kind": "redeemPairingCode",
+      "processStartId": "44444444-4444-4444-8444-444444444444"
+    },
+    "input": {
+      "code": "bcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbc",
+      "kind": "redeemPairingCode",
+      "processStartId": "44444444-4444-4444-8444-444444444444"
+    },
+    "name": "audio-pairing-canonical-handshake",
+    "schema": "VoiceSidecarPairingHandshake",
+    "valid": true
+  },
+  {
+    "contract": "C-A",
+    "input": {
+      "backendConnectionId": "55555555-5555-4555-8555-555555555555",
+      "code": "bcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbc",
+      "kind": "redeemPairingCode",
+      "processStartId": "44444444-4444-4444-8444-444444444444"
+    },
+    "name": "audio-pairing-no-client-connection-assertion",
+    "schema": "VoiceSidecarPairingHandshake",
+    "valid": false
+  },
+  {
+    "contract": "C-A",
+    "expected": {
+      "audio": {
+        "captureEpoch": 0,
+        "connectionId": "66666666-6666-4666-8666-666666666666",
+        "negotiation": {
+          "directions": "duplex",
+          "format": {
+            "captureBlockSamples": 480,
+            "channels": 1,
+            "codec": "pcm16le",
+            "formatVersion": 1,
+            "playbackMaxSamples": 2400,
+            "sampleRateHz": 24000
+          },
+          "framingVersion": 1
+        },
+        "playbackEpoch": 0,
+        "session": {
+          "generation": 7,
+          "sessionId": "33333333-3333-4333-8333-333333333333",
+          "voiceChatRef": {
+            "instanceId": "11111111-1111-4111-8111-111111111111",
+            "voiceChatId": "22222222-2222-4222-8222-222222222222"
+          }
+        }
+      },
+      "paired": {
+        "backendConnectionId": "55555555-5555-4555-8555-555555555555",
+        "endpoint": "ws://127.0.0.1:8013/control",
+        "processStartId": "44444444-4444-4444-8444-444444444444"
+      }
+    },
+    "input": {
+      "audio": {
+        "captureEpoch": 0,
+        "connectionId": "66666666-6666-4666-8666-666666666666",
+        "negotiation": {
+          "directions": "duplex",
+          "format": {
+            "captureBlockSamples": 480,
+            "channels": 1,
+            "codec": "pcm16le",
+            "formatVersion": 1,
+            "playbackMaxSamples": 2400,
+            "sampleRateHz": 24000
+          },
+          "framingVersion": 1
+        },
+        "playbackEpoch": 0,
+        "session": {
+          "generation": 7,
+          "sessionId": "33333333-3333-4333-8333-333333333333",
+          "voiceChatRef": {
+            "instanceId": "11111111-1111-4111-8111-111111111111",
+            "voiceChatId": "22222222-2222-4222-8222-222222222222"
+          }
+        }
+      },
+      "paired": {
+        "backendConnectionId": "55555555-5555-4555-8555-555555555555",
+        "endpoint": "ws://127.0.0.1:8013/control",
+        "processStartId": "44444444-4444-4444-8444-444444444444"
+      }
+    },
+    "name": "audio-sidecar-scoped-audio-binding",
+    "schema": "VoiceSidecarAudioBinding",
+    "valid": true
+  },
+  {
+    "contract": "C-A",
+    "input": {
+      "audio": {
+        "connectionId": "66666666-6666-4666-8666-666666666666",
+        "negotiation": {
+          "directions": "duplex",
+          "format": {
+            "captureBlockSamples": 480,
+            "channels": 1,
+            "codec": "pcm16le",
+            "formatVersion": 1,
+            "playbackMaxSamples": 2400,
+            "sampleRateHz": 24000
+          },
+          "framingVersion": 1
+        },
+        "playbackEpoch": 0,
+        "session": {
+          "generation": 7,
+          "sessionId": "33333333-3333-4333-8333-333333333333",
+          "voiceChatRef": {
+            "instanceId": "11111111-1111-4111-8111-111111111111",
+            "voiceChatId": "22222222-2222-4222-8222-222222222222"
+          }
+        }
+      },
+      "paired": {
+        "backendConnectionId": "55555555-5555-4555-8555-555555555555",
+        "endpoint": "ws://127.0.0.1:8013/control",
+        "processStartId": "44444444-4444-4444-8444-444444444444"
+      }
+    },
+    "name": "audio-sidecar-connection-missing-epoch",
+    "schema": "VoiceSidecarAudioBinding",
+    "valid": false
+  },
+  {
+    "contract": "C-A",
+    "input": {
+      "audio": {
+        "captureEpoch": 0,
+        "connectionId": "66666666-6666-4666-8666-666666666666",
+        "negotiation": {
+          "directions": "playback",
+          "format": {
+            "captureBlockSamples": 480,
+            "channels": 1,
+            "codec": "pcm16le",
+            "formatVersion": 1,
+            "playbackMaxSamples": 2400,
+            "sampleRateHz": 24000
+          },
+          "framingVersion": 1
+        },
+        "playbackEpoch": 0,
+        "session": {
+          "generation": 7,
+          "sessionId": "33333333-3333-4333-8333-333333333333",
+          "voiceChatRef": {
+            "instanceId": "11111111-1111-4111-8111-111111111111",
+            "voiceChatId": "22222222-2222-4222-8222-222222222222"
+          }
+        }
+      },
+      "paired": {
+        "backendConnectionId": "55555555-5555-4555-8555-555555555555",
+        "endpoint": "ws://127.0.0.1:8013/control",
+        "processStartId": "44444444-4444-4444-8444-444444444444"
+      }
+    },
+    "name": "audio-sidecar-connection-unnegotiated-epoch",
+    "schema": "VoiceSidecarAudioBinding",
+    "valid": false
+  },
+  {
+    "contract": "C-A",
+    "expected": "18446744073709551615",
+    "input": "18446744073709551615",
+    "name": "audio-unsigned-offset-max",
+    "schema": "VoiceAudioSampleOffset",
+    "valid": true
+  },
+  {
+    "contract": "C-A",
+    "input": "18446744073709551616",
+    "name": "audio-unsigned-offset-overflow",
+    "schema": "VoiceAudioSampleOffset",
+    "valid": false
+  },
+  {
+    "contract": "C-A",
+    "input": 9007199254740992,
+    "name": "audio-unsigned-offset-no-json-number",
+    "schema": "VoiceAudioSampleOffset",
+    "valid": false
+  },
+  {
+    "contract": "C-A",
+    "input": "01",
+    "name": "audio-unsigned-offset-no-leading-zero",
+    "schema": "VoiceAudioSampleOffset",
+    "valid": false
   }
 ]
