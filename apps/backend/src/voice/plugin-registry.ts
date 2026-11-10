@@ -55,6 +55,16 @@ export class VoicePluginRegistry {
     return plugin && profile ? { manifest: structuredClone(plugin.manifest), profile } : undefined;
   }
 
+  listProfiles() {
+    return [...this.installed.values()].flatMap(({ manifest }) =>
+      manifest.profiles.map(({ profileId, configSchemaVersion }) => ({
+        pluginId: manifest.pluginId,
+        profileId,
+        configSchemaVersion,
+      })),
+    );
+  }
+
   getManifest(pluginId: string): VoicePluginManifest | undefined {
     const manifest = this.installed.get(pluginId)?.manifest;
     return manifest && structuredClone(manifest);

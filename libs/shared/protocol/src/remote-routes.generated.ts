@@ -79,6 +79,8 @@ export const REMOTE_ROUTES: readonly (readonly [method: string, path: string])[]
   ['GET', '/api/transcribe/status'],
   ['POST', '/api/transcribe/stream'],
   ['GET', '/api/trust'],
+  ['POST', '/api/voice-routing/peer-capabilities'],
+  ['POST', '/api/voice-routing/peer-read'],
   ['GET', '/api/workspaces'],
   ['PATCH', '/api/workspaces'],
   ['POST', '/api/workspaces'],

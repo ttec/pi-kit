@@ -1,5 +1,7 @@
 import { Module } from '@nestjs/common';
 import { DbModule } from '../db/db.module';
+import { VoiceWorkAssignmentsRepository } from '../db/voice-work-assignments.repository';
+import { PeersModule } from '../peers/peers.module';
 import { SecretsModule } from '../secrets/secrets.module';
 import { VoiceSettingsModule } from '../voice-settings/voice-settings.module';
 import { PluginConfigService } from './plugin-config.service';
@@ -19,11 +21,22 @@ import { VoiceLivePluginRegistry } from './voice-live-plugin.service';
 import { ConversationRecordsService } from './conversation-records.service';
 import { AudioSessionController } from './audio-session.controller';
 import { AudioSessionService } from './audio-session.service';
+import { VoiceCatalogController } from './voice-catalog.controller';
+import { VoiceCatalogService } from './voice-catalog.service';
+import { VoiceRoutingController } from './voice-routing.controller';
+import { WorkRoutingService } from './work-routing.service';
 import { PipecatSettingsRegistration } from './pipecat-settings-registration';
 
 @Module({
-  imports: [DbModule, SecretsModule, VoiceSettingsModule, ThreadsModule],
-  controllers: [VoiceConfigController, VoiceLiveController, HistoryController, AudioSessionController],
+  imports: [DbModule, SecretsModule, VoiceSettingsModule, ThreadsModule, PeersModule],
+  controllers: [
+    VoiceConfigController,
+    VoiceLiveController,
+    HistoryController,
+    AudioSessionController,
+    VoiceCatalogController,
+    VoiceRoutingController,
+  ],
   providers: [
     VoicePluginRegistry,
     VoiceChatsService,
@@ -36,6 +49,9 @@ import { PipecatSettingsRegistration } from './pipecat-settings-registration';
     VoiceLivePluginRegistry,
     ConversationRecordsService,
     AudioSessionService,
+    VoiceCatalogService,
+    VoiceWorkAssignmentsRepository,
+    WorkRoutingService,
     PipecatSettingsRegistration,
     { provide: HISTORY_APPLICATION_READER, useExisting: VoiceHistoryReaderService },
   ],

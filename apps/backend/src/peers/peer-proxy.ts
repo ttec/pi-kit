@@ -10,6 +10,8 @@ import {
   isReviewedRemoteApi,
   REMOTE_RESPONSE_HEADER_BLOCK,
   WorkspaceSchema,
+  CHAT_HISTORY_LIMITS,
+  VOICE_ROUTING_LIMITS,
   type Workspace,
 } from '@pi-kit/protocol';
 import { z } from 'zod';
@@ -45,6 +47,10 @@ export class PeerProxy {
   private static checked(path: string, method: string): void {
     if (!isRemoteApiPath(path.split('?')[0]) || !isReviewedRemoteApi(path.split('?')[0], method))
       throw new ForbiddenException('This operation is unavailable through an instance connection.');
+  }
+
+  private static authenticatedPath(path: string): boolean {
+    return path.startsWith('/api/chat-history/') || path.startsWith('/api/voice-routing/peer-');
   }
 
   private static body(req: Request): Buffer | undefined {
@@ -98,7 +104,7 @@ export class PeerProxy {
       res.status(401).json({ error: 'Peer session renewal required' });
       return;
     }
-    const authority = path.startsWith('/api/chat-history/') ? authenticatedRequest(req) : undefined;
+    const authority = PeerProxy.authenticatedPath(path) ? authenticatedRequest(req) : undefined;
     await this.local(
       path,
       req,
@@ -122,7 +128,7 @@ export class PeerProxy {
       req,
       res,
       undefined,
-      path.startsWith('/api/chat-history/') ? authenticatedRequest(req) : undefined,
+      PeerProxy.authenticatedPath(path) ? authenticatedRequest(req) : undefined,
     );
   }
   private async local(
@@ -209,7 +215,44 @@ export class PeerProxy {
     assertCurrent: () => void,
     signal?: AbortSignal,
   ): Promise<{ status: number; value: unknown }> {
-    const path = '/api/chat-history/' + operation;
+    return this.boundedRead(
+      '/api/chat-history/' + operation,
+      CHAT_HISTORY_LIMITS.replyBytes,
+      peerId,
+      deviceId,
+      value,
+      assertCurrent,
+      signal,
+    );
+  }
+
+  voiceRouting(
+    peerId: string,
+    operation: 'peer-capabilities' | 'peer-read',
+    value: unknown,
+    assertCurrent: () => void,
+    signal: AbortSignal,
+  ): Promise<{ status: number; value: unknown }> {
+    return this.boundedRead(
+      '/api/voice-routing/' + operation,
+      VOICE_ROUTING_LIMITS.controlBytes,
+      peerId,
+      undefined,
+      value,
+      assertCurrent,
+      signal,
+    );
+  }
+
+  private async boundedRead(
+    path: string,
+    limit: number,
+    peerId: string,
+    deviceId: string | undefined,
+    value: unknown,
+    assertCurrent: () => void,
+    signal?: AbortSignal,
+  ): Promise<{ status: number; value: unknown }> {
     PeerProxy.checked(path, 'POST');
     assertCurrent();
     const peer = this.peers.target(peerId, deviceId);
@@ -234,7 +277,7 @@ export class PeerProxy {
         this.assertTarget(peer, deviceId);
         const buffer = Buffer.from(part as Uint8Array);
         bytes += buffer.length;
-        if (bytes > 1024 * 1024) throw new ServiceUnavailableException('History reply exceeds its limit.');
+        if (bytes > limit) throw new ServiceUnavailableException('Peer reply exceeds its limit.');
         buffers.push(buffer);
       }
       assertCurrent();
@@ -242,11 +285,11 @@ export class PeerProxy {
       const status = response.statusCode ?? 502;
       if (status !== 200) return { status, value: undefined };
       if (!/^application\/(?:json|[^;\s]+\+json)(?:;|$)/i.test(String(response.headers['content-type'])))
-        throw new ServiceUnavailableException('History reply is not JSON.');
+        throw new ServiceUnavailableException('Peer reply is not JSON.');
       return { status, value: JSON.parse(Buffer.concat(buffers).toString('utf8')) as unknown };
     } catch (error) {
       if (error instanceof PeerHttpError && (error.status === 401 || error.status === 403))
-        throw new ForbiddenException('The peer denied history access.');
+        throw new ForbiddenException('The peer denied access.');
       throw error;
     } finally {
       response?.destroy();

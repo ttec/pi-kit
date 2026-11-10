@@ -8005,6 +8005,192 @@ paths:
       summary: Interrupt playback on the current local audio connection
       tags:
         - voice audio
+  /api/voice-catalog/list:
+    post:
+      operationId: VoiceCatalog_list
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VoiceCatalogRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VoiceCatalogPage'
+        '400':
+          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: A local owner is required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: Read saved local voice chats and installed profile choices
+      tags:
+        - voice catalog
+  /api/voice-routing/read:
+    post:
+      operationId: VoiceRouting_read
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VoiceRoutingRead'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VoiceRoutingReadReply'
+        '400':
+          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: A local owner is required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: The source chat is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: Read work targets and assignments for a saved local voice chat
+      tags:
+        - voice routing
+  /api/voice-routing/select:
+    post:
+      operationId: VoiceRouting_select
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VoiceRoutingSelect'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SetCurrentChatReply'
+        '400':
+          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: A local owner and voice surface are required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: The source session is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Voice is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: Change the persistent work target of this live voice session
+      tags:
+        - voice routing
+  /api/voice-routing/peer-capabilities:
+    post:
+      operationId: VoiceRouting_capabilities
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GetChatCapabilitiesCall'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GetChatCapabilitiesReply'
+        '400':
+          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: An authenticated peer is required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: Read the routing operations available to an authenticated paired instance
+      tags:
+        - voice routing
+      x-remote: true
+  /api/voice-routing/peer-read:
+    post:
+      operationId: VoiceRouting_peerRead
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VoiceRoutingPeerCall'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VoiceRoutingPeerReply'
+        '400':
+          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: An authenticated peer is required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: The requested work target is outside this instance.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: Read work discovery information owned by this paired instance
+      tags:
+        - voice routing
+      x-remote: true
   /api/attendant:
     get:
       description: Returns the attendant's settings, what it did (newest first, with cost), today's spending and whether the cap is reached.
@@ -12401,6 +12587,181 @@ components:
         - path
         - dir
       additionalProperties: false
+    FindChatsCall:
+      type: object
+      properties:
+        v:
+          type: number
+          enum:
+            - 1
+        callId:
+          type: string
+          format: uuid
+          pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+        op:
+          type: string
+          enum:
+            - findChats
+        params:
+          $ref: '#/components/schemas/FindChatsParams'
+      required:
+        - v
+        - callId
+        - op
+        - params
+      additionalProperties: false
+    FindChatsParams:
+      type: object
+      properties:
+        query:
+          type: string
+        instanceId:
+          type: string
+          format: uuid
+          pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+        projectRef:
+          $ref: '#/components/schemas/VoiceRoutingProjectRef'
+        type:
+          type: string
+          enum:
+            - work
+            - voice
+        scope:
+          default: project
+          type: string
+          enum:
+            - project
+            - allProjects
+        cursor:
+          $ref: '#/components/schemas/VoiceCursor'
+      additionalProperties: false
+    FindChatsReply:
+      oneOf:
+        - type: object
+          properties:
+            v:
+              type: number
+              enum:
+                - 1
+            callId:
+              type: string
+              format: uuid
+              pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+            ok:
+              type: boolean
+              enum:
+                - true
+            result:
+              $ref: '#/components/schemas/VoiceChatsPage'
+          required:
+            - v
+            - callId
+            - ok
+            - result
+          additionalProperties: false
+        - type: object
+          properties:
+            v:
+              type: number
+              enum:
+                - 1
+            callId:
+              type: string
+              format: uuid
+              pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+            ok:
+              type: boolean
+              enum:
+                - false
+            error:
+              $ref: '#/components/schemas/VoiceContextFreeError'
+          required:
+            - v
+            - callId
+            - ok
+            - error
+          additionalProperties: false
+    FindProjectsCall:
+      type: object
+      properties:
+        v:
+          type: number
+          enum:
+            - 1
+        callId:
+          type: string
+          format: uuid
+          pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+        op:
+          type: string
+          enum:
+            - findProjects
+        params:
+          $ref: '#/components/schemas/FindProjectsParams'
+      required:
+        - v
+        - callId
+        - op
+        - params
+      additionalProperties: false
+    FindProjectsParams:
+      type: object
+      properties:
+        instanceId:
+          type: string
+          format: uuid
+          pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+        query:
+          type: string
+        cursor:
+          $ref: '#/components/schemas/VoiceCursor'
+      additionalProperties: false
+    FindProjectsReply:
+      oneOf:
+        - type: object
+          properties:
+            v:
+              type: number
+              enum:
+                - 1
+            callId:
+              type: string
+              format: uuid
+              pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+            ok:
+              type: boolean
+              enum:
+                - true
+            result:
+              $ref: '#/components/schemas/VoiceProjectsPage'
+          required:
+            - v
+            - callId
+            - ok
+            - result
+          additionalProperties: false
+        - type: object
+          properties:
+            v:
+              type: number
+              enum:
+                - 1
+            callId:
+              type: string
+              format: uuid
+              pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+            ok:
+              type: boolean
+              enum:
+                - false
+            error:
+              $ref: '#/components/schemas/VoiceContextFreeError'
+          required:
+            - v
+            - callId
+            - ok
+            - error
+          additionalProperties: false
     ForkThread:
       type: object
       properties:
@@ -12597,6 +12958,105 @@ components:
             - callId
             - ok
             - error
+          additionalProperties: false
+    GetChatStatusCall:
+      type: object
+      properties:
+        v:
+          type: number
+          enum:
+            - 1
+        callId:
+          type: string
+          format: uuid
+          pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+        op:
+          type: string
+          enum:
+            - getChatStatus
+        params:
+          $ref: '#/components/schemas/GetChatStatusParams'
+      required:
+        - v
+        - callId
+        - op
+        - params
+      additionalProperties: false
+    GetChatStatusParams:
+      type: object
+      properties:
+        chatRef:
+          $ref: '#/components/schemas/ChatRef'
+      required:
+        - chatRef
+      additionalProperties: false
+    GetChatStatusReply:
+      oneOf:
+        - type: object
+          properties:
+            v:
+              type: number
+              enum:
+                - 1
+            callId:
+              type: string
+              format: uuid
+              pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+            ok:
+              type: boolean
+              enum:
+                - true
+            result:
+              $ref: '#/components/schemas/GetChatStatusResult'
+          required:
+            - v
+            - callId
+            - ok
+            - result
+          additionalProperties: false
+        - type: object
+          properties:
+            v:
+              type: number
+              enum:
+                - 1
+            callId:
+              type: string
+              format: uuid
+              pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+            ok:
+              type: boolean
+              enum:
+                - false
+            error:
+              $ref: '#/components/schemas/VoiceContextFreeError'
+          required:
+            - v
+            - callId
+            - ok
+            - error
+          additionalProperties: false
+    GetChatStatusResult:
+      anyOf:
+        - type: object
+          properties:
+            chatRef:
+              $ref: '#/components/schemas/WorkChatRef'
+            status:
+              $ref: '#/components/schemas/VoiceWorkChatStatus'
+          required:
+            - chatRef
+            - status
+          additionalProperties: false
+        - type: object
+          properties:
+            chatRef:
+              $ref: '#/components/schemas/SavedVoiceChatRef'
+            status:
+              $ref: '#/components/schemas/VoiceSavedChatStatus'
+          required:
+            - chatRef
+            - status
           additionalProperties: false
     GetHistoryParams:
       type: object
@@ -13347,6 +13807,282 @@ components:
       required:
         - state
         - stale
+      additionalProperties: false
+    ListInstancesCall:
+      type: object
+      properties:
+        v:
+          type: number
+          enum:
+            - 1
+        callId:
+          type: string
+          format: uuid
+          pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+        op:
+          type: string
+          enum:
+            - listInstances
+        params:
+          $ref: '#/components/schemas/ListInstancesParams'
+      required:
+        - v
+        - callId
+        - op
+        - params
+      additionalProperties: false
+    ListInstancesParams:
+      type: object
+      properties:
+        cursor:
+          $ref: '#/components/schemas/VoiceCursor'
+      additionalProperties: false
+    ListInstancesReply:
+      oneOf:
+        - type: object
+          properties:
+            v:
+              type: number
+              enum:
+                - 1
+            callId:
+              type: string
+              format: uuid
+              pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+            ok:
+              type: boolean
+              enum:
+                - true
+            result:
+              $ref: '#/components/schemas/VoiceInstancesPage'
+          required:
+            - v
+            - callId
+            - ok
+            - result
+          additionalProperties: false
+        - type: object
+          properties:
+            v:
+              type: number
+              enum:
+                - 1
+            callId:
+              type: string
+              format: uuid
+              pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+            ok:
+              type: boolean
+              enum:
+                - false
+            error:
+              $ref: '#/components/schemas/VoiceContextFreeError'
+          required:
+            - v
+            - callId
+            - ok
+            - error
+          additionalProperties: false
+    ListWorkingChatsCall:
+      type: object
+      properties:
+        v:
+          type: number
+          enum:
+            - 1
+        callId:
+          type: string
+          format: uuid
+          pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+        op:
+          type: string
+          enum:
+            - listWorkingChats
+        params:
+          $ref: '#/components/schemas/ListWorkingChatsParams'
+      required:
+        - v
+        - callId
+        - op
+        - params
+      additionalProperties: false
+    ListWorkingChatsParams:
+      type: object
+      properties:
+        filter:
+          type: string
+          enum:
+            - visible
+            - inactive
+            - all
+        sourceVoiceChatRef:
+          $ref: '#/components/schemas/VoiceChatRef'
+        cursor:
+          $ref: '#/components/schemas/VoiceCursor'
+      required:
+        - filter
+      additionalProperties: false
+    ListWorkingChatsReply:
+      oneOf:
+        - type: object
+          properties:
+            v:
+              type: number
+              enum:
+                - 1
+            callId:
+              type: string
+              format: uuid
+              pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+            ok:
+              type: boolean
+              enum:
+                - true
+            result:
+              $ref: '#/components/schemas/VoiceAssignmentsPage'
+          required:
+            - v
+            - callId
+            - ok
+            - result
+          additionalProperties: false
+        - type: object
+          properties:
+            v:
+              type: number
+              enum:
+                - 1
+            callId:
+              type: string
+              format: uuid
+              pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+            ok:
+              type: boolean
+              enum:
+                - false
+            error:
+              $ref: '#/components/schemas/VoiceContextFreeError'
+          required:
+            - v
+            - callId
+            - ok
+            - error
+          additionalProperties: false
+    ListWorkModelsCall:
+      type: object
+      properties:
+        v:
+          type: number
+          enum:
+            - 1
+        callId:
+          type: string
+          format: uuid
+          pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+        op:
+          type: string
+          enum:
+            - listWorkModels
+        params:
+          $ref: '#/components/schemas/ListWorkModelsParams'
+      required:
+        - v
+        - callId
+        - op
+        - params
+      additionalProperties: false
+    ListWorkModelsParams:
+      type: object
+      properties:
+        projectRef:
+          $ref: '#/components/schemas/VoiceRoutingProjectRef'
+        query:
+          type: string
+      required:
+        - projectRef
+      additionalProperties: false
+    ListWorkModelsReply:
+      oneOf:
+        - type: object
+          properties:
+            v:
+              type: number
+              enum:
+                - 1
+            callId:
+              type: string
+              format: uuid
+              pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+            ok:
+              type: boolean
+              enum:
+                - true
+            result:
+              $ref: '#/components/schemas/ListWorkModelsResult'
+          required:
+            - v
+            - callId
+            - ok
+            - result
+          additionalProperties: false
+        - type: object
+          properties:
+            v:
+              type: number
+              enum:
+                - 1
+            callId:
+              type: string
+              format: uuid
+              pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+            ok:
+              type: boolean
+              enum:
+                - false
+            error:
+              $ref: '#/components/schemas/VoiceContextFreeError'
+          required:
+            - v
+            - callId
+            - ok
+            - error
+          additionalProperties: false
+    ListWorkModelsResult:
+      type: object
+      properties:
+        projectRef:
+          $ref: '#/components/schemas/VoiceRoutingProjectRef'
+        models:
+          type: array
+          items:
+            type: object
+            properties:
+              model:
+                $ref: '#/components/schemas/VoiceWorkModelRef'
+              name:
+                type: string
+                minLength: 1
+                maxLength: 131072
+              thinkingLevels:
+                type: array
+                items:
+                  type: string
+                  enum:
+                    - off
+                    - minimal
+                    - low
+                    - medium
+                    - high
+                    - xhigh
+                    - max
+            required:
+              - model
+              - name
+              - thinkingLevels
+            additionalProperties: false
+      required:
+        - projectRef
+        - models
       additionalProperties: false
     LiteLlmConnect:
       type: object
@@ -17813,6 +18549,91 @@ components:
           type: boolean
       required:
         - enabled
+    SetCurrentChatCall:
+      type: object
+      properties:
+        v:
+          type: number
+          enum:
+            - 1
+        callId:
+          type: string
+          format: uuid
+          pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+        op:
+          type: string
+          enum:
+            - setCurrentChat
+        params:
+          $ref: '#/components/schemas/SetCurrentChatParams'
+      required:
+        - v
+        - callId
+        - op
+        - params
+      additionalProperties: false
+    SetCurrentChatParams:
+      type: object
+      properties:
+        threadRef:
+          $ref: '#/components/schemas/VoiceThreadRef'
+      required:
+        - threadRef
+      additionalProperties: false
+    SetCurrentChatReply:
+      oneOf:
+        - type: object
+          properties:
+            v:
+              type: number
+              enum:
+                - 1
+            callId:
+              type: string
+              format: uuid
+              pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+            ok:
+              type: boolean
+              enum:
+                - true
+            result:
+              $ref: '#/components/schemas/SetCurrentChatResult'
+          required:
+            - v
+            - callId
+            - ok
+            - result
+          additionalProperties: false
+        - type: object
+          properties:
+            v:
+              type: number
+              enum:
+                - 1
+            callId:
+              type: string
+              format: uuid
+              pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+            ok:
+              type: boolean
+              enum:
+                - false
+            error:
+              $ref: '#/components/schemas/VoiceContextFreeError'
+          required:
+            - v
+            - callId
+            - ok
+            - error
+          additionalProperties: false
+    SetCurrentChatResult:
+      type: object
+      properties:
+        threadRef:
+          $ref: '#/components/schemas/VoiceThreadRef'
+      required:
+        - threadRef
+      additionalProperties: false
     SettingsModel:
       type: object
       properties:
@@ -20284,6 +21105,19 @@ components:
         - model
         - busy
       additionalProperties: false
+    VoiceAssignmentsPage:
+      type: object
+      properties:
+        items:
+          maxItems: 50
+          type: array
+          items:
+            $ref: '#/components/schemas/VoiceWorkAssignment'
+        nextCursor:
+          $ref: '#/components/schemas/VoiceCursor'
+      required:
+        - items
+      additionalProperties: false
     VoiceAudioFormat:
       type: object
       properties:
@@ -20517,6 +21351,102 @@ components:
         - operations
         - historySources
       additionalProperties: false
+    VoiceCatalogChat:
+      type: object
+      properties:
+        pluginId:
+          pattern: ^[A-Za-z][A-Za-z0-9._-]*$
+          $ref: '#/components/schemas/VoiceId'
+        profileId:
+          pattern: ^[A-Za-z][A-Za-z0-9._-]*$
+          $ref: '#/components/schemas/VoiceId'
+        configSchemaVersion:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740991
+        voiceChatRef:
+          $ref: '#/components/schemas/VoiceChatRef'
+        projectRef:
+          $ref: '#/components/schemas/ProjectRef'
+        title:
+          $ref: '#/components/schemas/VoiceId'
+        status:
+          anyOf:
+            - type: string
+              enum:
+                - starting
+                - connected
+                - ending
+                - ended
+                - failed
+            - type: string
+              enum:
+                - inactive
+        profileAvailable:
+          type: boolean
+        nextSessionPolicy:
+          $ref: '#/components/schemas/VoicePluginPolicy'
+      required:
+        - pluginId
+        - profileId
+        - configSchemaVersion
+        - voiceChatRef
+        - projectRef
+        - title
+        - status
+        - profileAvailable
+        - nextSessionPolicy
+      additionalProperties: false
+    VoiceCatalogPage:
+      type: object
+      properties:
+        chats:
+          maxItems: 50
+          type: array
+          items:
+            $ref: '#/components/schemas/VoiceCatalogChat'
+        profiles:
+          maxItems: 128
+          type: array
+          items:
+            $ref: '#/components/schemas/VoiceCatalogProfile'
+        paired:
+          type: boolean
+        next:
+          type: string
+          format: uuid
+          pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+      required:
+        - chats
+        - profiles
+        - paired
+      additionalProperties: false
+    VoiceCatalogProfile:
+      type: object
+      properties:
+        pluginId:
+          pattern: ^[A-Za-z][A-Za-z0-9._-]*$
+          $ref: '#/components/schemas/VoiceId'
+        profileId:
+          pattern: ^[A-Za-z][A-Za-z0-9._-]*$
+          $ref: '#/components/schemas/VoiceId'
+        configSchemaVersion:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740991
+      required:
+        - pluginId
+        - profileId
+        - configSchemaVersion
+      additionalProperties: false
+    VoiceCatalogRequest:
+      type: object
+      properties:
+        after:
+          type: string
+          format: uuid
+          pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+      additionalProperties: false
     VoiceChatRef:
       type: object
       properties:
@@ -20531,6 +21461,21 @@ components:
       required:
         - instanceId
         - voiceChatId
+      additionalProperties: false
+    VoiceChatsPage:
+      type: object
+      properties:
+        items:
+          maxItems: 50
+          type: array
+          items:
+            anyOf:
+              - $ref: '#/components/schemas/VoiceWorkChatHit'
+              - $ref: '#/components/schemas/VoiceSavedChatHit'
+        nextCursor:
+          $ref: '#/components/schemas/VoiceCursor'
+      required:
+        - items
       additionalProperties: false
     VoiceConfigCandidate:
       type: object
@@ -21284,6 +22229,19 @@ components:
       type: string
       minLength: 1
       maxLength: 256
+    VoiceInstancesPage:
+      type: object
+      properties:
+        items:
+          maxItems: 50
+          type: array
+          items:
+            $ref: '#/components/schemas/VoiceRoutingInstance'
+        nextCursor:
+          $ref: '#/components/schemas/VoiceCursor'
+      required:
+        - items
+      additionalProperties: false
     VoiceLiveEnd:
       type: object
       properties:
@@ -21414,6 +22372,21 @@ components:
         - fixedConfig
         - mutableConfig
       additionalProperties: false
+    VoicePluginPolicy:
+      type: object
+      properties:
+        inactivitySeconds:
+          type: integer
+          minimum: 30
+          maximum: 3600
+        countdownSeconds:
+          type: integer
+          minimum: 5
+          maximum: 120
+      required:
+        - inactivitySeconds
+        - countdownSeconds
+      additionalProperties: false
     VoicePluginSecretChanges:
       type: object
       propertyNames:
@@ -21465,6 +22438,169 @@ components:
         enum:
           - present
           - missing
+    VoiceProjectsPage:
+      type: object
+      properties:
+        items:
+          maxItems: 50
+          type: array
+          items:
+            $ref: '#/components/schemas/VoiceRoutingProject'
+        nextCursor:
+          $ref: '#/components/schemas/VoiceCursor'
+      required:
+        - items
+      additionalProperties: false
+    VoiceRoutingInstance:
+      type: object
+      properties:
+        instanceId:
+          type: string
+          format: uuid
+          pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+        name:
+          $ref: '#/components/schemas/VoiceRoutingInstanceName'
+      required:
+        - instanceId
+        - name
+      additionalProperties: false
+    VoiceRoutingInstanceName:
+      type: string
+      minLength: 1
+      maxLength: 80
+    VoiceRoutingPeerCall:
+      oneOf:
+        - $ref: '#/components/schemas/FindProjectsCall'
+        - $ref: '#/components/schemas/FindChatsCall'
+        - $ref: '#/components/schemas/GetChatStatusCall'
+        - $ref: '#/components/schemas/ListWorkModelsCall'
+    VoiceRoutingPeerReply:
+      anyOf:
+        - $ref: '#/components/schemas/FindProjectsReply'
+        - $ref: '#/components/schemas/FindChatsReply'
+        - $ref: '#/components/schemas/GetChatStatusReply'
+        - $ref: '#/components/schemas/ListWorkModelsReply'
+    VoiceRoutingProject:
+      type: object
+      properties:
+        projectRef:
+          $ref: '#/components/schemas/VoiceRoutingProjectRef'
+        instanceName:
+          $ref: '#/components/schemas/VoiceRoutingInstanceName'
+        name:
+          type: string
+          minLength: 1
+          maxLength: 131072
+      required:
+        - projectRef
+        - instanceName
+        - name
+      additionalProperties: false
+    VoiceRoutingProjectRef:
+      type: object
+      properties:
+        instanceId:
+          type: string
+          format: uuid
+          pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+        cwd:
+          type: string
+          minLength: 1
+          maxLength: 131072
+      required:
+        - instanceId
+        - cwd
+      additionalProperties: false
+    VoiceRoutingRead:
+      type: object
+      properties:
+        source:
+          $ref: '#/components/schemas/VoiceChatRef'
+        call:
+          oneOf:
+            - $ref: '#/components/schemas/ListInstancesCall'
+            - $ref: '#/components/schemas/FindChatsCall'
+            - $ref: '#/components/schemas/ListWorkingChatsCall'
+      required:
+        - source
+        - call
+      additionalProperties: false
+    VoiceRoutingReadReply:
+      anyOf:
+        - $ref: '#/components/schemas/ListInstancesReply'
+        - $ref: '#/components/schemas/FindChatsReply'
+        - $ref: '#/components/schemas/ListWorkingChatsReply'
+    VoiceRoutingSelect:
+      type: object
+      properties:
+        handle:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+          x-secret: true
+          writeOnly: true
+        session:
+          $ref: '#/components/schemas/SessionRef'
+        call:
+          $ref: '#/components/schemas/SetCurrentChatCall'
+      required:
+        - handle
+        - session
+        - call
+      additionalProperties: false
+    VoiceSavedChatHit:
+      type: object
+      properties:
+        chatRef:
+          $ref: '#/components/schemas/SavedVoiceChatRef'
+        status:
+          $ref: '#/components/schemas/VoiceSavedChatStatus'
+        projectRef:
+          $ref: '#/components/schemas/VoiceRoutingProjectRef'
+        instanceName:
+          $ref: '#/components/schemas/VoiceRoutingInstanceName'
+        projectName:
+          type: string
+          minLength: 1
+          maxLength: 131072
+        title:
+          type: string
+          minLength: 1
+          maxLength: 131072
+        summary:
+          type: string
+          minLength: 1
+          maxLength: 131072
+      required:
+        - chatRef
+        - status
+        - projectRef
+        - instanceName
+        - projectName
+        - title
+      additionalProperties: false
+    VoiceSavedChatStatus:
+      type: object
+      properties:
+        type:
+          type: string
+          enum:
+            - voice
+        state:
+          anyOf:
+            - type: string
+              enum:
+                - starting
+                - connected
+                - ending
+                - ended
+                - failed
+            - type: string
+              enum:
+                - inactive
+      required:
+        - type
+        - state
+      additionalProperties: false
     VoiceSessionHeartbeatEvent:
       type: object
       properties:
@@ -21976,6 +23112,188 @@ components:
         - instanceId
         - threadId
       additionalProperties: false
+    VoiceWorkAssignment:
+      oneOf:
+        - type: object
+          properties:
+            chat:
+              $ref: '#/components/schemas/VoiceWorkChatHit'
+            isCurrent:
+              type: boolean
+            use:
+              type: string
+              enum:
+                - selected
+            lastSuccessfulAction:
+              type: object
+              properties:
+                kind:
+                  type: string
+                  enum:
+                    - select
+                at:
+                  $ref: '#/components/schemas/VoiceDateTimeOutput'
+              required:
+                - kind
+                - at
+              additionalProperties: false
+          required:
+            - chat
+            - isCurrent
+            - use
+            - lastSuccessfulAction
+          additionalProperties: false
+        - type: object
+          properties:
+            chat:
+              $ref: '#/components/schemas/VoiceWorkChatHit'
+            isCurrent:
+              type: boolean
+            use:
+              type: string
+              enum:
+                - read
+            lastSuccessfulAction:
+              type: object
+              properties:
+                kind:
+                  type: string
+                  enum:
+                    - select
+                    - read
+                at:
+                  $ref: '#/components/schemas/VoiceDateTimeOutput'
+              required:
+                - kind
+                - at
+              additionalProperties: false
+          required:
+            - chat
+            - isCurrent
+            - use
+            - lastSuccessfulAction
+          additionalProperties: false
+        - type: object
+          properties:
+            chat:
+              $ref: '#/components/schemas/VoiceWorkChatHit'
+            isCurrent:
+              type: boolean
+            use:
+              type: string
+              enum:
+                - delegated
+            lastSuccessfulAction:
+              type: object
+              properties:
+                kind:
+                  type: string
+                  enum:
+                    - select
+                    - read
+                    - handoff
+                at:
+                  $ref: '#/components/schemas/VoiceDateTimeOutput'
+              required:
+                - kind
+                - at
+              additionalProperties: false
+            lastHandoff:
+              type: object
+              properties:
+                requestId:
+                  $ref: '#/components/schemas/WorkRequestId'
+                text:
+                  type: string
+                  minLength: 1
+                  maxLength: 65536
+                at:
+                  $ref: '#/components/schemas/VoiceDateTimeOutput'
+              required:
+                - requestId
+                - text
+                - at
+              additionalProperties: false
+          required:
+            - chat
+            - isCurrent
+            - use
+            - lastSuccessfulAction
+            - lastHandoff
+          additionalProperties: false
+    VoiceWorkChatHit:
+      type: object
+      properties:
+        chatRef:
+          $ref: '#/components/schemas/WorkChatRef'
+        status:
+          $ref: '#/components/schemas/VoiceWorkChatStatus'
+        projectRef:
+          $ref: '#/components/schemas/VoiceRoutingProjectRef'
+        instanceName:
+          $ref: '#/components/schemas/VoiceRoutingInstanceName'
+        projectName:
+          type: string
+          minLength: 1
+          maxLength: 131072
+        title:
+          type: string
+          minLength: 1
+          maxLength: 131072
+        summary:
+          type: string
+          minLength: 1
+          maxLength: 131072
+      required:
+        - chatRef
+        - status
+        - projectRef
+        - instanceName
+        - projectName
+        - title
+      additionalProperties: false
+    VoiceWorkChatStatus:
+      type: object
+      properties:
+        type:
+          type: string
+          enum:
+            - work
+        activity:
+          type: string
+          enum:
+            - idle
+            - running
+            - waiting
+        runActive:
+          type: boolean
+        queuedCount:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        lastRun:
+          type: string
+          enum:
+            - finished
+            - error
+            - aborted
+      required:
+        - type
+        - activity
+        - runActive
+        - queuedCount
+      additionalProperties: false
+    VoiceWorkModelRef:
+      type: object
+      properties:
+        provider:
+          $ref: '#/components/schemas/VoiceId'
+        id:
+          $ref: '#/components/schemas/VoiceId'
+      required:
+        - provider
+        - id
+      additionalProperties: false
     WatchEvent:
       oneOf:
         - type: object
@@ -22034,6 +23352,10 @@ components:
         - threadId
         - type
       additionalProperties: false
+    WorkRequestId:
+      type: string
+      format: uuid
+      pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
     Workspace:
       type: object
       properties:

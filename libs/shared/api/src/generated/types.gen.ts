@@ -597,6 +597,59 @@ export type FileNode = {
     missing?: boolean;
 };
 
+export type FindChatsCall = {
+    v: 1;
+    callId: string;
+    op: 'findChats';
+    params: FindChatsParams;
+};
+
+export type FindChatsParams = {
+    query?: string;
+    instanceId?: string;
+    projectRef?: VoiceRoutingProjectRef;
+    type?: 'work' | 'voice';
+    scope?: 'project' | 'allProjects';
+    cursor?: VoiceCursor;
+};
+
+export type FindChatsReply = {
+    v: 1;
+    callId: string;
+    ok: true;
+    result: VoiceChatsPage;
+} | {
+    v: 1;
+    callId: string;
+    ok: false;
+    error: VoiceContextFreeError;
+};
+
+export type FindProjectsCall = {
+    v: 1;
+    callId: string;
+    op: 'findProjects';
+    params: FindProjectsParams;
+};
+
+export type FindProjectsParams = {
+    instanceId?: string;
+    query?: string;
+    cursor?: VoiceCursor;
+};
+
+export type FindProjectsReply = {
+    v: 1;
+    callId: string;
+    ok: true;
+    result: VoiceProjectsPage;
+} | {
+    v: 1;
+    callId: string;
+    ok: false;
+    error: VoiceContextFreeError;
+};
+
 export type ForkThread = {
     cwd?: string;
     entryId?: string;
@@ -659,6 +712,37 @@ export type GetChatHistoryReply = {
     callId: string;
     ok: false;
     error: VoiceContextFreeError;
+};
+
+export type GetChatStatusCall = {
+    v: 1;
+    callId: string;
+    op: 'getChatStatus';
+    params: GetChatStatusParams;
+};
+
+export type GetChatStatusParams = {
+    chatRef: ChatRef;
+};
+
+export type GetChatStatusReply = {
+    v: 1;
+    callId: string;
+    ok: true;
+    result: GetChatStatusResult;
+} | {
+    v: 1;
+    callId: string;
+    ok: false;
+    error: VoiceContextFreeError;
+};
+
+export type GetChatStatusResult = {
+    chatRef: WorkChatRef;
+    status: VoiceWorkChatStatus;
+} | {
+    chatRef: SavedVoiceChatRef;
+    status: VoiceSavedChatStatus;
 };
 
 export type GetHistoryParams = {
@@ -884,6 +968,87 @@ export type LearnedVerification = {
     at?: number;
     summary?: string;
     stale: boolean;
+};
+
+export type ListInstancesCall = {
+    v: 1;
+    callId: string;
+    op: 'listInstances';
+    params: ListInstancesParams;
+};
+
+export type ListInstancesParams = {
+    cursor?: VoiceCursor;
+};
+
+export type ListInstancesReply = {
+    v: 1;
+    callId: string;
+    ok: true;
+    result: VoiceInstancesPage;
+} | {
+    v: 1;
+    callId: string;
+    ok: false;
+    error: VoiceContextFreeError;
+};
+
+export type ListWorkingChatsCall = {
+    v: 1;
+    callId: string;
+    op: 'listWorkingChats';
+    params: ListWorkingChatsParams;
+};
+
+export type ListWorkingChatsParams = {
+    filter: 'visible' | 'inactive' | 'all';
+    sourceVoiceChatRef?: VoiceChatRef;
+    cursor?: VoiceCursor;
+};
+
+export type ListWorkingChatsReply = {
+    v: 1;
+    callId: string;
+    ok: true;
+    result: VoiceAssignmentsPage;
+} | {
+    v: 1;
+    callId: string;
+    ok: false;
+    error: VoiceContextFreeError;
+};
+
+export type ListWorkModelsCall = {
+    v: 1;
+    callId: string;
+    op: 'listWorkModels';
+    params: ListWorkModelsParams;
+};
+
+export type ListWorkModelsParams = {
+    projectRef: VoiceRoutingProjectRef;
+    query?: string;
+};
+
+export type ListWorkModelsReply = {
+    v: 1;
+    callId: string;
+    ok: true;
+    result: ListWorkModelsResult;
+} | {
+    v: 1;
+    callId: string;
+    ok: false;
+    error: VoiceContextFreeError;
+};
+
+export type ListWorkModelsResult = {
+    projectRef: VoiceRoutingProjectRef;
+    models: Array<{
+        model: VoiceWorkModelRef;
+        name: string;
+        thinkingLevels: Array<'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'>;
+    }>;
 };
 
 export type LiteLlmConnect = {
@@ -2287,6 +2452,33 @@ export type SetComputerUse = {
     enabled: boolean;
 };
 
+export type SetCurrentChatCall = {
+    v: 1;
+    callId: string;
+    op: 'setCurrentChat';
+    params: SetCurrentChatParams;
+};
+
+export type SetCurrentChatParams = {
+    threadRef: VoiceThreadRef;
+};
+
+export type SetCurrentChatReply = {
+    v: 1;
+    callId: string;
+    ok: true;
+    result: SetCurrentChatResult;
+} | {
+    v: 1;
+    callId: string;
+    ok: false;
+    error: VoiceContextFreeError;
+};
+
+export type SetCurrentChatResult = {
+    threadRef: VoiceThreadRef;
+};
+
 export type SettingsModel = {
     provider: string;
     id: string;
@@ -3019,6 +3211,11 @@ export type VerifyPlan = {
     busy: boolean;
 };
 
+export type VoiceAssignmentsPage = {
+    items: Array<VoiceWorkAssignment>;
+    nextCursor?: VoiceCursor;
+};
+
 export type VoiceAudioFormat = {
     formatVersion: 1;
     codec: 'pcm16le';
@@ -3076,9 +3273,43 @@ export type VoiceCapabilities = {
     historySources: Array<'work' | 'voice'>;
 };
 
+export type VoiceCatalogChat = {
+    pluginId: VoiceId;
+    profileId: VoiceId;
+    configSchemaVersion: number;
+    voiceChatRef: VoiceChatRef;
+    projectRef: ProjectRef;
+    title: VoiceId;
+    status: 'starting' | 'connected' | 'ending' | 'ended' | 'failed' | 'inactive';
+    profileAvailable: boolean;
+    nextSessionPolicy: VoicePluginPolicy;
+};
+
+export type VoiceCatalogPage = {
+    chats: Array<VoiceCatalogChat>;
+    profiles: Array<VoiceCatalogProfile>;
+    paired: boolean;
+    next?: string;
+};
+
+export type VoiceCatalogProfile = {
+    pluginId: VoiceId;
+    profileId: VoiceId;
+    configSchemaVersion: number;
+};
+
+export type VoiceCatalogRequest = {
+    after?: string;
+};
+
 export type VoiceChatRef = {
     instanceId: string;
     voiceChatId: string;
+};
+
+export type VoiceChatsPage = {
+    items: Array<VoiceWorkChatHit | VoiceSavedChatHit>;
+    nextCursor?: VoiceCursor;
 };
 
 export type VoiceConfigCandidate = {
@@ -3276,6 +3507,11 @@ export type VoiceEndSessionResult = {
 
 export type VoiceId = string;
 
+export type VoiceInstancesPage = {
+    items: Array<VoiceRoutingInstance>;
+    nextCursor?: VoiceCursor;
+};
+
 export type VoiceLiveEnd = {
     session: SessionRef;
     call: VoiceEndSessionCall;
@@ -3322,6 +3558,11 @@ export type VoicePluginConfigValues = {
     };
 };
 
+export type VoicePluginPolicy = {
+    inactivitySeconds: number;
+    countdownSeconds: number;
+};
+
 export type VoicePluginSecretChanges = {
     [key in VoiceId]?: {
         action: 'keep';
@@ -3334,6 +3575,60 @@ export type VoicePluginSecretChanges = {
 
 export type VoicePluginSecretStatus = {
     [key in VoiceId]?: 'present' | 'missing';
+};
+
+export type VoiceProjectsPage = {
+    items: Array<VoiceRoutingProject>;
+    nextCursor?: VoiceCursor;
+};
+
+export type VoiceRoutingInstance = {
+    instanceId: string;
+    name: VoiceRoutingInstanceName;
+};
+
+export type VoiceRoutingInstanceName = string;
+
+export type VoiceRoutingPeerCall = FindProjectsCall | FindChatsCall | GetChatStatusCall | ListWorkModelsCall;
+
+export type VoiceRoutingPeerReply = FindProjectsReply | FindChatsReply | GetChatStatusReply | ListWorkModelsReply;
+
+export type VoiceRoutingProject = {
+    projectRef: VoiceRoutingProjectRef;
+    instanceName: VoiceRoutingInstanceName;
+    name: string;
+};
+
+export type VoiceRoutingProjectRef = {
+    instanceId: string;
+    cwd: string;
+};
+
+export type VoiceRoutingRead = {
+    source: VoiceChatRef;
+    call: ListInstancesCall | FindChatsCall | ListWorkingChatsCall;
+};
+
+export type VoiceRoutingReadReply = ListInstancesReply | FindChatsReply | ListWorkingChatsReply;
+
+export type VoiceRoutingSelect = {
+    session: SessionRef;
+    call: SetCurrentChatCall;
+};
+
+export type VoiceSavedChatHit = {
+    chatRef: SavedVoiceChatRef;
+    status: VoiceSavedChatStatus;
+    projectRef: VoiceRoutingProjectRef;
+    instanceName: VoiceRoutingInstanceName;
+    projectName: string;
+    title: string;
+    summary?: string;
+};
+
+export type VoiceSavedChatStatus = {
+    type: 'voice';
+    state: 'starting' | 'connected' | 'ending' | 'ended' | 'failed' | 'inactive';
 };
 
 export type VoiceSessionHeartbeatEvent = {
@@ -3482,6 +3777,60 @@ export type VoiceThreadRef = {
     threadId: VoiceId;
 };
 
+export type VoiceWorkAssignment = {
+    chat: VoiceWorkChatHit;
+    isCurrent: boolean;
+    use: 'selected';
+    lastSuccessfulAction: {
+        kind: 'select';
+        at: VoiceDateTimeOutput;
+    };
+} | {
+    chat: VoiceWorkChatHit;
+    isCurrent: boolean;
+    use: 'read';
+    lastSuccessfulAction: {
+        kind: 'select' | 'read';
+        at: VoiceDateTimeOutput;
+    };
+} | {
+    chat: VoiceWorkChatHit;
+    isCurrent: boolean;
+    use: 'delegated';
+    lastSuccessfulAction: {
+        kind: 'select' | 'read' | 'handoff';
+        at: VoiceDateTimeOutput;
+    };
+    lastHandoff: {
+        requestId: WorkRequestId;
+        text: string;
+        at: VoiceDateTimeOutput;
+    };
+};
+
+export type VoiceWorkChatHit = {
+    chatRef: WorkChatRef;
+    status: VoiceWorkChatStatus;
+    projectRef: VoiceRoutingProjectRef;
+    instanceName: VoiceRoutingInstanceName;
+    projectName: string;
+    title: string;
+    summary?: string;
+};
+
+export type VoiceWorkChatStatus = {
+    type: 'work';
+    activity: 'idle' | 'running' | 'waiting';
+    runActive: boolean;
+    queuedCount: number;
+    lastRun?: 'finished' | 'error' | 'aborted';
+};
+
+export type VoiceWorkModelRef = {
+    provider: VoiceId;
+    id: VoiceId;
+};
+
 export type WatchEvent = {
     type: 'ready';
 } | {
@@ -3499,6 +3848,8 @@ export type WorkChatRef = {
     threadId: VoiceId;
     type: 'work';
 };
+
+export type WorkRequestId = string;
 
 export type Workspace = {
     instanceId?: string;
@@ -3773,6 +4124,12 @@ export type VoicePluginSecretChangesWritable = {
 
 export type VoicePluginSecretStatusWritable = {
     [key in VoiceId]?: 'present' | 'missing';
+};
+
+export type VoiceRoutingSelectWritable = {
+    handle: string;
+    session: SessionRef;
+    call: SetCurrentChatCall;
 };
 
 export type VoiceStartSessionCallWritable = {
@@ -10863,6 +11220,167 @@ export type AudioSessionInterruptResponses = {
 };
 
 export type AudioSessionInterruptResponse = AudioSessionInterruptResponses[keyof AudioSessionInterruptResponses];
+
+export type VoiceCatalogListData = {
+    body: VoiceCatalogRequest;
+    path?: never;
+    query?: never;
+    url: '/api/voice-catalog/list';
+};
+
+export type VoiceCatalogListErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * A local owner is required.
+     */
+    401: Problem;
+};
+
+export type VoiceCatalogListError = VoiceCatalogListErrors[keyof VoiceCatalogListErrors];
+
+export type VoiceCatalogListResponses = {
+    /**
+     * OK
+     */
+    200: VoiceCatalogPage;
+};
+
+export type VoiceCatalogListResponse = VoiceCatalogListResponses[keyof VoiceCatalogListResponses];
+
+export type VoiceRoutingReadData = {
+    body: VoiceRoutingRead;
+    path?: never;
+    query?: never;
+    url: '/api/voice-routing/read';
+};
+
+export type VoiceRoutingReadErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * A local owner is required.
+     */
+    401: Problem;
+    /**
+     * The source chat is unavailable.
+     */
+    403: Problem;
+};
+
+export type VoiceRoutingReadError = VoiceRoutingReadErrors[keyof VoiceRoutingReadErrors];
+
+export type VoiceRoutingReadResponses = {
+    /**
+     * OK
+     */
+    200: VoiceRoutingReadReply;
+};
+
+export type VoiceRoutingReadResponse = VoiceRoutingReadResponses[keyof VoiceRoutingReadResponses];
+
+export type VoiceRoutingSelectData = {
+    body: VoiceRoutingSelectWritable;
+    path?: never;
+    query?: never;
+    url: '/api/voice-routing/select';
+};
+
+export type VoiceRoutingSelectErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * A local owner and voice surface are required.
+     */
+    401: Problem;
+    /**
+     * The source session is unavailable.
+     */
+    403: Problem;
+    /**
+     * Voice is unavailable.
+     */
+    503: Problem;
+};
+
+export type VoiceRoutingSelectError = VoiceRoutingSelectErrors[keyof VoiceRoutingSelectErrors];
+
+export type VoiceRoutingSelectResponses = {
+    /**
+     * OK
+     */
+    200: SetCurrentChatReply;
+};
+
+export type VoiceRoutingSelectResponse = VoiceRoutingSelectResponses[keyof VoiceRoutingSelectResponses];
+
+export type VoiceRoutingCapabilitiesData = {
+    body: GetChatCapabilitiesCall;
+    path?: never;
+    query?: never;
+    url: '/api/voice-routing/peer-capabilities';
+};
+
+export type VoiceRoutingCapabilitiesErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * An authenticated peer is required.
+     */
+    401: Problem;
+};
+
+export type VoiceRoutingCapabilitiesError = VoiceRoutingCapabilitiesErrors[keyof VoiceRoutingCapabilitiesErrors];
+
+export type VoiceRoutingCapabilitiesResponses = {
+    /**
+     * OK
+     */
+    200: GetChatCapabilitiesReply;
+};
+
+export type VoiceRoutingCapabilitiesResponse = VoiceRoutingCapabilitiesResponses[keyof VoiceRoutingCapabilitiesResponses];
+
+export type VoiceRoutingPeerReadData = {
+    body: VoiceRoutingPeerCall;
+    path?: never;
+    query?: never;
+    url: '/api/voice-routing/peer-read';
+};
+
+export type VoiceRoutingPeerReadErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * An authenticated peer is required.
+     */
+    401: Problem;
+    /**
+     * The requested work target is outside this instance.
+     */
+    403: Problem;
+};
+
+export type VoiceRoutingPeerReadError = VoiceRoutingPeerReadErrors[keyof VoiceRoutingPeerReadErrors];
+
+export type VoiceRoutingPeerReadResponses = {
+    /**
+     * OK
+     */
+    200: VoiceRoutingPeerReply;
+};
+
+export type VoiceRoutingPeerReadResponse = VoiceRoutingPeerReadResponses[keyof VoiceRoutingPeerReadResponses];
 
 export type AttendantStatusData = {
     body?: never;
