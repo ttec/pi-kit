@@ -3422,6 +3422,11 @@ export type VoiceCatalogChat = {
     title: VoiceId;
     status: 'starting' | 'connected' | 'ending' | 'ended' | 'failed' | 'inactive';
     profileAvailable: boolean;
+    modelMetadata?: {
+        voiceModel?: VoiceId;
+        model: VoiceId;
+        reasoningEffort?: 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh';
+    };
     nextSessionPolicy: VoicePluginPolicy;
 };
 
@@ -3667,6 +3672,7 @@ export type VoiceLiveStart = {
 
 export type VoiceLiveStatus = {
     status?: SessionStatusView;
+    workTargetRevision?: string;
 };
 
 export type VoiceLiveStatusRequest = {

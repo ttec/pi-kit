@@ -22430,6 +22430,25 @@ components:
                 - inactive
         profileAvailable:
           type: boolean
+        modelMetadata:
+          type: object
+          properties:
+            voiceModel:
+              $ref: '#/components/schemas/VoiceId'
+            model:
+              $ref: '#/components/schemas/VoiceId'
+            reasoningEffort:
+              type: string
+              enum:
+                - none
+                - minimal
+                - low
+                - medium
+                - high
+                - xhigh
+          required:
+            - model
+          additionalProperties: false
         nextSessionPolicy:
           $ref: '#/components/schemas/VoicePluginPolicy'
       required:
@@ -23338,6 +23357,9 @@ components:
       properties:
         status:
           $ref: '#/components/schemas/SessionStatusView'
+        workTargetRevision:
+          type: string
+          pattern: ^[a-f0-9]{64}$
       additionalProperties: false
     VoiceLiveStatusRequest:
       type: object

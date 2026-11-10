@@ -1,4 +1,4 @@
-import { DestroyRef, Injectable, inject } from '@angular/core';
+import { DestroyRef, Injectable, inject, signal } from '@angular/core';
 import {
   ApiClient,
   historyRead,
@@ -80,10 +80,16 @@ export class VoiceDesktopSurface {
   }
 }
 
+@Injectable({ providedIn: 'root' })
+export class VoiceWorkTargetObservation {
+  readonly current = signal<{ session: SessionRef; revision: string } | undefined>(undefined);
+}
+
 @Injectable()
 export class DesktopVoiceConversationControl extends VoiceConversationControl {
   private readonly api = inject(ApiClient);
   private readonly surface = inject(VoiceDesktopSurface);
+  private readonly workTarget = inject(VoiceWorkTargetObservation);
 
   override async start(params: Parameters<VoiceConversationControl['start']>[0], signal: AbortSignal) {
     const { handle, surfaceId } = await this.surface.open(signal);
@@ -138,7 +144,9 @@ export class DesktopVoiceConversationControl extends VoiceConversationControl {
     const reply = VoiceLiveStatusSchema.parse(
       await unwrap(voiceLiveHeartbeat({ client: this.api.client, body: { handle, event }, signal })),
     );
+    signal.throwIfAborted();
     this.surface.renew(handle, sentAt);
+    if (reply.workTargetRevision) this.workTarget.current.set({ session, revision: reply.workTargetRevision });
     return reply.status;
   }
 

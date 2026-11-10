@@ -169,6 +169,13 @@ export class WorkRoutingService {
     this.assignments.record(authority, chat, 'read', current);
   }
 
+  currentTargetRevision(source: VoiceChatRef): string {
+    const current = this.assignments.current(source);
+    return createHash('sha256')
+      .update(JSON.stringify(current ? [current.chat.chatRef, current.lastSuccessfulAction.at] : null))
+      .digest('hex');
+  }
+
   private async route(call: RoutingCall, context: WorkRoutingContext): Promise<RoutingSuccess> {
     const local = this.instance.instanceId;
     switch (call.op) {

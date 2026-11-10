@@ -35,5 +35,11 @@ export const VoiceLiveStatusRequestSchema = z
   .strictObject({ handle, voiceChatRef: VoiceChatRefSchema })
   .meta({ id: 'VoiceLiveStatusRequest' });
 export const VoiceLiveStatusSchema = z
-  .strictObject({ status: SessionStatusViewSchema.optional() })
+  .strictObject({
+    status: SessionStatusViewSchema.optional(),
+    workTargetRevision: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/)
+      .optional(),
+  })
   .meta({ id: 'VoiceLiveStatus' });

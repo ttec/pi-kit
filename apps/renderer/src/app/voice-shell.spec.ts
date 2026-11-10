@@ -16,7 +16,7 @@ import {
 import { VoiceSettingsSources } from '@pi-kit/settings/api';
 import { OpenWorkbench, ThreadsStore } from '@pi-kit/threads/api';
 import { ShellStore } from './shell.store';
-import { VoiceDesktopSurface } from './voice-conversation-adapters';
+import { VoiceDesktopSurface, VoiceWorkTargetObservation } from './voice-conversation-adapters';
 import { VoiceShell } from './voice-shell';
 import { VoiceShellCatalog } from './voice-shell-catalog';
 import { DesktopVoiceWorkRouting } from './voice-work-routing';
@@ -25,6 +25,7 @@ import type { z } from 'zod';
 const owner = '11111111-1111-4111-8111-111111111111';
 const peer = '22222222-2222-4222-8222-222222222222';
 const ref: VoiceChatRef = { instanceId: owner, voiceChatId: '33333333-3333-4333-8333-333333333333' };
+const session = { sessionId: '44444444-4444-4444-8444-444444444444', generation: 1, voiceChatRef: ref };
 const threadRef = { instanceId: owner, threadId: 'existing-work' };
 const workChat = {
   chatRef: { type: 'work', ...threadRef },
@@ -50,9 +51,11 @@ describe('desktop voice shell', () => {
   const navigate = vi.fn();
   const start = vi.fn();
   const closePanel = vi.fn();
+  const active = signal({ session });
   let hasPersistentTarget = false;
+  let pauseVisibleAssignments: Promise<void> | undefined;
   const createWork = vi.fn<(body: z.input<typeof VoiceRoutingCreateSchema>) => unknown>();
-  const readRouting = vi.fn(({ call }: { call: { op: string; callId: string; params: { filter?: string } } }) => ({
+  const routingReply = ({ call }: { call: { op: string; callId: string; params: { filter?: string } } }) => ({
     v: 1,
     ok: true,
     callId: call.callId,
@@ -73,11 +76,17 @@ describe('desktop voice shell', () => {
                 ]
               : [],
     },
-  }));
+  });
+  const readRouting = vi.fn(async (body: Parameters<typeof routingReply>[0]) => {
+    if (body.call.op === 'listWorkingChats' && body.call.params.filter === 'visible') await pauseVisibleAssignments;
+    return routingReply(body);
+  });
 
   beforeEach(() => {
     vi.clearAllMocks();
+    active.set({ session });
     hasPersistentTarget = false;
+    pauseVisibleAssignments = undefined;
     TestBed.configureTestingModule({
       providers: [
         VoiceShell,
@@ -90,7 +99,7 @@ describe('desktop voice shell', () => {
         {
           provide: VoiceConversationStore,
           useValue: {
-            active: signal({ session: { voiceChatRef: ref } }),
+            active,
             phase: signal('connected'),
             savedView: signal({ ref }),
             openVoiceChat,
@@ -126,6 +135,56 @@ describe('desktop voice shell', () => {
         call: expect.objectContaining({ op: 'findChats', params: expect.objectContaining({ instanceId: owner }) }),
       }),
     );
+  });
+
+  it('refreshes the saved target only when the current session reports a new target revision', async () => {
+    const routing = TestBed.inject(DesktopVoiceWorkRouting);
+    const observation = TestBed.inject(VoiceWorkTargetObservation);
+    TestBed.tick();
+    await vi.waitFor(() => expect(routing.activity(ref).access).toBe('ready'));
+    readRouting.mockClear();
+    hasPersistentTarget = true;
+    observation.current.set({ session: { ...session, generation: 2 }, revision: 'a'.repeat(64) });
+    TestBed.tick();
+    expect(readRouting).not.toHaveBeenCalled();
+
+    observation.current.set({ session, revision: 'a'.repeat(64) });
+    TestBed.tick();
+    await vi.waitFor(() => expect(routing.activity(ref).target).toEqual({ status: 'ready', chat: workChat }));
+    readRouting.mockClear();
+    observation.current.set({ session, revision: 'a'.repeat(64) });
+    TestBed.tick();
+    expect(readRouting).not.toHaveBeenCalled();
+  });
+
+  it('ignores an in-flight target refresh after takeover of the same voice chat', async () => {
+    const routing = TestBed.inject(DesktopVoiceWorkRouting);
+    const observation = TestBed.inject(VoiceWorkTargetObservation);
+    TestBed.tick();
+    await vi.waitFor(() => expect(routing.activity(ref).access).toBe('ready'));
+    readRouting.mockClear();
+    const refresh = vi.spyOn(routing, 'refresh');
+    hasPersistentTarget = true;
+    let release!: () => void;
+    pauseVisibleAssignments = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    observation.current.set({ session, revision: 'a'.repeat(64) });
+    TestBed.tick();
+    await vi.waitFor(() =>
+      expect(readRouting).toHaveBeenCalledWith(
+        expect.objectContaining({
+          call: expect.objectContaining({
+            op: 'listWorkingChats',
+            params: expect.objectContaining({ filter: 'visible' }),
+          }),
+        }),
+      ),
+    );
+    active.set({ session: { ...session, generation: 2 } });
+    release();
+    await expect(refresh.mock.results[0].value).resolves.toBe(false);
+    expect(routing.activity(ref).target.status).toBe('none');
   });
 
   it('checks an uncertain work-chat creation with the original request and title', async () => {

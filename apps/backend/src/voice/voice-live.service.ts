@@ -392,15 +392,18 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
     try {
       const runtime = this.runtime(surface, input.event.session);
       const prior = runtime.heartbeat;
+      const source = runtime.authority.session.voiceChatRef;
+      let status;
       if (prior && input.event.seq <= prior.seq) {
         if (input.event.seq !== prior.seq || input.event.eventId !== prior.eventId)
           throw new VoiceWriteRejected('stale');
-        return VoiceLiveStatusSchema.parse({ status: this.sessions.status(runtime.authority.session.voiceChatRef) });
+        status = this.sessions.status(source);
+      } else {
+        runtime.heartbeat = { seq: input.event.seq, eventId: input.event.eventId };
+        status = this.sessions.heartbeat(runtime.authority);
+        this.reconcile();
       }
-      runtime.heartbeat = { seq: input.event.seq, eventId: input.event.eventId };
-      const status = this.sessions.heartbeat(runtime.authority);
-      this.reconcile();
-      return VoiceLiveStatusSchema.parse({ status });
+      return VoiceLiveStatusSchema.parse({ status, workTargetRevision: this.routing.currentTargetRevision(source) });
     } catch (error) {
       if (error instanceof VoiceWriteRejected) throw new ConflictException('The voice session is no longer active.');
       throw error;
@@ -617,6 +620,7 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
       if (!this.workActions) return;
       const result = await this.workActions.execute(lease, controller.signal, turn, intent?.op);
       if (result.status === 'instructionRequired') return;
+      if (result.op === 'focus' && result.status === 'done') return;
       const title = result.title && this.workDisplayText(runtime, result.title, 200);
       const delivery = result.delivery?.status;
       const outcome =

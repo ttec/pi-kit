@@ -42,7 +42,7 @@ import {
   type VoiceWorkProposal,
 } from '@pi-kit/protocol';
 import type { z } from 'zod';
-import { VoiceDesktopSurface } from './voice-conversation-adapters';
+import { VoiceDesktopSurface, VoiceWorkTargetObservation } from './voice-conversation-adapters';
 import { VoiceShell } from './voice-shell';
 
 const emptyActivity = {
@@ -72,9 +72,27 @@ export class DesktopVoiceWorkRouting extends VoiceWorkRouting {
   private readonly surface = inject(VoiceDesktopSurface);
   private readonly voice = inject(VoiceConversationStore);
   private readonly shell = inject(VoiceShell);
+  private readonly workTarget = inject(VoiceWorkTargetObservation);
   private readonly selected = computed(() => this.voice.savedView()?.ref, {
     equal: (before, after) => before === after || (!!after && sameVoiceRef(before, after)),
   });
+  private readonly selectedTargetObservation = computed(
+    () => {
+      const observation = this.workTarget.current();
+      const session = this.voice.active()?.session;
+      if (
+        !observation ||
+        !session ||
+        observation.session.sessionId !== session.sessionId ||
+        observation.session.generation !== session.generation ||
+        !sameVoiceRef(observation.session.voiceChatRef, session.voiceChatRef) ||
+        !sameVoiceRef(this.selected(), session.voiceChatRef)
+      )
+        return undefined;
+      return { session, revision: observation.revision };
+    },
+    { equal: (before, after) => before?.session === after?.session && before?.revision === after?.revision },
+  );
   private readonly state = signal<{ ref: VoiceChatRef; work: WorkCatalog } | undefined>(undefined);
   private readonly handoffs = signal<VoiceHandoff[]>([]);
   private readonly creations = signal(new Map<string, { requestId: string; view: VoiceWorkCreation }>());
@@ -106,6 +124,13 @@ export class DesktopVoiceWorkRouting extends VoiceWorkRouting {
       untracked(() => {
         if (ref) this.refresh(ref);
         else this.request?.abort();
+      });
+    });
+    effect(() => {
+      const observation = this.selectedTargetObservation();
+      if (!observation) return;
+      untracked(() => {
+        void this.refresh(observation.session.voiceChatRef, () => this.selectedTargetObservation() === observation);
       });
     });
     effect((onCleanup) => {
@@ -222,20 +247,26 @@ export class DesktopVoiceWorkRouting extends VoiceWorkRouting {
     };
   }
 
-  override async refresh(ref: VoiceChatRef): Promise<boolean> {
+  override async refresh(ref: VoiceChatRef, observationIsCurrent?: () => boolean): Promise<boolean> {
     if (!sameVoiceRef(this.voice.savedView()?.ref, ref)) return false;
     this.request?.abort();
     const request = (this.request = new AbortController());
     const signal = AbortSignal.any([this.lifetime.signal, request.signal, AbortSignal.timeout(20_000)]);
-    this.state.set({ ref, work: { ...emptyActivity, access: 'loading' } });
+    if (!observationIsCurrent || !sameVoiceRef(this.state()?.ref, ref))
+      this.state.set({ ref, work: { ...emptyActivity, access: 'loading' } });
     try {
       const work = await this.load(ref, signal);
       signal.throwIfAborted();
-      if (!sameVoiceRef(this.voice.savedView()?.ref, ref)) return false;
+      if (!sameVoiceRef(this.voice.savedView()?.ref, ref) || observationIsCurrent?.() === false) return false;
       this.state.set({ ref, work });
       return work.access === 'ready' && (work.target.status === 'ready' || work.target.status === 'none');
     } catch {
-      if (this.request === request && !request.signal.aborted && !this.lifetime.signal.aborted)
+      if (
+        this.request === request &&
+        !request.signal.aborted &&
+        !this.lifetime.signal.aborted &&
+        observationIsCurrent?.() !== false
+      )
         this.state.set({ ref, work: { ...emptyActivity, access: 'unavailable' } });
       return false;
     }

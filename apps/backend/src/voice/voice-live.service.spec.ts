@@ -11,6 +11,7 @@ import { Global, Module } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { Reflector } from '@nestjs/core';
 import { z } from 'zod';
+import { Subject } from 'rxjs';
 import { MemorySecretStore } from '@pi-kit/secret-store';
 import { voiceLiveStart, voiceLiveSurface } from '@pi-kit/api/generated';
 import {
@@ -58,7 +59,14 @@ import { ThreadsService } from '../threads/threads.service';
 import { VOICE_ROUTING_PEER_CONTRACTS, VoiceRoutingPeer } from './voice-routing-peer.service';
 import { WorkChatCreationService } from './work-chat-creation.service';
 import { WorkRoutingService } from './work-routing.service';
-import type { VoiceWorkActions } from './voice-work-actions.service';
+import { VoiceWorkActions } from './voice-work-actions.service';
+import { VoiceWorkDelivery } from './voice-work-delivery';
+import { WorkDeliveriesRepository } from '../db/work-deliveries.repository';
+import { WorkDeliveryContinuityService } from '../db/work-delivery-continuity.service';
+import { WorkDeliveryService, unavailableWorkRuntime, unavailableWorkRetryIssuer } from '../agui/work-delivery.service';
+import type { WorkDeliveryHost } from '../agui/work-delivery-host';
+import type { AguiService } from '../agui/agui.service';
+import type { TrackedWorkResult } from '../agui/tracked-work-result';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -148,6 +156,92 @@ it('authorizes work only from one fresh microphone final or accepted typed input
   expect((await (await f.post('text', body())).json()).ok).toBe(true);
   expect(f.work).toHaveBeenCalledTimes(2);
   expect(f.work.mock.calls[1][2]).toEqual({ id: `input:${inputId}`, text });
+}, 20_000);
+
+it('creates and queues work from typed voice, then returns the originating question and exact reply', async () => {
+  const f = await fixture(undefined, true);
+  const owner = await f.surface();
+  const otherOwner = await f.surface();
+  const { session } = (await f.start(owner)).result.status as { session: SessionRef };
+  const otherSession = (await f.start(otherOwner)).result.status.session as SessionRef;
+  const adapter = await f.connected(session);
+  const other = await f.connected(otherSession);
+  const typed = async (text: string) => {
+    const response = await f.post('text', {
+      handle: owner.handle,
+      session,
+      call: { v: 1, callId: randomUUID(), op: 'submitText', params: { inputId: randomUUID(), text } },
+    });
+    expect((await response.json()).ok).toBe(true);
+  };
+  await typed('Create a work thread named Build: Run the integration checks.');
+  await vi.waitFor(() =>
+    expect(adapter.adapter.workFeedback).toHaveBeenCalledWith(
+      {
+        status: 'command',
+        outcome: 'queued',
+        title: 'Build',
+      },
+      undefined,
+    ),
+  );
+  const [handoff] = f.voiceRecords.handoffs(session.voiceChatRef);
+  expect(handoff).toMatchObject({ text: 'Run the integration checks.', handoff: { status: 'queued' } });
+  if (!handoff?.handoff) throw new Error('Missing tracked delivery handoff.');
+  const { requestId, threadRef } = handoff.handoff;
+  expect(f.records.get(threadRef.threadId)?.title).toBe('Build');
+  expect(f.assignments.current(session.voiceChatRef)?.chat.chatRef).toMatchObject(threadRef);
+
+  const runId = randomUUID();
+  const interruptId = randomUUID();
+  f.workResults.next({
+    requestId,
+    threadRef,
+    runId,
+    status: 'inputNeeded',
+    questions: [
+      { interruptId, text: 'Which environment?', answer: { type: 'select', options: ['test', 'production'] } },
+    ],
+  });
+  expect(adapter.adapter.workFeedback).toHaveBeenLastCalledWith(
+    {
+      status: 'inputNeeded',
+      threadRef,
+      title: 'Build',
+      questions: [{ number: 1, text: 'Which environment?', options: ['test', 'production'] }],
+    },
+    undefined,
+  );
+  expect(other.adapter.workFeedback).not.toHaveBeenCalled();
+  const lease = f.audioLease(owner, session);
+  const selected = await f.routing.execute(
+    {
+      v: 1,
+      callId: randomUUID(),
+      op: 'setCurrentChat',
+      params: { threadRef: { instanceId: threadRef.instanceId, threadId: 'thread' } },
+    },
+    {
+      source: session.voiceChatRef,
+      live: f.sessions.binding(session),
+      principalId: lease.principalId,
+      connectionId: lease.surfaceId,
+      assertCurrent: lease.assertCurrent,
+    },
+  );
+  expect(selected.ok).toBe(true);
+  f.resumeWork.mockImplementation(async (_answer, _signal, assertAccess) => {
+    assertAccess();
+    return true;
+  });
+  await typed('Answer question 1: test');
+  await vi.waitFor(() =>
+    expect(f.resumeWork).toHaveBeenCalledWith(
+      expect.objectContaining({ requestId, threadRef, runId, interruptId, value: 'test' }),
+      expect.any(AbortSignal),
+      expect.any(Function),
+    ),
+  );
 }, 20_000);
 
 function gate() {
@@ -262,6 +356,7 @@ async function fixture(
     instanceId: string;
     directory: string;
   }) => void,
+  withTrackedWork = false,
 ) {
   const f = await historyApiFixture('live', undefined, true, { workbench: true });
   cleanup.push(() => f.close());
@@ -424,6 +519,7 @@ async function fixture(
   const surfaces = new VoiceSurfaceService();
   const assignments = new VoiceWorkAssignmentsRepository(f.database, f.voiceGuard);
   const threads = f.app.get(ThreadsService);
+  const creation = new WorkChatCreationService(f.database, f.instances, f.projects, f.records, threads, f.voiceChats);
   const routing = new WorkRoutingService(
     f.instances,
     f.peerRecords,
@@ -433,8 +529,74 @@ async function fixture(
     sessions,
     assignments,
     new HistoryMetadataRepository(f.database),
-    new WorkChatCreationService(f.database, f.instances, f.projects, f.records, threads, f.voiceChats),
+    creation,
   );
+  const workResults = new Subject<TrackedWorkResult>();
+  const resumeWork = vi.fn<AguiService['resumeTrackedWork']>();
+  let dispatch: VoiceWorkActions | undefined;
+  let workDelivery: WorkDeliveryService | undefined;
+  let workHost: WorkDeliveryHost | undefined;
+  if (withTrackedWork) {
+    // Keep the real command, receipt and routing paths. Stand in for the SDK runner and independent continuity witness.
+    vi.spyOn(threads, 'prepareVoiceWorkDraft').mockImplementation(async (cwd, id, title) => ({
+      cwd,
+      id,
+      title,
+      sessionPath: `${cwd}/${id}.jsonl`,
+    }));
+    vi.spyOn(threads, 'announceVoiceWorkDraft').mockImplementation(() => undefined);
+    vi.spyOn(threads, 'voiceWorkChat').mockImplementation((id) => {
+      const row = f.records.get(id);
+      return (
+        row && {
+          id,
+          cwd: row.cwd,
+          title: row.title ?? 'Untitled',
+          summary: null,
+          status: { type: 'work', activity: 'idle', runActive: false, queuedCount: 0 },
+        }
+      );
+    });
+    const continuity = new WorkDeliveryContinuityService(f.database);
+    vi.spyOn(continuity, 'assert').mockReturnValue({
+      version: 1,
+      ownerInstanceId: f.instances.instanceId,
+      scope: continuity.scope,
+      registerId: randomUUID(),
+      witnessId: randomUUID(),
+      revision: 0,
+      token: randomUUID(),
+    });
+    vi.spyOn(continuity, 'advance').mockImplementation(() => undefined);
+    const register = new WorkDeliveriesRepository(f.database, f.voiceRecords, continuity);
+    workDelivery = new WorkDeliveryService(register, unavailableWorkRuntime, unavailableWorkRetryIssuer);
+    workHost = {
+      assertAvailable: () => register.assertAvailable(),
+      ownsWorkTarget: ({ instanceId, threadId }) => instanceId === f.instances.instanceId && !!f.records.get(threadId),
+      wake: () => undefined,
+    } as WorkDeliveryHost;
+    const delivery = new VoiceWorkDelivery(
+      workHost,
+      workDelivery,
+      {} as ConstructorParameters<typeof VoiceWorkDelivery>[2],
+      assignments,
+      sessions,
+    );
+    dispatch = new VoiceWorkActions(
+      f.database,
+      sessions,
+      f.voiceGuard,
+      f.instances,
+      f.projects,
+      f.records,
+      threads,
+      f.voiceChats,
+      assignments,
+      routing,
+      creation,
+      delivery,
+    );
+  }
   const live = new VoiceLiveService(
     sessions,
     records,
@@ -454,7 +616,16 @@ async function fixture(
     routing,
     new VoiceRoutingPeer(f.proxy),
     undefined,
-    { execute: work },
+    dispatch ?? { execute: work },
+    withTrackedWork
+      ? ({
+          trackedWorkResults$: workResults.asObservable(),
+          resumeTrackedWork: (...args: Parameters<AguiService['resumeTrackedWork']>) => resumeWork(...args),
+        } as unknown as AguiService)
+      : undefined,
+    workDelivery,
+    workHost,
+    f.records,
   );
   @Global()
   @Module({ providers: [{ provide: CONFIG, useValue: f.config }], exports: [CONFIG] })
@@ -560,6 +731,8 @@ async function fixture(
     app,
     live,
     work,
+    workResults,
+    resumeWork,
     surfaces,
     sessions,
     states,
@@ -567,6 +740,7 @@ async function fixture(
     receipts,
     adapters,
     assignments,
+    routing,
     mode,
     store,
     secrets,
@@ -2296,11 +2470,35 @@ it('revokes real callbacks on heartbeat timeout and rejects replayed heartbeats 
   const session = started.result.status.session;
   const adapter = await f.connected(session);
   const event = { v: 1, eventId: randomUUID(), session, seq: 1, type: 'heartbeat', payload: {} };
-  expect((await f.post('heartbeat', { handle: s.handle, event })).status).toBe(200);
+  const first = await f.post('heartbeat', { handle: s.handle, event });
+  expect(first.status).toBe(200);
+  const { workTargetRevision } = await first.json();
+  expect(workTargetRevision).toMatch(/^[a-f0-9]{64}$/);
+  const other = await f.surface();
+  const rejected = await f.post('heartbeat', { handle: other.handle, event });
+  expect(rejected.status).toBe(409);
+  expect(await rejected.json()).not.toHaveProperty('workTargetRevision');
   const lease = f.sessions.snapshot(session).leaseUntil;
+  f.assignments.record(
+    f.sessions.binding(session),
+    {
+      chatRef: f.chatRef,
+      projectRef: { instanceId: f.instances.instanceId, cwd: f.directory },
+      title: 'Current work',
+      projectName: 'Example',
+      instanceName: 'Local',
+      status: { type: 'work', activity: 'idle', runActive: false, queuedCount: 0 },
+    },
+    'select',
+    () => undefined,
+  );
   const now = Date.now();
   vi.spyOn(Date, 'now').mockReturnValue(now + 5000);
-  await f.post('heartbeat', { handle: s.handle, event });
+  const replay = await f.post('heartbeat', { handle: s.handle, event });
+  expect(replay.status).toBe(200);
+  const selectedRevision = (await replay.json()).workTargetRevision;
+  expect(selectedRevision).toMatch(/^[a-f0-9]{64}$/);
+  expect(selectedRevision).not.toBe(workTargetRevision);
   expect(f.sessions.snapshot(session).leaseUntil).toBe(lease);
   vi.mocked(Date.now).mockReturnValue(lease + 1);
   await vi.waitFor(() => expect(adapter.revoked).toHaveBeenCalledOnce());
