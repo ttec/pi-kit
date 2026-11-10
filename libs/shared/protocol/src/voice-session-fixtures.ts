@@ -64,6 +64,25 @@ const transcript = {
 
 export const VOICE_SESSION_CONTRACT_FIXTURES = [
   {
+    name: 'profile-selected-work-history',
+    schema: 'VoiceProfileSidecarMessage',
+    valid: true,
+    input: { ...call, kind: 'readCurrentWorkHistory', count: 10 },
+    expected: { ...call, kind: 'readCurrentWorkHistory', count: 10 },
+  },
+  {
+    name: 'profile-selected-work-history-rejects-model-target',
+    schema: 'VoiceProfileSidecarMessage',
+    valid: false,
+    input: { ...call, kind: 'readCurrentWorkHistory', count: 10, threadId: 'model-chosen' },
+  },
+  {
+    name: 'profile-selected-work-history-page-limit',
+    schema: 'VoiceProfileSidecarMessage',
+    valid: false,
+    input: { ...call, kind: 'readCurrentWorkHistory', count: 51 },
+  },
+  {
     name: 'start-confirms-observed-takeover',
     schema: 'VoiceStartSessionCall',
     valid: true,

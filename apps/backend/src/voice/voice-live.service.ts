@@ -52,6 +52,7 @@ import { HistoryError } from '../threads/history-errors';
 import type { HistoryPrincipal } from '../peers/history-access.service';
 import { ConversationRecordsService } from './conversation-records.service';
 import { VoiceChatsService } from './voice-chats.service';
+import { VoiceCurrentWorkHistory } from './voice-current-work-history';
 import { VoiceHistoryReaderService } from './voice-history-reader.service';
 import { VoiceLivePluginRegistry, type VoiceLiveAdapter, type VoiceLiveHost } from './voice-live-plugin.service';
 import { VoicePluginRegistry } from './plugin-registry';
@@ -123,6 +124,7 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
     private readonly secrets: SecretsService,
     private readonly surfaces: VoiceSurfaceService,
     private readonly history: VoiceHistoryReaderService,
+    private readonly selectedWork: VoiceCurrentWorkHistory,
   ) {}
 
   onModuleInit(): void {
@@ -455,6 +457,8 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
             })
           : reply;
       },
+      currentWorkHistory: (request: Parameters<VoiceLiveHost['currentWorkHistory']>[0]) =>
+        this.prepareCurrentWorkHistory(runtime, request),
       inputs: (after = 0) => {
         this.assertRuntime(runtime);
         return this.inputs.forResume(runtime.authority.session.voiceChatRef, after);
@@ -549,6 +553,32 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
     );
     const items = page.items.filter(({ sourceEntryId }) => !pending.has(sourceEntryId));
     return { ...page, items, nextCursor: items.length ? page.nextCursor : undefined };
+  }
+
+  private async prepareCurrentWorkHistory(
+    runtime: Runtime,
+    request: Parameters<VoiceLiveHost['currentWorkHistory']>[0],
+  ) {
+    const stop = new AbortController();
+    const assertCurrent = () => {
+      this.assertRuntime(runtime);
+      this.assertAudioRuntime(runtime);
+    };
+    const unlisten = this.subscribeRevocation(runtime, () => stop.abort());
+    try {
+      return await this.selectedWork.prepare(
+        {
+          authority: runtime.authority,
+          signal: stop.signal,
+          // Voice surfaces come only from a local owner. The selected assignment scopes any peer read.
+          relayAllowed: runtime.authority.session.voiceChatRef.instanceId === this.projects.instanceId,
+          assertCurrent,
+        },
+        request,
+      );
+    } finally {
+      unlisten();
+    }
   }
 
   private principal(runtime: Runtime): HistoryPrincipal {

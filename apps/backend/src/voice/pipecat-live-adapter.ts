@@ -3,6 +3,7 @@ import {
   VoiceProfileHostMessageSchema,
   VoiceProfileSidecarMessageSchema,
   VOICE_PROFILE_LIMITS,
+  type GetChatHistoryReply,
   type VoiceHostSessionEvent,
   type VoiceProfileHostMessage,
   type VoiceSessionBootstrap,
@@ -140,14 +141,12 @@ export class PipecatLiveAdapter implements VoiceLiveAdapter {
         return;
       }
       case 'readHistory':
-        if (this.ending || !this.historyBudget.spend(1) || this.historyCalls >= VOICE_PROFILE_LIMITS.pendingCalls)
-          throw new Error('Profile history limit exceeded.');
-        this.historyCalls++;
-        void this.host
-          .history(message.call)
-          .then((reply) => this.send({ v: 1, kind: 'historyReply', reply }))
-          .catch(() => this.socket?.close())
-          .finally(() => this.historyCalls--);
+      case 'readCurrentWorkHistory':
+        this.readHistory(
+          message.kind === 'readHistory'
+            ? () => this.host.history(message.call)
+            : () => this.host.currentWorkHistory({ callId: message.callId, count: message.count }),
+        );
         return;
       case 'interrupt':
         if (!this.ending && this.bootstrap) this.audio.interruptProfile(this.bootstrap.session);
@@ -163,6 +162,26 @@ export class PipecatLiveAdapter implements VoiceLiveAdapter {
         else call.accept({ checkpoint: message.checkpoint, finish: message.finish });
       }
     }
+  }
+
+  private readHistory(prepare: () => Promise<GetChatHistoryReply | (() => GetChatHistoryReply)>): void {
+    if (this.ending || this.lifetime.signal.aborted) return;
+    if (!this.historyBudget.spend(1) || this.historyCalls >= VOICE_PROFILE_LIMITS.pendingCalls)
+      throw new Error('Profile history limit exceeded.');
+    this.historyCalls++;
+    void prepare()
+      .then((result) => {
+        if (this.ending || this.lifetime.signal.aborted) return;
+        return this.send(() => ({
+          v: 1,
+          kind: 'historyReply',
+          reply: typeof result === 'function' ? result() : result,
+        }));
+      })
+      .catch(() => {
+        if (!this.ending && !this.lifetime.signal.aborted) this.socket?.close();
+      })
+      .finally(() => this.historyCalls--);
   }
 
   private scheduleCheckpoint(position: number): void {
@@ -195,19 +214,22 @@ export class PipecatLiveAdapter implements VoiceLiveAdapter {
     this.checkpointTimer.unref();
   }
 
-  private async send(message: VoiceProfileHostMessage): Promise<void> {
+  private async send(value: VoiceProfileHostMessage | (() => VoiceProfileHostMessage)): Promise<void> {
     const socket = this.socket;
     if (!socket || this.queued >= VOICE_PROFILE_LIMITS.pendingCalls) throw new Error('Profile write limit exceeded.');
-    const text = JSON.stringify(VoiceProfileHostMessageSchema.parse(message));
-    if (Buffer.byteLength(text) > VOICE_PROFILE_LIMITS.frameBytes)
-      throw new Error('Profile message exceeds its limit.');
     this.queued++;
-    const write = this.writes.then(() =>
-      socket.write([text], () => {
+    const write = this.writes.then(() => {
+      this.lifetime.signal.throwIfAborted();
+      this.host.assertCurrent(typeof value !== 'function' && value.kind === 'flush');
+      const message = typeof value === 'function' ? value() : value;
+      const text = JSON.stringify(VoiceProfileHostMessageSchema.parse(message));
+      if (Buffer.byteLength(text) > VOICE_PROFILE_LIMITS.frameBytes)
+        throw new Error('Profile message exceeds its limit.');
+      return socket.write([text], () => {
         this.lifetime.signal.throwIfAborted();
         this.host.assertCurrent(message.kind === 'flush');
-      }),
-    );
+      });
+    });
     this.writes = write.catch(() => undefined).finally(() => this.queued--);
     return write;
   }

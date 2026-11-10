@@ -13,6 +13,15 @@ interface AssignmentRow {
   is_current: number;
 }
 
+function assignment(row: AssignmentRow): VoiceWorkAssignment {
+  return VoiceWorkAssignmentSchema.parse({
+    chat: JSON.parse(row.presentation_json),
+    use: row.use_kind,
+    lastSuccessfulAction: { kind: row.action_kind, at: new Date(row.action_at).toISOString() },
+    isCurrent: row.is_current === 1,
+  });
+}
+
 @Injectable()
 export class VoiceWorkAssignmentsRepository {
   constructor(
@@ -29,14 +38,17 @@ export class VoiceWorkAssignmentsRepository {
            ORDER BY is_current DESC, action_at DESC, target_instance_id, target_thread_id`,
         )
         .all(source.voiceChatId) as AssignmentRow[]
-    ).map((row) =>
-      VoiceWorkAssignmentSchema.parse({
-        chat: JSON.parse(row.presentation_json),
-        use: row.use_kind,
-        lastSuccessfulAction: { kind: row.action_kind, at: new Date(row.action_at).toISOString() },
-        isCurrent: row.is_current === 1,
-      }),
-    );
+    ).map(assignment);
+  }
+
+  current(source: VoiceChatRef): VoiceWorkAssignment | undefined {
+    const row = this.database.db
+      .prepare(
+        `SELECT presentation_json, use_kind, action_kind, action_at, is_current
+       FROM voice_work_assignments WHERE chat_id = ? AND is_current = 1`,
+      )
+      .get(source.voiceChatId) as AssignmentRow | undefined;
+    return row && assignment(row);
   }
 
   record(authority: VoicePluginAuthority, chat: WorkChat, action: 'select' | 'read', assertCurrent: () => void): void {

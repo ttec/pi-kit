@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import { GetChatHistoryCallSchema, GetChatHistoryReplySchema, HistoryPageSchema } from './chat-history';
+import {
+  CHAT_HISTORY_LIMITS,
+  GetChatHistoryCallSchema,
+  GetChatHistoryReplySchema,
+  HistoryPageSchema,
+} from './chat-history';
 import {
   VoiceCheckpointSchema,
   VoiceFinishSessionParamsSchema,
@@ -57,6 +62,10 @@ export const VoiceProfileSidecarMessageSchema = z
     op('applied', { callId: id, event: VoicePluginSessionEventSchema }),
     op('notApplied', { callId: id }),
     op('readHistory', { call: GetChatHistoryCallSchema }),
+    op('readCurrentWorkHistory', {
+      callId: id,
+      count: z.number().int().min(1).max(CHAT_HISTORY_LIMITS.pageItems),
+    }),
     op('interrupt', {}),
     op('flushed', {
       callId: id,

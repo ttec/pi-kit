@@ -1160,6 +1160,49 @@
     "contract": "C-L",
     "expected": {
       "callId": "33333333-3333-4333-8333-333333333333",
+      "count": 10,
+      "kind": "readCurrentWorkHistory",
+      "v": 1
+    },
+    "input": {
+      "callId": "33333333-3333-4333-8333-333333333333",
+      "count": 10,
+      "kind": "readCurrentWorkHistory",
+      "v": 1
+    },
+    "name": "profile-selected-work-history",
+    "schema": "VoiceProfileSidecarMessage",
+    "valid": true
+  },
+  {
+    "contract": "C-L",
+    "input": {
+      "callId": "33333333-3333-4333-8333-333333333333",
+      "count": 10,
+      "kind": "readCurrentWorkHistory",
+      "threadId": "model-chosen",
+      "v": 1
+    },
+    "name": "profile-selected-work-history-rejects-model-target",
+    "schema": "VoiceProfileSidecarMessage",
+    "valid": false
+  },
+  {
+    "contract": "C-L",
+    "input": {
+      "callId": "33333333-3333-4333-8333-333333333333",
+      "count": 51,
+      "kind": "readCurrentWorkHistory",
+      "v": 1
+    },
+    "name": "profile-selected-work-history-page-limit",
+    "schema": "VoiceProfileSidecarMessage",
+    "valid": false
+  },
+  {
+    "contract": "C-L",
+    "expected": {
+      "callId": "33333333-3333-4333-8333-333333333333",
       "op": "startSession",
       "params": {
         "startId": "66666666-6666-4666-8666-666666666666",

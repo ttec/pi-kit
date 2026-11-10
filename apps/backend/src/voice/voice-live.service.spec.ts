@@ -42,6 +42,8 @@ import { VoiceLiveService } from './voice-live.service';
 import { VoiceLiveController } from './voice-live.controller';
 import { VoiceSurfaceService } from './voice-surface.service';
 import { VoicePluginRegistry } from './plugin-registry';
+import { VoiceWorkAssignmentsRepository } from '../db/voice-work-assignments.repository';
+import { VoiceCurrentWorkHistory } from './voice-current-work-history';
 import { VoiceLivePluginRegistry, type VoiceLiveHost, type VoiceLiveAdapter } from './voice-live-plugin.service';
 import { ConversationRecordsService } from './conversation-records.service';
 import type { VoiceChatsService } from './voice-chats.service';
@@ -387,6 +389,7 @@ async function fixture(
     secrets,
     surfaces,
     f.voiceReader,
+    new VoiceCurrentWorkHistory(new VoiceWorkAssignmentsRepository(f.database, f.voiceGuard), f.voiceReader, f.proxy),
   );
   @Global()
   @Module({ providers: [{ provide: CONFIG, useValue: f.config }], exports: [CONFIG] })

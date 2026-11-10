@@ -142,6 +142,10 @@ export class HistoryReaderService {
     );
   }
 
+  assertLocalWorkAccess(principal: HistoryPrincipal, chatRef: Extract<ChatRef, { type: 'work' }>): void {
+    this.access(principal).authorize(chatRef);
+  }
+
   private current(principal: HistoryPrincipal) {
     try {
       return principal.authorize();

@@ -146,16 +146,39 @@ async def open_pipeline(config, api_key, messages, events):
             required=[],
         )
 
-        async def read_history(params):
+        work_history = FunctionSchema(
+            name="get_current_work_history",
+            description="Read up to ten recent visible messages from the selected work chat.",
+            properties={},
+            required=[],
+        )
+
+        async def send_history(params, read, messages_only=False):
             try:
-                reply = await events.latest_history(10)
-                result = reply["result"]["items"] if reply["ok"] else {"error": reply["error"]["code"]}
+                reply = await read(10)
+                if not reply["ok"]:
+                    result = {"error": reply["error"]["code"]}
+                elif messages_only:
+                    result = [
+                        {"role": item["role"], "text": item["text"]}
+                        for item in reply["result"]["items"]
+                        if item["type"] == "message"
+                    ]
+                else:
+                    result = reply["result"]["items"]
             except (TimeoutError, ValueError):
                 result = {"error": "HISTORY_UNAVAILABLE"}
             await params.result_callback(result)
 
+        async def read_history(params):
+            await send_history(params, events.latest_history)
+
+        async def read_work_history(params):
+            await send_history(params, events.latest_work_history, messages_only=True)
+
         llm.register_function(history.name, read_history)
-        user, assistant = LLMContextAggregatorPair(LLMContext(messages=messages, tools=[history]))
+        llm.register_function(work_history.name, read_work_history)
+        user, assistant = LLMContextAggregatorPair(LLMContext(messages=messages, tools=[history, work_history]))
         vad = VADProcessor(vad_analyzer=SileroVADAnalyzer(sample_rate=STT_RATE))
         worker = PipelineWorker(
             Pipeline([vad, stt, user, llm, tts, Playback(), assistant]),

@@ -23,6 +23,7 @@ import { AudioSessionController } from './audio-session.controller';
 import { AudioSessionService } from './audio-session.service';
 import { VoiceCatalogController } from './voice-catalog.controller';
 import { VoiceCatalogService } from './voice-catalog.service';
+import { VoiceCurrentWorkHistory } from './voice-current-work-history';
 import { VoiceRoutingController } from './voice-routing.controller';
 import { WorkRoutingService } from './work-routing.service';
 import { PipecatSettingsRegistration } from './pipecat-settings-registration';
@@ -51,6 +52,7 @@ import { PipecatSettingsRegistration } from './pipecat-settings-registration';
     AudioSessionService,
     VoiceCatalogService,
     VoiceWorkAssignmentsRepository,
+    VoiceCurrentWorkHistory,
     WorkRoutingService,
     PipecatSettingsRegistration,
     { provide: HISTORY_APPLICATION_READER, useExisting: VoiceHistoryReaderService },

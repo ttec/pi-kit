@@ -212,15 +212,26 @@ class ProfileSession:
         })
 
     async def history(self, call):
+        return await self._request_history(call["callId"], {"kind": "readHistory", "call": call})
+
+    async def latest_work_history(self, count):
+        call_id = str(uuid.uuid4())
+        reply = await self._request_history(call_id, {
+            "kind": "readCurrentWorkHistory", "callId": call_id, "count": count,
+        })
+        if reply["ok"] and reply["result"]["chatRef"]["type"] != "work":
+            raise ContractError("Unexpected selected work history source.")
+        return reply
+
+    async def _request_history(self, call_id, message):
         if not self.ready or len(self.calls) >= self.limit["pendingCalls"]:
             raise ContractError("Profile history unavailable.")
-        call_id = call["callId"]
         if call_id in self.calls:
             raise ContractError("Repeated live history request.")
         future = asyncio.get_running_loop().create_future()
         self.calls[call_id] = future
         try:
-            await self._send({"kind": "readHistory", "call": call})
+            await self._send(message)
             async with asyncio.timeout(5):
                 return await future
         finally:

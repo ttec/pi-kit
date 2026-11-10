@@ -52,6 +52,10 @@ export class VoiceHistoryReaderService {
   toolOutput(principal: HistoryPrincipal, call: GetStoredToolOutputCall) {
     return this.work.toolOutput(principal, call);
   }
+  assertLocalWorkAccess(principal: HistoryPrincipal, chatRef: Extract<ChatRef, { type: 'work' }>): void {
+    this.work.assertLocalWorkAccess(principal, chatRef);
+  }
+
   private authorize(principal: HistoryPrincipal, ref: ChatRef) {
     let actor: ReturnType<HistoryPrincipal['authorize']>;
     try {

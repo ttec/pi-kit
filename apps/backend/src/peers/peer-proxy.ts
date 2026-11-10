@@ -206,6 +206,12 @@ export class PeerProxy {
       response.destroy();
     }
   }
+  /** Keep the same directional owner grant through a delayed history publication. */
+  pinHistoryOwner(peerId: string): () => void {
+    const target = this.peers.target(peerId);
+    return () => this.assertTarget(target);
+  }
+
   /** Bounded read-only history transport. Callers parse the operation's exact reply before consuming it. */
   async history(
     peerId: string,
