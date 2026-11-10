@@ -1,6 +1,6 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { BackendService, provideMockApi, voiceRoutingRead } from '@pi-kit/api';
+import { BackendService, provideMockApi, voiceRoutingCreate, voiceRoutingRead } from '@pi-kit/api';
 import { VoiceConversationStore } from '@pi-kit/chat/data';
 import { EnvironmentsStore, ToastStore, UiStore } from '@pi-kit/data-access';
 import { Language } from '@pi-kit/i18n';
@@ -9,6 +9,7 @@ import {
   VoiceWorkDeliverySavedStatusSchema,
   VoiceWorkDeliverySendSchema,
   type VoiceChatRef,
+  type VoiceRoutingCreateSchema,
 } from '@pi-kit/protocol';
 import { VoiceSettingsSources } from '@pi-kit/settings/api';
 import { OpenWorkbench } from '@pi-kit/threads/api';
@@ -17,6 +18,7 @@ import { VoiceDesktopSurface } from './voice-conversation-adapters';
 import { VoiceShell } from './voice-shell';
 import { VoiceShellCatalog } from './voice-shell-catalog';
 import { DesktopVoiceWorkRouting } from './voice-work-routing';
+import type { z } from 'zod';
 
 const owner = '11111111-1111-4111-8111-111111111111';
 const peer = '22222222-2222-4222-8222-222222222222';
@@ -46,6 +48,7 @@ describe('desktop voice shell', () => {
   const navigate = vi.fn();
   const start = vi.fn();
   const closePanel = vi.fn();
+  const createWork = vi.fn<(body: z.input<typeof VoiceRoutingCreateSchema>) => unknown>();
   const readRouting = vi.fn(({ call }: { call: { op: string; callId: string } }) => ({
     v: 1,
     ok: true,
@@ -66,7 +69,10 @@ describe('desktop voice shell', () => {
       providers: [
         VoiceShell,
         DesktopVoiceWorkRouting,
-        ...provideMockApi([[voiceRoutingRead, readRouting, ({ body }) => [body]]]),
+        ...provideMockApi([
+          [voiceRoutingRead, readRouting, ({ body }) => [body]],
+          [voiceRoutingCreate, createWork, ({ body }) => [body]],
+        ]),
         { provide: Language, useValue: { t: (key: string) => key, code: () => 'en' } },
         {
           provide: VoiceConversationStore,
@@ -106,6 +112,31 @@ describe('desktop voice shell', () => {
         call: expect.objectContaining({ op: 'findChats', params: expect.objectContaining({ instanceId: owner }) }),
       }),
     );
+  });
+
+  it('checks an uncertain work-chat creation with the original request and title', async () => {
+    createWork
+      .mockRejectedValueOnce(new Error('Reply lost'))
+      .mockImplementationOnce(({ callId }) => ({ v: 1, callId, ok: true, result: { threadRef } }));
+    const routing = TestBed.inject(DesktopVoiceWorkRouting);
+    TestBed.tick();
+    await vi.waitFor(() => expect(routing.activity(ref).access).toBe('ready'));
+    await routing.createWork(ref, 'New task');
+    expect(routing.activity(ref).creation).toEqual({ status: 'unknown', title: 'New task' });
+    await routing.createWork(ref, 'Changed title');
+    const [first, second] = createWork.mock.calls.map(([body]) => body);
+    expect(second.source).toEqual(ref);
+    expect(second.params).toEqual(first.params);
+    expect(second.params.title).toBe('New task');
+    expect(second.callId).not.toBe(first.callId);
+    await vi.waitFor(() => expect(routing.activity(ref).access).toBe('ready'));
+    expect(routing.activity(ref).target.status).toBe('none');
+    expect(routing.activity(ref).creation).toEqual({
+      status: 'created',
+      title: 'New task',
+      target: { type: 'work', ...threadRef },
+    });
+    expect(openThread).not.toHaveBeenCalled();
   });
 
   it('observes a stored handoff after the voice session has ended without sending new work', async () => {

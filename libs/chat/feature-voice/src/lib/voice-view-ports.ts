@@ -33,6 +33,10 @@ export interface VoiceWorkReceipt {
   readonly workOutcome?: 'finished' | 'error' | 'aborted';
 }
 
+export type VoiceWorkCreation =
+  | { status: 'pending' | 'unknown' | 'unavailable'; title: string }
+  | { status: 'created'; title: string; target: VoiceWorkRef };
+
 export interface VoiceWorkActivity {
   readonly access: 'ready' | 'loading' | TargetFailure;
   readonly target: PersistentTarget;
@@ -43,6 +47,7 @@ export interface VoiceWorkActivity {
   readonly receipts: readonly VoiceWorkReceipt[];
   readonly canSetTarget?: boolean;
   readonly canDelegate?: boolean;
+  readonly creation?: VoiceWorkCreation;
 }
 
 /** T34 binds the authorized routing projection. Choosing a destination never sends a work request. */
@@ -50,6 +55,7 @@ export abstract class VoiceWorkRouting {
   abstract activity(ref: VoiceChatRef): VoiceWorkActivity;
   abstract setPersistentTarget(ref: VoiceChatRef, target: VoiceWorkRef): Promise<'confirmed' | TargetFailure>;
   sendWork?(ref: VoiceChatRef, target: VoiceWorkRef, text: string): Promise<'recorded' | 'unavailable' | 'unknown'>;
+  createWork?(ref: VoiceChatRef, title: string): Promise<void>;
   abstract refresh(ref: VoiceChatRef): void;
   abstract openWork(ref: VoiceWorkRef): void;
 }

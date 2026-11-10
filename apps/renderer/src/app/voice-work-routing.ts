@@ -1,15 +1,24 @@
 import { DestroyRef, Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
-import { ApiClient, BackendService, voiceRoutingRead, voiceRoutingSelect, unwrap } from '@pi-kit/api';
+import {
+  ApiClient,
+  BackendService,
+  voiceRoutingCreate,
+  voiceRoutingRead,
+  voiceRoutingSelect,
+  unwrap,
+} from '@pi-kit/api';
 import {
   VoiceWorkRouting,
   sameVoiceRef,
   type VoiceWorkActivity,
   type VoiceWorkCandidate,
+  type VoiceWorkCreation,
   type VoiceWorkReceipt,
   type VoiceWorkRef,
 } from '@pi-kit/chat/feature-voice';
 import { VoiceConversationStore, readWorkDeliveryCapability } from '@pi-kit/chat/data';
 import {
+  CreateWorkChatReplySchema,
   FindChatsReplySchema,
   GetDeliveryStatusReplySchema,
   ListInstancesReplySchema,
@@ -53,6 +62,7 @@ export class DesktopVoiceWorkRouting extends VoiceWorkRouting {
   });
   private readonly state = signal<{ ref: VoiceChatRef; work: VoiceWorkActivity } | undefined>(undefined);
   private readonly handoffs = signal<VoiceHandoff[]>([]);
+  private readonly creations = signal(new Map<string, { requestId: string; view: VoiceWorkCreation }>());
   private request?: AbortController;
   private readonly lifetime = new AbortController();
 
@@ -108,6 +118,7 @@ export class DesktopVoiceWorkRouting extends VoiceWorkRouting {
       ...work,
       canSetTarget: this.canSelect(ref),
       canDelegate: !!work.canDelegate && this.canSelect(ref),
+      creation: this.creations().get(`${ref.instanceId}/${ref.voiceChatId}`)?.view,
       receipts: this.handoffs()
         .filter(
           ({ source, threadRef }) =>
@@ -175,6 +186,46 @@ export class DesktopVoiceWorkRouting extends VoiceWorkRouting {
 
   override openWork(ref: VoiceWorkRef): void {
     void this.shell.openWork(ref);
+  }
+
+  override async createWork(source: VoiceChatRef, requestedTitle: string): Promise<void> {
+    if (!sameVoiceRef(this.voice.savedView()?.ref, source) || this.activity(source).access !== 'ready') return;
+    const key = `${source.instanceId}/${source.voiceChatId}`;
+    const previous = this.creations().get(key);
+    if (previous?.view.status === 'pending') return;
+    const pending = previous?.view.status === 'unknown';
+    const requestId = pending ? previous.requestId : crypto.randomUUID();
+    const title = pending ? previous.view.title : requestedTitle.trim();
+    const record = (view: VoiceWorkCreation) =>
+      this.creations.update((entries) => new Map(entries).set(key, { requestId, view }));
+    record({ status: 'pending', title });
+    const callId = crypto.randomUUID();
+    try {
+      const response = await voiceRoutingCreate({
+        client: this.api.client,
+        body: { source, callId, params: { requestId, ...(title ? { title } : {}) } },
+        signal: AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(15_000)]),
+      });
+      const status = response.response?.status;
+      if (status === 400 || status === 401 || status === 403 || status === 404) {
+        record({ status: 'unavailable', title });
+        return;
+      }
+      if (response.error !== undefined || !response.response?.ok) throw new Error('Work chat creation is unverified.');
+      const reply = CreateWorkChatReplySchema.parse(response.data);
+      if (reply.callId !== callId || (reply.ok && reply.result.threadRef.instanceId !== source.instanceId))
+        throw new Error('Unexpected work chat creation reply.');
+      if (reply.ok) {
+        record({ status: 'created', title, target: { type: 'work', ...reply.result.threadRef } });
+        if (sameVoiceRef(this.voice.savedView()?.ref, source)) this.refresh(source);
+      } else {
+        const uncertain = reply.error.code === 'STORAGE_FAILED' || reply.error.code === 'INSTANCE_UNAVAILABLE';
+        record({ status: uncertain ? 'unknown' : 'unavailable', title });
+      }
+    } catch {
+      // An uncertain create is repeated only after an explicit click, with the same ID and details.
+      record({ status: 'unknown', title });
+    }
   }
 
   override async sendWork(ref: VoiceChatRef, target: VoiceWorkRef, text: string) {

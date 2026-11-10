@@ -37,6 +37,13 @@ const workActivityLabels = {
   waiting: 'chat.voiceConversationView.routing.waiting',
 } as const;
 
+const creationLabels = {
+  pending: 'chat.voiceConversationView.routing.creatingWork',
+  unknown: 'chat.voiceConversationView.routing.creationUnknown',
+  unavailable: 'chat.voiceConversationView.routing.creationUnavailable',
+  created: 'chat.voiceConversationView.routing.createdWork',
+} as const;
+
 const lastActionLabels = {
   select: 'chat.voiceConversationView.routing.lastSelect',
   read: 'chat.voiceConversationView.routing.lastRead',
@@ -62,6 +69,47 @@ const lastActionLabels = {
             {{ 'chat.voiceConversationView.routing.refresh' | transloco }}
           </button>
         } @else {
+          @if (canCreate()) {
+            @let creation = work.creation;
+            @let locked = creation?.status === 'pending' || creation?.status === 'unknown';
+            <div class="space-y-2">
+              <h3 class="text-sm font-semibold">{{ 'chat.voiceConversationView.routing.createWork' | transloco }}</h3>
+              <p class="text-sm opacity-80">{{ 'chat.voiceConversationView.routing.createWorkHelp' | transloco }}</p>
+              <label for="voice-work-title" class="block text-sm">
+                {{ 'chat.voiceConversationView.routing.workTitle' | transloco }}
+              </label>
+              <input
+                id="voice-work-title"
+                type="text"
+                class="input input-sm w-full min-w-0"
+                maxlength="200"
+                [disabled]="locked"
+                [value]="locked ? creation.title : workTitle()"
+                (input)="editWorkTitle($event)"
+              />
+              <button
+                type="button"
+                class="btn btn-sm"
+                [disabled]="creation?.status === 'pending'"
+                (click)="createWork()"
+              >
+                {{
+                  (creation?.status === 'unknown'
+                    ? 'chat.voiceConversationView.routing.checkCreation'
+                    : 'chat.voiceConversationView.routing.createWork'
+                  ) | transloco
+                }}
+              </button>
+              @if (creation) {
+                <p class="text-sm" role="status">{{ creationStatus[creation.status] | transloco }}</p>
+                @if (creation.status === 'created') {
+                  <button type="button" class="btn btn-sm btn-ghost" (click)="openWork(creation.target)">
+                    {{ 'chat.voiceConversationView.routing.open' | transloco }}
+                  </button>
+                }
+              }
+            </div>
+          }
           <div class="space-y-2">
             <h3 class="text-sm font-semibold">{{ 'chat.voiceConversationView.routing.current' | transloco }}</h3>
             @if (work.target.status === 'ready') {
@@ -341,6 +389,9 @@ export class VoiceWorkActivityPanel {
     return target?.status === 'ready' ? workKey(target.chat.chatRef) : undefined;
   });
   protected readonly staleOneOff = computed(() => !!this.oneOffChoice() && !this.candidate(this.oneOffChoice()));
+  protected readonly canCreate = () => !!this.routing?.createWork;
+  protected readonly workTitle = signal('');
+  protected readonly creationStatus = creationLabels;
   protected readonly workDraft = signal('');
   private workDraftVersion = 0;
   private readonly sendingWork = signal(false);
@@ -399,6 +450,23 @@ export class VoiceWorkActivityPanel {
   protected editWorkDraft(event: Event): void {
     this.workDraftVersion++;
     this.workDraft.set((event.target as HTMLTextAreaElement).value);
+  }
+
+  protected editWorkTitle(event: Event): void {
+    this.workTitle.set((event.target as HTMLInputElement).value);
+  }
+
+  protected async createWork(): Promise<void> {
+    const ref = this.ref();
+    const title = this.workTitle();
+    await this.routing?.createWork?.(ref, title);
+    if (
+      !this.destroyRef.destroyed &&
+      sameVoiceRef(this.ref(), ref) &&
+      this.workTitle() === title &&
+      this.routing?.activity(ref).creation?.status === 'created'
+    )
+      this.workTitle.set('');
   }
 
   protected async sendWork(): Promise<void> {
