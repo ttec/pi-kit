@@ -40,6 +40,15 @@ module.exports = {
   asar: true,
   electronLanguages: ['en', 'en-US', 'en-GB', 'de'],
   files: ['**/*', '!backend/**', '!**/node_modules/**'],
+  // The Python plugin loads its pinned contract files at the same relative path as in a checkout.
+  extraResources: [
+    {
+      from: 'plugins/pipecat',
+      to: 'plugins/pipecat',
+      filter: ['voice_transport/**/*.py', 'voice_live/**/*.py', 'voice_modular/**/*.py'],
+    },
+    { from: 'doc/voice/contracts/v1', to: 'doc/voice/contracts/v1', filter: ['*.json'] },
+  ],
   // Resources/backend is copied by the afterPack hook: `extraResources` never copies a folder named node_modules.
   afterPack: 'scripts/builder-after-pack.cjs',
   afterSign,

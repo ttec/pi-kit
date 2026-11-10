@@ -70,6 +70,7 @@ import { mayAuthorizeAppRequest, voiceAudioWebSocketUrl } from './voice-audio-re
 import { WorkbenchWindows } from './workbench-windows';
 import { OrdinaryWindowRouter } from './ordinary-window';
 import { ApplicationWindows } from './application-windows';
+import { ManagedPipecat, resolvePipecatRuntime, type PipecatStatus } from './managed-pipecat';
 
 /** Set by `pnpm run dev` to the Angular dev server. Unset in production: the static build is served. */
 const DEV_URL = process.env['PI_KIT_DEV_URL'];
@@ -135,6 +136,16 @@ const browserArtifacts = new BrowserArtifacts(() => [RENDERER_ORIGIN, ...(endpoi
 const applicationWindows = new ApplicationWindows((window) => browserArtifacts.closeWindow(window), quitWhenRunning);
 const browserRequests = new Map<string, AbortController>();
 const splashState = { loaded: false, shown: false };
+let splashStatus = 'Starting…';
+const managedPipecat = new ManagedPipecat();
+const pipecatStatusText: Record<PipecatStatus, string> = {
+  starting: 'Starting Pipecat…',
+  connecting: 'Connecting to Pipecat…',
+  connected: 'Pipecat connected. Opening…',
+  'already-connected': 'Pipecat already connected. Opening…',
+  unavailable: 'Pipecat unavailable. Opening…',
+  'timed-out': 'Pipecat took too long. Opening…',
+};
 
 // Fixes the userData folder (and with it the database) to .../pi-kit however Electron is launched.
 app.setName('pi-kit');
@@ -359,13 +370,15 @@ function createSplash(): BrowserWindow {
     })
     .then(() => {
       splashState.loaded = true;
+      setSplashStatus(splash, splashStatus);
     })
     .catch((error: Error) => mainLog?.line(`splash could not load: ${error.message}`));
   return splash;
 }
 
 function setSplashStatus(splash: BrowserWindow | undefined, text: string): void {
-  if (!splash || splash.isDestroyed()) return;
+  splashStatus = text;
+  if (!splashState.loaded || !splash || splash.isDestroyed()) return;
   void splash.webContents.executeJavaScript(`window.setStatus(${JSON.stringify(text)})`).catch(() => undefined);
 }
 
@@ -873,7 +886,22 @@ async function boot(): Promise<void> {
   const started = await firstLaunch(client, splash);
   backendReady = true;
   mainLog.line(`backend healthy at ${endpoint.url} (bootId ${started.bootId})`);
-  setSplashStatus(splash, 'pi is ready. Opening…');
+  const resources = app.isPackaged ? process.resourcesPath : undefined;
+  const pluginDir =
+    (!resources && process.env['PI_KIT_PIPECAT_PLUGIN_DIR']) ||
+    join(resources ?? join(__dirname, '..', '..', '..'), 'plugins', 'pipecat');
+  const voiceRuntime = resolvePipecatRuntime({
+    configuredPython: process.env['PI_KIT_PIPECAT_PYTHON'],
+    userData: app.getPath('userData'),
+    resources,
+    pluginDir,
+  });
+  await managedPipecat.start(voiceRuntime, endpoint, RENDERER_ORIGIN, (status) => {
+    const text = pipecatStatusText[status];
+    setSplashStatus(splash, text);
+    mainLog?.line(text);
+  });
+  if (shutdownStarted) throw new StartupCancelled();
   const { url, token } = endpoint;
 
   createTray();
@@ -1081,6 +1109,7 @@ app.on('before-quit', (event) => {
       workbenchWindows.stop();
       browserArtifacts.dispose();
       void Promise.allSettled([
+        managedPipecat.stop(),
         uiStorage?.flush().catch((error: Error) => mainLog?.line(`UI preferences could not save: ${error.message}`)),
         // A downloaded update installs as the app quits; on Windows only once no pi-kit.exe runs.
         ...(process.platform === 'win32' && appUpdater?.pending ? [stopHost()] : []),
