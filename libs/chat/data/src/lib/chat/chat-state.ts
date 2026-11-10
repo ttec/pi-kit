@@ -10,6 +10,7 @@ import {
   type SessionStats,
 } from '@pi-kit/protocol';
 import { type CompletionItem } from '../composer-extensions';
+import type { ConfirmableDelivery } from './work-delivery-transport';
 export interface Notice {
   id: number;
   level: 'info' | 'warning' | 'error';
@@ -40,7 +41,7 @@ export interface ChatStoreState {
   queue: QueueSnapshot;
   compacting: boolean;
   retry: { attempt: number; maxAttempts: number; reason: string } | undefined;
-  runError: { message: string; code?: string } | undefined;
+  runError: { message: string; code?: string; deliveryRetry?: ConfirmableDelivery } | undefined;
   /** The last run ended because the user stopped it ("Rerun last" is offered). */
   lastAborted: boolean;
   /** Authoritative hydration/lifecycle status; cached session statistics can still describe an earlier prompt. */

@@ -912,6 +912,8 @@
       "deliveryUnknown": "Der Versandstatus konnte nicht bestätigt werden. Prüfe den Chat und die Warteschlange, bevor du erneut sendest.",
       "deliveryFailed": "Die Nachricht konnte nicht zugestellt werden.",
       "deliveryPending": "Die Nachricht wurde gespeichert und wartet auf Zustellung.",
+      "deliveryRetry": "Zustellung erneut versuchen",
+      "deliveryConfirmRetry": "Möchtest du die Zustellung dieser Nachricht erneut versuchen?",
       "regenerate": "Neu generieren: {{value1}}"
     },
     "withChatComposerView": {

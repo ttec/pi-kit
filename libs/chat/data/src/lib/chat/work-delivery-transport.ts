@@ -1,9 +1,12 @@
 import type { BackendService } from '@pi-kit/api';
 import {
+  DeliveryResultSchema,
   GetDeliveryStatusResultSchema,
   VOICE_CONTRACT_HASHES,
   WorkDeliveryEnvironmentSchema,
+  WorkDeliveryConfirmationSchema,
   WorkDeliveryRunSchema,
+  WorkDeliveryRetrySchema,
   type DeliveryResult,
   type WorkDeliveryCapability,
   type WorkDeliveryRun,
@@ -13,6 +16,7 @@ const contract = VOICE_CONTRACT_HASHES.find((entry) => entry.name === 'C-D')!;
 const jsonHeaders = { 'Content-Type': 'application/json' };
 const readTimeout = () => AbortSignal.timeout(10_000);
 type DeliveryIdentity = Pick<DeliveryResult, 'requestId' | 'threadRef'>;
+export type ConfirmableDelivery = Extract<DeliveryResult, { status: 'failed' }>;
 
 function sameDelivery(left: DeliveryIdentity, right: DeliveryIdentity): boolean {
   return (
@@ -97,7 +101,7 @@ export class ComposerDeliveryAttempt {
 
 async function deliveryControl(
   backend: Pick<BackendService, 'fetch'>,
-  action: 'status',
+  action: 'status' | 'confirmation' | 'retry',
   body: unknown,
 ): Promise<unknown> {
   const response = await backend.fetch(`/api/work-delivery/${action}`, {
@@ -123,4 +127,52 @@ async function observeComposerDelivery(
     // Continuity could not be established. A status failure cannot authorize another POST.
   }
   return undefined;
+}
+
+export async function retryComposerDelivery(
+  backend: Pick<BackendService, 'fetch'>,
+  failed: ConfirmableDelivery,
+  peer: boolean,
+  current: () => boolean,
+): Promise<DeliveryResult | undefined> {
+  if (failed.retry !== 'sameIdAfterConfirmation') return undefined;
+  const { requestId, threadRef, deliveryRevision } = failed;
+  const identity = { requestId, threadRef };
+  const capability = await readWorkDeliveryCapability(backend, threadRef.instanceId);
+  if (
+    !current() ||
+    capability === 'legacy' ||
+    capability?.state !== 'ready' ||
+    !capability.operations.includes('status') ||
+    !capability.operations.includes('confirmation') ||
+    (peer && !capability.operations.includes('peer'))
+  )
+    return undefined;
+  try {
+    const confirmation = WorkDeliveryConfirmationSchema.parse(
+      await deliveryControl(backend, 'confirmation', {
+        ...identity,
+        expectedDeliveryRevision: deliveryRevision,
+      }),
+    );
+    if (
+      !current() ||
+      !sameDelivery(confirmation, identity) ||
+      confirmation.expectedDeliveryRevision !== deliveryRevision ||
+      Date.parse(confirmation.expiresAt) <= Date.now()
+    )
+      return undefined;
+    const body = WorkDeliveryRetrySchema.parse({
+      ...identity,
+      expectedDeliveryRevision: deliveryRevision,
+      confirmationId: confirmation.confirmationId,
+      previousAttemptId: confirmation.previousAttemptId,
+    });
+    const result = DeliveryResultSchema.parse(await deliveryControl(backend, 'retry', body));
+    if (sameDelivery(identity, result) && result.deliveryRevision > deliveryRevision) return result;
+  } catch {
+    // After any ambiguity, only inspect the original request. The confirmation is never replayed.
+  }
+  const observed = await observeComposerDelivery(backend, identity);
+  return observed && observed.deliveryRevision > deliveryRevision ? observed : undefined;
 }

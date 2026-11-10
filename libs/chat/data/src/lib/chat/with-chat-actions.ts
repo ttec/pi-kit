@@ -1,6 +1,6 @@
 import { Language } from '@pi-kit/i18n';
 import { type Message } from '@ag-ui/client';
-import { DestroyRef, inject } from '@angular/core';
+import { DestroyRef, inject, signal } from '@angular/core';
 import { type SignalStoreFeatureType, patchState, signalStoreFeature, type, withMethods } from '@ngrx/signals';
 import {
   composerComposer,
@@ -43,7 +43,7 @@ import { registerChatBuiltIns } from './chat-built-ins';
 import { createChatComposerActions } from './chat-composer-actions';
 import { type ChatStoreState, type Notice, adaptCommand, errorText, lastUserTextOf, userContent } from './chat-state';
 import { withChatComposerView } from './with-chat-composer-view';
-import { ComposerDeliveryAttempt, composerDeliveryMode } from './work-delivery-transport';
+import { ComposerDeliveryAttempt, composerDeliveryMode, retryComposerDelivery } from './work-delivery-transport';
 
 /** Orchestrates sending, queue edits, models and feedback. */
 export function withChatActions<_>() {
@@ -60,6 +60,7 @@ export function withChatActions<_>() {
       const tree = () => store._injector.get(ChatTree);
       const queuedSends = new Map<string, Promise<void>>();
       const composerAdmissions = new Map<string, Promise<void>>();
+      const retryingWorkDelivery = signal(false);
 
       function say(level: Notice['level'], text: string): void {
         const id = ++internal.noticeId;
@@ -180,7 +181,34 @@ export function withChatActions<_>() {
               ? 'chat.withChatActions.deliveryPending'
               : 'chat.withChatActions.deliveryUnknown',
         );
-        patchState(store, { runError: { message } });
+        const deliveryRetry =
+          delivery?.status === 'failed' && delivery.retry === 'sameIdAfterConfirmation' ? delivery : undefined;
+        patchState(store, { runError: { message, deliveryRetry } });
+      }
+
+      async function confirmWorkDeliveryRetry(): Promise<void> {
+        const failed = store.runError()?.deliveryRetry;
+        const threadId = store.threadId();
+        const threadOwner = store._threads.selected()?.instanceId;
+        const selection = internal.selectionEpoch;
+        if (
+          !failed ||
+          retryingWorkDelivery() ||
+          threadId !== failed.threadRef.threadId ||
+          (workbench.ownerId ?? threadOwner) !== failed.threadRef.instanceId ||
+          (threadOwner && workbench.ownerId && threadOwner !== workbench.ownerId)
+        )
+          return;
+        if (!window.confirm(translate('chat.withChatActions.deliveryConfirmRetry'))) return;
+        const current = () => currentQueueSelection(threadId, selection);
+        retryingWorkDelivery.set(true);
+        patchState(store, { runError: undefined });
+        try {
+          const result = await retryComposerDelivery(store._backend, failed, workbench.remote, current);
+          if (current()) showDelivery(threadId, result);
+        } finally {
+          retryingWorkDelivery.set(false);
+        }
       }
 
       /** Adds an activity message that never went through a run (a `!command`'s output). */
@@ -710,6 +738,8 @@ export function withChatActions<_>() {
           patchState(store, (s) => ({ notices: s.notices.filter((n) => n.id !== id) })),
         refreshStats,
         setRunError: (error: ChatStoreState['runError']): void => patchState(store, { runError: error }),
+        confirmWorkDeliveryRetry,
+        retryingWorkDelivery: retryingWorkDelivery.asReadonly(),
         send,
         submit,
         /** Stops the run. A thread blocked in a dialog has no run: dismiss the dialog, then end its interrupt. */

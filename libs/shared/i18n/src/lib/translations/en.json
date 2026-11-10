@@ -912,6 +912,8 @@
       "deliveryUnknown": "Delivery could not be confirmed. Check the chat and queue before sending again.",
       "deliveryFailed": "The message could not be delivered.",
       "deliveryPending": "The message was saved and is waiting for delivery.",
+      "deliveryRetry": "Retry delivery",
+      "deliveryConfirmRetry": "Do you want to retry delivery of this message?",
       "regenerate": "Regenerate: {{value1}}"
     },
     "withChatComposerView": {
