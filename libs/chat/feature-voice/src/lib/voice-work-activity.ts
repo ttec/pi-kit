@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, input, output, signal } from '@angular/core';
 import { VoiceConversationStore } from '@pi-kit/chat/data';
 import { Language, TranslocoPipe } from '@pi-kit/i18n';
-import type { DeliveryResult, VoiceChatRef } from '@pi-kit/protocol';
+import { WORK_DELIVERY_LIMITS, type DeliveryResult, type VoiceChatRef } from '@pi-kit/protocol';
 import {
   sameVoiceRef,
   VoiceWorkRouting,
@@ -151,6 +151,31 @@ const lastActionLabels = {
             @if (staleOneOff()) {
               <p class="text-sm" role="status">{{ 'chat.voiceConversationView.routing.staleChoice' | transloco }}</p>
             }
+            @if (work.canDelegate === true) {
+              @if (dispatchTarget(); as target) {
+                <p class="text-sm wrap-anywhere">
+                  {{ 'chat.voiceConversationView.routing.sendTo' | transloco }} {{ target.title }} ·
+                  {{ target.instanceName }} · {{ target.projectName }}
+                </p>
+              }
+              <label class="block text-sm" for="voice-work-draft">
+                {{ 'chat.voiceConversationView.routing.workDraft' | transloco }}
+              </label>
+              <textarea
+                id="voice-work-draft"
+                class="textarea w-full"
+                [value]="workDraft()"
+                (input)="editWorkDraft($event)"
+              ></textarea>
+              <button type="button" class="btn btn-sm" [disabled]="!canSendWork()" (click)="sendWork()">
+                {{ 'chat.voiceConversationView.routing.sendWork' | transloco }}
+              </button>
+            }
+            <p class="text-sm" role="status" aria-atomic="true">
+              @if (workSendStatus(); as status) {
+                {{ status | transloco }}
+              }
+            </p>
           </div>
 
           <div>
@@ -316,6 +341,30 @@ export class VoiceWorkActivityPanel {
     return target?.status === 'ready' ? workKey(target.chat.chatRef) : undefined;
   });
   protected readonly staleOneOff = computed(() => !!this.oneOffChoice() && !this.candidate(this.oneOffChoice()));
+  protected readonly workDraft = signal('');
+  private workDraftVersion = 0;
+  private readonly sendingWork = signal(false);
+  protected readonly workSendStatus = signal<
+    | 'chat.voiceConversationView.routing.sendingWork'
+    | 'chat.voiceConversationView.routing.sendUnavailable'
+    | 'chat.voiceConversationView.routing.sendUnknown'
+    | undefined
+  >(undefined);
+  protected readonly dispatchTarget = computed(() => {
+    const choice = this.oneOffChoice();
+    if (choice) return this.candidate(choice);
+    const target = this.activity()?.target;
+    return target?.status === 'ready' ? target.chat : undefined;
+  });
+  protected readonly canSendWork = computed(
+    () =>
+      this.activity()?.canDelegate === true &&
+      !!this.routing?.sendWork &&
+      !!this.dispatchTarget() &&
+      !this.sendingWork() &&
+      !!this.workDraft().trim() &&
+      new TextEncoder().encode(this.workDraft()).length <= WORK_DELIVERY_LIMITS.textBytes,
+  );
   protected readonly showInactive = signal(false);
   protected readonly visibleAssignments = computed(() => {
     const work = this.activity();
@@ -345,6 +394,32 @@ export class VoiceWorkActivityPanel {
     if (choice && !destination) return;
     this.oneOffChoice.set(choice);
     this.oneOffChanged.emit({ voice: this.ref(), destination });
+  }
+
+  protected editWorkDraft(event: Event): void {
+    this.workDraftVersion++;
+    this.workDraft.set((event.target as HTMLTextAreaElement).value);
+  }
+
+  protected async sendWork(): Promise<void> {
+    const target = this.dispatchTarget();
+    if (!this.canSendWork() || !target || !this.routing?.sendWork) return;
+    const version = this.workDraftVersion;
+    const ref = this.ref();
+    this.sendingWork.set(true);
+    this.workSendStatus.set('chat.voiceConversationView.routing.sendingWork');
+    const result = await this.routing.sendWork(ref, target.chatRef, this.workDraft()).catch(() => 'unknown' as const);
+    if (this.destroyRef.destroyed) return;
+    this.sendingWork.set(false);
+    if (!sameVoiceRef(this.ref(), ref)) return;
+    if (result !== 'unavailable' && this.workDraftVersion === version) this.workDraft.set('');
+    this.workSendStatus.set(
+      result === 'unavailable'
+        ? 'chat.voiceConversationView.routing.sendUnavailable'
+        : result === 'unknown'
+          ? 'chat.voiceConversationView.routing.sendUnknown'
+          : undefined,
+    );
   }
 
   protected async saveTarget(): Promise<void> {

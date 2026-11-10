@@ -49,6 +49,7 @@ export interface VoiceWorkActivity {
 export abstract class VoiceWorkRouting {
   abstract activity(ref: VoiceChatRef): VoiceWorkActivity;
   abstract setPersistentTarget(ref: VoiceChatRef, target: VoiceWorkRef): Promise<'confirmed' | TargetFailure>;
+  sendWork?(ref: VoiceChatRef, target: VoiceWorkRef, text: string): Promise<'recorded' | 'unavailable' | 'unknown'>;
   abstract refresh(ref: VoiceChatRef): void;
   abstract openWork(ref: VoiceWorkRef): void;
 }
