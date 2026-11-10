@@ -38,7 +38,7 @@ export function workDeliveryFixture(enrolled = true) {
   };
   const owner = open();
   const close = () => {
-    continuity.onApplicationShutdown();
+    continuity.beforeApplicationShutdown();
     database.onApplicationShutdown();
   };
   cleanup.push(close);

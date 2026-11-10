@@ -1,5 +1,15 @@
 import { randomBytes } from 'node:crypto';
-import { chmodSync, closeSync, existsSync, openSync, readSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  closeSync,
+  existsSync,
+  lstatSync,
+  openSync,
+  readSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import Database from 'better-sqlite3-multiple-ciphers';
 
 /**
@@ -83,9 +93,21 @@ export interface EncryptResult {
   restoreOriginal(): void;
 }
 
+function pathEntryExists(path: string): boolean {
+  try {
+    lstatSync(path);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
+    throw error;
+  }
+}
+
 /** Throws when a protection transition of `path` was interrupted (a `.plaintext`, `.encrypted`, `.encrypting` or `.decrypting` file is beside it), so nothing replaces the retained originals. */
 export function assertNoPendingDatabaseTransition(path: string): void {
-  if (['.plaintext', '.encrypted', '.encrypting', '.decrypting'].some((suffix) => existsSync(`${path}${suffix}`))) {
+  if (
+    ['.plaintext', '.encrypted', '.encrypting', '.decrypting'].some((suffix) => pathEntryExists(`${path}${suffix}`))
+  ) {
     throw new Error(
       'An interrupted database protection transition needs recovery. Original database files were retained; do not delete them or start a replacement database.',
     );
@@ -99,28 +121,24 @@ export function assertNoPendingDatabaseTransition(path: string): void {
  *  3. only then the copy takes the place of the original, which stays beside it as `<path>.plaintext` until `discardOriginal()` (the caller has opened the new file).
  * Any failure before that leaves the original untouched and removes the copy.
  */
-export function encryptDatabaseFile(path: string, hexKey: string): EncryptResult {
+export function encryptDatabaseFile(path: string, hexKey: string, ownedSource?: Database.Database): EncryptResult {
   const copy = `${path}.encrypting`;
   const clean = (): void => {
     for (const file of [copy, ...sidecars(copy)]) rmSync(file, { force: true });
   };
-  clean();
   let before: Record<string, number>;
-  chmodSync(path, 0o600);
-  const source = new Database(path, { fileMustExist: true });
+  let createdCopy = false;
+  const source = ownedSource ?? new Database(path, { fileMustExist: true });
   try {
-    source.pragma('wal_checkpoint(TRUNCATE)');
+    assertNoPendingDatabaseTransition(path);
+    chmodSync(path, 0o600);
+    const checkpoint = source.pragma('wal_checkpoint(TRUNCATE)') as { busy: number }[];
+    if (checkpoint.some(({ busy }) => busy !== 0)) throw new Error('The original database is busy.');
     before = tableCounts(source);
     // Reserve a private empty destination before VACUUM writes any plaintext into it.
     writeFileSync(copy, '', { mode: 0o600, flag: 'wx' });
+    createdCopy = true;
     source.prepare('VACUUM INTO ?').run(copy);
-  } catch (error) {
-    clean();
-    throw error;
-  } finally {
-    source.close();
-  }
-  try {
     const target = new Database(copy);
     try {
       target.pragma('journal_mode = DELETE');
@@ -144,14 +162,22 @@ export function encryptDatabaseFile(path: string, hexKey: string): EncryptResult
       check.close();
     }
   } catch (error) {
-    clean();
+    // The exclusively created copy is ours. Preserve preexisting transition artifacts.
+    if (createdCopy) clean();
     throw error;
+  } finally {
+    // Windows SQLite does not share delete access. The caller keeps its separate
+    // profile mutex across this close, publication, and opening the replacement.
+    source.close();
   }
   // Verified: the copy takes the original's place, and the original is kept beside it (`.plaintext`) until the caller has opened the new file.
   const kept = `${path}.plaintext`;
-  for (const file of [kept, ...sidecars(kept)]) rmSync(file, { force: true });
+  if ([kept, ...sidecars(kept)].some(pathEntryExists))
+    throw new Error('A previous database original is still present. Original files were retained.');
   renameSync(path, kept);
   for (const file of sidecars(path)) if (existsSync(file)) renameSync(file, `${kept}${file.slice(path.length)}`);
+  if (pathEntryExists(path))
+    throw new Error('The database path was reopened during the protection transition. Original files were retained.');
   renameSync(copy, path);
   return {
     tables: before,

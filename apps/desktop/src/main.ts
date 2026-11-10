@@ -557,6 +557,21 @@ async function firstLaunch(host: HostClient, splash: BrowserWindow): Promise<{ b
         });
         throw new StartupCancelled();
       }
+      if (failure?.reason === 'database-in-use' || failure?.reason === 'database-ownership') {
+        await dialog.showMessageBox({
+          type: 'error',
+          title: 'pi-kit',
+          message:
+            failure.reason === 'database-in-use'
+              ? 'This pi-kit data directory is already in use.'
+              : 'pi-kit could not secure this data directory.',
+          detail: failure.message,
+          buttons: ['Quit'],
+          defaultId: 0,
+          cancelId: 0,
+        });
+        throw new StartupCancelled();
+      }
       if (failure?.reason !== 'database-broken') throw error;
       if (!(await offerDatabaseReset(failure.message))) throw new StartupCancelled();
       const removed = removeDatabases(app.getPath('userData'));

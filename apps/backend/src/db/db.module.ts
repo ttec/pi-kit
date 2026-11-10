@@ -45,7 +45,7 @@ import { WorkDeliveriesRepository } from './work-deliveries.repository';
       provide: DatabaseService,
       inject: [CONFIG, SECRET_STORE],
       useFactory: (config: BackendConfig, store: SecretStore) =>
-        DatabaseService.create(config, store, encryptionEnabled(config.dataDir, store)),
+        DatabaseService.createOwned(config, store, (dataDir) => encryptionEnabled(dataDir, store)),
     },
     ThreadsRepository,
     HistoryMetadataRepository,

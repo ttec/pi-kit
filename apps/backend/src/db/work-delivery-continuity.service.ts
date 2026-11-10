@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { realpathSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import { Injectable, type OnApplicationShutdown } from '@nestjs/common';
+import { Injectable, type BeforeApplicationShutdown } from '@nestjs/common';
 import type Database from 'better-sqlite3-multiple-ciphers';
 import { DatabaseService } from './database.service';
 import { WorkDeliveryRejected, workJson } from './work-deliveries.schema';
@@ -17,7 +17,7 @@ export { type WorkWitness } from './work-delivery-witness';
 
 /** Deliberately separate non-secret storage: receipt backups must not roll back this witness. */
 @Injectable()
-export class WorkDeliveryContinuityService implements OnApplicationShutdown {
+export class WorkDeliveryContinuityService implements BeforeApplicationShutdown {
   readonly scope: string;
   readonly path: string;
   private witness?: Database.Database;
@@ -100,7 +100,7 @@ export class WorkDeliveryContinuityService implements OnApplicationShutdown {
     }
   }
 
-  onApplicationShutdown(): void {
+  beforeApplicationShutdown(): void {
     this.quarantined = true;
     if (this.witness?.open) this.witness.close();
   }

@@ -7,6 +7,7 @@ import { AppModule } from './app/app.module';
 import { configureJsonBody } from './app/http-body';
 import { loadConfig } from './app/config';
 import { DatabaseBrokenError, DatabaseVersionError } from './db/database.service';
+import { ProfileOwnershipError } from './db/profile-ownership';
 import { mountContract } from './contract';
 import { REPLAY_CURSOR_HEADER, THREAD_HYDRATION_HEADER } from '@pi-kit/protocol';
 import { BearerTokenGuard } from './app/auth.guard';
@@ -49,6 +50,8 @@ void bootstrap().catch((error: unknown) => {
     process.send?.({ type: 'startup-failure', reason: 'database-broken', message: error.message });
   if (error instanceof DatabaseVersionError)
     process.send?.({ type: 'startup-failure', reason: 'database-version', message: error.message });
+  if (error instanceof ProfileOwnershipError)
+    process.send?.({ type: 'startup-failure', reason: error.reason, message: error.message });
   // Open handles (e.g. the desktop IPC listener) would otherwise keep the process alive.
   setTimeout(() => process.exit(1), 1000).unref();
 });

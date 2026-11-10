@@ -17,6 +17,7 @@ import {
   newDatabaseKey,
   useKey,
 } from './encryption';
+import { inspectProfileFile, ProfileOwnership, ProfileOwnershipError } from './profile-ownership';
 
 export const DB_FILE = 'pi-kit.sqlite';
 export const BG_DB_FILE = 'bg-agents.sqlite';
@@ -24,6 +25,13 @@ interface DatabaseKey {
   key?: string;
   reason?: string;
 }
+
+interface OwnedDatabase {
+  profile: ProfileOwnership;
+  connection: Database.Database;
+}
+
+const protectionOff: DatabaseKey = { reason: 'Protected storage is off. You can enable it in Settings.' };
 
 /** Damaged; the desktop may offer recreation. Never thrown for key/version problems. */
 export class DatabaseBrokenError extends Error {}
@@ -55,11 +63,12 @@ export class DatabaseService implements OnApplicationShutdown {
     @Inject(CONFIG) config: Pick<BackendConfig, 'dataDir'>,
     keyed: DatabaseKey = { reason: 'No credential store is configured for this backend.' },
     existing?: ExistingDatabaseIdentity,
+    private readonly owned?: OwnedDatabase,
   ) {
-    if (!existing) mkdirSync(config.dataDir, { recursive: true, mode: 0o700 });
+    if (!existing && !owned) mkdirSync(config.dataDir, { recursive: true, mode: 0o700 });
     this.path = join(config.dataDir, DB_FILE);
     this.key = keyed.key;
-    this.db = this.open(this.key, existing);
+    this.db = owned?.connection ?? this.open(this.key, existing);
     try {
       // Plain storage is still private to the OS user; WAL sidecars inherit these permissions.
       chmodSync(this.path, 0o600);
@@ -68,7 +77,7 @@ export class DatabaseService implements OnApplicationShutdown {
         path: this.path,
         ...(keyed.reason ? { reason: keyed.reason } : {}),
       };
-      // WAL: appends from the run loop never block readers; committed rows survive a killed process.
+      // WAL keeps committed rows recoverable after a killed process. Production access shares this connection.
       this.db.pragma('journal_mode = WAL');
       this.db.pragma('synchronous = NORMAL');
       this.db.pragma('busy_timeout = 5000');
@@ -97,7 +106,7 @@ export class DatabaseService implements OnApplicationShutdown {
     }
   }
 
-  /** Nest awaits this factory before any repository can open the encrypted database. */
+  /** Isolated storage use. The runtime opens through createOwned. */
   static async create(
     config: Pick<BackendConfig, 'dataDir'>,
     secrets?: SecretStore,
@@ -111,7 +120,7 @@ export class DatabaseService implements OnApplicationShutdown {
       (file) => existsSync(file) && statSync(file).size > 0 && !isPlainDatabase(file),
     );
     if (!encryptionEnabled && !encrypted) {
-      return new DatabaseService(config, { reason: 'Protected storage is off. You can enable it in Settings.' });
+      return new DatabaseService(config, protectionOff);
     }
     // Existing app or agents data always keeps its original protection, even after opting out.
     const keyed = await DatabaseService.resolveKey(encrypted ?? path, secrets);
@@ -121,16 +130,102 @@ export class DatabaseService implements OnApplicationShutdown {
     return new DatabaseService(config, keyed);
   }
 
-  /** Keep storage available until session disposal and every module's asynchronous cleanup have finished. */
-  onApplicationShutdown(): void {
-    if (!this.db.open) return;
-    // Lets SQLite refresh the statistics its planner uses for the queries this session ran; cheap, and skipped when nothing needs it.
+  /** Common owned startup for the standalone backend and the service-host child. */
+  static async createOwned(
+    config: Pick<BackendConfig, 'dataDir'>,
+    secrets: SecretStore | undefined,
+    encryptionEnabled: (dataDir: string) => boolean,
+  ): Promise<DatabaseService> {
+    const profile = ProfileOwnership.acquire(config.dataDir);
+    const ownedConfig = { dataDir: profile.directory };
+    const path = join(profile.directory, DB_FILE);
+    const background = join(profile.directory, BG_DB_FILE);
+    let db: Database.Database | undefined;
+    let transition: ReturnType<typeof encryptDatabaseFile> | undefined;
     try {
-      this.db.pragma('optimize');
-    } catch {
-      /* a read-only or busy file is closed anyway */
+      try {
+        assertNoPendingDatabaseTransition(path);
+        assertNoPendingDatabaseTransition(background);
+      } catch (error) {
+        throw new ProfileOwnershipError('database-ownership', (error as Error).message, { cause: error });
+      }
+      const mainExists = inspectProfileFile(path)?.nonempty ?? false;
+      const plainMain = mainExists && isPlainDatabase(path);
+      const encryptedMain = mainExists && !plainMain;
+      const encryptedBackground = !!inspectProfileFile(background)?.nonempty && !isPlainDatabase(background);
+      if (plainMain) db = profile.openExclusive(path);
+
+      const wantsEncryption = encryptionEnabled(profile.directory) || encryptedMain || encryptedBackground;
+      const encrypted = encryptedMain ? path : encryptedBackground ? background : undefined;
+      const keyed = wantsEncryption
+        ? await DatabaseService.resolveKey(encrypted ?? path, secrets, { deferVerification: true })
+        : protectionOff;
+      if (encrypted && !keyed.key)
+        throw new Error('The original key is required to open the encrypted database. The database was retained.');
+      if (encryptedBackground && !encryptedMain) profile.openExclusive(background, keyed.key).close();
+
+      if (db && keyed.key) {
+        try {
+          transition = encryptDatabaseFile(path, keyed.key, db);
+        } catch (error) {
+          throw new ProfileOwnershipError(
+            'database-ownership',
+            'Could not safely complete the database protection change. The original was retained. Close all pi-kit backends before retrying.',
+            { cause: error },
+          );
+        }
+        db = undefined;
+      }
+      try {
+        db ??= profile.openExclusive(path, keyed.key);
+      } catch (error) {
+        if (error instanceof ProfileOwnershipError) throw error;
+        if (transition)
+          throw new ProfileOwnershipError(
+            'database-ownership',
+            'Could not verify exclusive access to the encrypted replacement. The original database was retained.',
+            { cause: error },
+          );
+        if (encryptedMain && error instanceof Database.SqliteError && error.code === 'SQLITE_NOTADB')
+          throw new Error('The credential does not open the encrypted database. The database was retained.', {
+            cause: error,
+          });
+        throw error;
+      }
+      const service = new DatabaseService(ownedConfig, keyed, undefined, { profile, connection: db });
+      transition?.discardOriginal();
+      if (keyed.key && keyed.key === process.env['PI_KIT_DB_KEY'])
+        await DatabaseService.rememberRecoveryKey(secrets, keyed.key);
+      return service;
+    } catch (error) {
+      // An unverified replacement may already be in use. Keep the original and its transition marker.
+      if (db?.open) db.close();
+      profile.close();
+      throw error;
     }
-    this.db.close();
+  }
+
+  /** A live production lease. Offline operations and test constructors have separate authority. */
+  ownsProfile(): boolean {
+    return (
+      this.owned?.profile.held === true &&
+      this.db.open &&
+      this.db.pragma('locking_mode', { simple: true }) === 'exclusive'
+    );
+  }
+
+  /** Keep both locks until session disposal and every module's asynchronous cleanup have finished. */
+  onApplicationShutdown(): void {
+    if (this.db.open) {
+      // Lets SQLite refresh the statistics its planner uses for the queries this session ran.
+      try {
+        this.db.pragma('optimize');
+      } catch {
+        /* a read-only or busy file is closed anyway */
+      }
+      this.db.close();
+    }
+    this.owned?.profile.close();
   }
 
   /** The key, for the one-time "Export recovery key" (Settings › Advanced) and for nothing else. */
@@ -142,14 +237,14 @@ export class DatabaseService implements OnApplicationShutdown {
    * Which key opens the file, if any. `PI_KIT_DB_KEY` (a recovery key, 64 hex characters) wins and is written back into the store when the store has no entry. Otherwise the store's `pi-kit/db`; a
    * file that the key does not open is retained unchanged. Missing keys never cause a replacement database.
    */
-  private static async resolveKey(path: string, secrets: SecretStore | undefined): Promise<DatabaseKey> {
+  private static async resolveKey(
+    path: string,
+    secrets: SecretStore | undefined,
+    options?: { deferVerification: true },
+  ): Promise<DatabaseKey> {
     const recovery = process.env['PI_KIT_DB_KEY'];
     if (recovery && /^[0-9a-f]{64}$/.test(recovery)) {
-      try {
-        if (secrets?.available() && !(await secrets.get(DB_KEY_ACCOUNT))) await secrets.set(DB_KEY_ACCOUNT, recovery);
-      } catch {
-        // The store is not needed to use a key that was handed over.
-      }
+      if (!options) await DatabaseService.rememberRecoveryKey(secrets, recovery);
       return { key: recovery };
     }
     if (!secrets) return { reason: 'No credential store is configured for this backend.' };
@@ -163,7 +258,7 @@ export class DatabaseService implements OnApplicationShutdown {
     try {
       const held = await secrets.get(DB_KEY_ACCOUNT);
       const exists = existsSync(path) && statSync(path).size > 0;
-      if (held && (!exists || isPlainDatabase(path) || keyOpens(path, held))) return { key: held };
+      if (held && (options || !exists || isPlainDatabase(path) || keyOpens(path, held))) return { key: held };
       if (exists && !isPlainDatabase(path)) {
         throw new Error(
           'The credential does not open the encrypted database. Restore its original key before retrying. The database was retained.',
@@ -178,6 +273,14 @@ export class DatabaseService implements OnApplicationShutdown {
       return {
         reason: `The credential store did not take the database key: ${error instanceof Error ? error.message : String(error)}`,
       };
+    }
+  }
+
+  private static async rememberRecoveryKey(secrets: SecretStore | undefined, recovery: string): Promise<void> {
+    try {
+      if (secrets?.available() && !(await secrets.get(DB_KEY_ACCOUNT))) await secrets.set(DB_KEY_ACCOUNT, recovery);
+    } catch {
+      // The store is not needed to use a key that was handed over.
     }
   }
 
