@@ -228,7 +228,8 @@ export class PeerProxy {
     assertCurrent: () => void,
     signal?: AbortSignal,
   ): Promise<{ status: number; value: unknown }> {
-    return this.boundedRead(
+    return this.boundedJson(
+      'POST',
       '/api/chat-history/' + operation,
       CHAT_HISTORY_LIMITS.replyBytes,
       peerId,
@@ -246,12 +247,26 @@ export class PeerProxy {
     assertCurrent: () => void,
     signal: AbortSignal,
   ): Promise<{ status: number; value: unknown }> {
-    return this.boundedRead(
+    return this.boundedJson(
+      'POST',
       '/api/voice-routing/' + operation,
       VOICE_ROUTING_LIMITS.controlBytes,
       peerId,
       undefined,
       value,
+      assertCurrent,
+      signal,
+    );
+  }
+
+  workDeliveryIdentity(peerId: string, assertCurrent: () => void, signal?: AbortSignal) {
+    return this.boundedJson(
+      'GET',
+      '/api/instance',
+      WORK_DELIVERY_LIMITS.controlBytes,
+      peerId,
+      undefined,
+      undefined,
       assertCurrent,
       signal,
     );
@@ -263,7 +278,8 @@ export class PeerProxy {
     assertCurrent: () => void,
     signal?: AbortSignal,
   ): Promise<{ status: number; value: unknown }> {
-    return this.boundedRead(
+    return this.boundedJson(
+      'POST',
       '/api/work-delivery/peer',
       WORK_DELIVERY_LIMITS.controlBytes,
       peerId,
@@ -275,7 +291,8 @@ export class PeerProxy {
     );
   }
 
-  private async boundedRead(
+  private async boundedJson(
+    method: 'GET' | 'POST',
     path: string,
     limit: number,
     peerId: string,
@@ -285,7 +302,7 @@ export class PeerProxy {
     signal?: AbortSignal,
     replayable = true,
   ): Promise<{ status: number; value: unknown }> {
-    PeerProxy.checked(path, 'POST');
+    PeerProxy.checked(path, method);
     assertCurrent();
     const peer = this.peers.target(peerId, deviceId);
     const controller = new AbortController();
@@ -294,9 +311,9 @@ export class PeerProxy {
     try {
       response = await this.fetch(peer, deviceId, {
         path,
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: Buffer.from(JSON.stringify(value)),
+        method,
+        headers: method === 'POST' ? { 'content-type': 'application/json' } : {},
+        ...(method === 'POST' ? { body: Buffer.from(JSON.stringify(value)) } : {}),
         replayable,
         signal: signal ? AbortSignal.any([signal, controller.signal]) : controller.signal,
       });

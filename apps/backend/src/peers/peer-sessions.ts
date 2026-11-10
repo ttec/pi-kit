@@ -14,7 +14,7 @@ import { PeerHttp } from './peer-http';
 import { PeerProofs } from './peer-proofs';
 
 type Session = { peerId: string; pairId: string; revision: number; relay: boolean; actor?: string; expiresAt: number };
-type Outbound = { peerId: string; token: string; expiresAt: number };
+type Outbound = { peerId: string; token: string; bootId: string; expiresAt: number };
 
 /** Short-lived sessions between mutually paired instances, in both directions; every one is bound to the grant revision it was opened under. */
 @Injectable()
@@ -23,7 +23,7 @@ export class PeerSessions implements OnModuleDestroy {
   private readonly challenges = new Map<string, { peerId: string; expiresAt: number }>();
   private readonly sessions = new Map<string, Session>();
   private readonly outbound = new Map<string, Outbound>();
-  private readonly opening = new Map<string, Promise<string>>();
+  private readonly opening = new Map<string, Promise<Outbound>>();
   private readonly streams = new Map<string, Set<() => void>>();
   private readonly timer: ReturnType<typeof setInterval>;
 
@@ -134,10 +134,18 @@ export class PeerSessions implements OnModuleDestroy {
 
   /** A session token for calling the peer, opened once per peer and device and reused until it nears expiry. */
   async access(peerId: string, deviceId?: string, renew = false): Promise<string> {
+    return (await this.accessRecord(peerId, deviceId, renew)).token;
+  }
+
+  async recipientBootId(peerId: string): Promise<string> {
+    return (await this.accessRecord(peerId)).bootId;
+  }
+
+  private async accessRecord(peerId: string, deviceId?: string, renew = false): Promise<Outbound> {
     const peer = this.target(peerId, deviceId),
       key = JSON.stringify([peerId, deviceId ?? null]);
     const cached = this.outbound.get(key);
-    if (!renew && cached && cached.expiresAt > Date.now() + 30000) return cached.token;
+    if (!renew && cached && cached.expiresAt > Date.now() + 30000) return cached;
     const pending = this.opening.get(key);
     if (pending) return pending;
     const result = this.open(peer, deviceId, key);
@@ -149,7 +157,7 @@ export class PeerSessions implements OnModuleDestroy {
     }
   }
 
-  private async open(peer: PeerRecord, deviceId: string | undefined, key: string): Promise<string> {
+  private async open(peer: PeerRecord, deviceId: string | undefined, key: string): Promise<Outbound> {
     const peerId = peer.identity.instanceId;
     const metadata = await this.proofs.readIdentity(peer.identity);
     const challenge = PeerChallengeSchema.parse(
@@ -188,8 +196,9 @@ export class PeerSessions implements OnModuleDestroy {
     if (current.pairId !== peer.pairId || current.revision !== peer.revision)
       throw new ForbiddenException('The instance grant changed.');
     this.peers.refreshIdentity(metadata);
-    this.outbound.set(key, { peerId, token: result.token, expiresAt: result.expiresAt });
-    return result.token;
+    const confirmedSession = { peerId, token: result.token, bootId: result.bootId, expiresAt: result.expiresAt };
+    this.outbound.set(key, confirmedSession);
+    return confirmedSession;
   }
 
   track(peerId: string, abort: () => void): () => void {

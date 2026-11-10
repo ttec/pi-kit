@@ -9,7 +9,6 @@ import {
 import {
   GetDeliveryStatusReplySchema,
   SendChatMessageReplySchema,
-  VOICE_CONTRACT_HASHES,
   type DeliveryResult,
   type GetDeliveryStatusCallSchema,
   type GetDeliveryStatusResult,
@@ -21,7 +20,7 @@ import {
 } from '@pi-kit/protocol';
 import type { z } from 'zod';
 import { WorkDeliveryHost } from '../agui/work-delivery-host';
-import { sameWorkTarget, WorkPeerDelivery } from '../agui/work-peer-delivery';
+import { sameWorkTarget, WorkPeerDelivery, WorkPeerUnsupported } from '../agui/work-peer-delivery';
 import { WorkDeliveryService } from '../agui/work-delivery.service';
 import {
   type ReceiverScope,
@@ -47,7 +46,6 @@ type ReceiptAccess = {
   assertCurrent(): void;
 };
 type VoiceDeliveryAccess = ReceiptAccess & { authority: VoicePluginAuthority };
-const digest = VOICE_CONTRACT_HASHES.find(({ name }) => name === 'C-D')?.sha256;
 
 @Injectable()
 export class VoiceWorkDelivery implements OnModuleDestroy {
@@ -227,14 +225,7 @@ export class VoiceWorkDelivery implements OnModuleDestroy {
       pinned();
     };
     const signal = AbortSignal.any([access.signal, this.shutdown.signal, AbortSignal.timeout(6000)]);
-    const cap = await this.peers.call(owner, { op: 'capability' }, preflight, signal);
-    if (
-      cap.op !== 'capability' ||
-      cap.capability.state !== 'ready' ||
-      cap.capability.sha256 !== digest ||
-      !cap.capability.operations.includes('peer')
-    )
-      throw new ServiceUnavailableException('The paired owner has no verified delivery capability.');
+    await this.peers.requireCapability(owner, preflight, signal);
     const target = await this.peers.call(owner, { op: 'target', threadRef }, preflight, signal);
     if (target.op !== 'target' || !sameWorkTarget(target.threadRef, threadRef)) throw new ForbiddenException();
     preflight();
@@ -304,11 +295,19 @@ export class VoiceWorkDelivery implements OnModuleDestroy {
       access.assertCurrent();
       pinned();
     };
+    const signal = AbortSignal.any([access.signal, this.shutdown.signal, AbortSignal.timeout(6000)]);
+    try {
+      await this.peers.requireCapability(threadRef.instanceId, current, signal);
+    } catch (error) {
+      if (error instanceof WorkPeerUnsupported)
+        throw new ServiceUnavailableException('The original work receipt is unverified.');
+      throw error;
+    }
     const reply = await this.peers.call(
       threadRef.instanceId,
       { op: 'status', requestId, threadRef, actor: access.actor },
       current,
-      AbortSignal.any([access.signal, this.shutdown.signal, AbortSignal.timeout(6000)]),
+      signal,
     );
     current();
     if (
@@ -333,6 +332,12 @@ export class VoiceWorkDelivery implements OnModuleDestroy {
   private failure(error: unknown): VoiceContextFreeError {
     if (error instanceof VoiceWriteRejected)
       return { code: 'SESSION_STALE', message: 'The voice session changed.', recovery: 'refreshSession' };
+    if (error instanceof WorkPeerUnsupported)
+      return {
+        code: 'UNSUPPORTED_OPTION',
+        message: 'The paired owner does not support tracked work delivery.',
+        recovery: 'none',
+      };
     if (error instanceof ForbiddenException)
       return { code: 'ACCESS_DENIED', message: 'The work action is not authorized.', recovery: 'none' };
     if (error instanceof NotFoundException)

@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { ForbiddenException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import {
   SendChatMessageParamsSchema,
+  VOICE_CONTRACT_HASHES,
+  WorkDeliveryEnvironmentSchema,
   WorkDeliveryPeerReplySchema,
   WorkDeliveryPeerRequestSchema,
   type ThreadRef,
@@ -20,14 +22,19 @@ import { WorkDeliveryHost } from './work-delivery-host';
 import { WorkDeliveryService } from './work-delivery.service';
 
 const proofLifetime = 15_000;
+const proofCapacity = 4096;
+const deliveryContract = VOICE_CONTRACT_HASHES.find(({ name }) => name === 'C-D')!;
 const binding = (callId: string, deadline: number, command: WorkDeliveryPeerCommand) =>
   PeerProofs.digest('pi-kit:work-delivery-peer:v1', callId, deadline, workJson(command));
 
 export const sameWorkTarget = (a: ThreadRef, b: ThreadRef) =>
   a.instanceId === b.instanceId && a.threadId === b.threadId;
 
+export class WorkPeerUnsupported extends Error {}
+
 @Injectable()
 export class WorkPeerDelivery {
+  private readonly usedProofs = new Map<string, number>();
   constructor(
     private readonly instances: InstanceRepository,
     private readonly sessions: PeerSessions,
@@ -41,8 +48,30 @@ export class WorkPeerDelivery {
     return this.proxy.pinHistoryOwner(peerId);
   }
 
+  async requireCapability(peerId: string, assertCurrent: () => void, signal?: AbortSignal): Promise<void> {
+    const response = await this.proxy.workDeliveryIdentity(peerId, assertCurrent, signal);
+    assertCurrent();
+    if (response.status === 401 || response.status === 403)
+      throw new ForbiddenException('The paired owner denied access.');
+    const identity = WorkDeliveryEnvironmentSchema.safeParse(response.value);
+    if (response.status !== 200 || !identity.success || identity.data.instanceId !== peerId)
+      throw new ServiceUnavailableException('The paired owner identity could not be verified.');
+    const capability = identity.data.workDelivery;
+    if (!capability || capability.state === 'unsupported')
+      throw new WorkPeerUnsupported('The paired owner does not support tracked work delivery.');
+    if (
+      capability.state !== 'ready' ||
+      capability.version !== deliveryContract.version ||
+      capability.sha256 !== deliveryContract.sha256 ||
+      !capability.operations.includes('peer')
+    )
+      throw new ServiceUnavailableException('The paired owner has no verified delivery capability.');
+  }
+
   async call(peerId: string, command: WorkDeliveryPeerCommand, assertCurrent: () => void, signal?: AbortSignal) {
     const peer = this.sessions.active(peerId);
+    const bootId = await this.sessions.recipientBootId(peerId);
+    assertCurrent();
     const callId = randomUUID();
     const deadline = Date.now() + proofLifetime;
     const proof = await this.proofs.sign({
@@ -50,6 +79,7 @@ export class WorkPeerDelivery {
       purpose: 'work-delivery',
       nonce: callId,
       pairId: peer.pairId,
+      bootId,
       binding: binding(callId, deadline, command),
       relay: false,
     });
@@ -86,6 +116,7 @@ export class WorkPeerDelivery {
       'work-delivery',
       callId,
       binding(callId, deadline, command),
+      this.sessions.bootId,
     );
     if (verified.relay !== false || verified.pairId !== peer.pairId)
       throw new ForbiddenException('The work proof does not match this pairing.');
@@ -99,6 +130,7 @@ export class WorkPeerDelivery {
         throw new ForbiddenException('The work pairing changed.');
     };
     assertCurrent();
+    this.consumeProof(peerSession.peerId, callId, deadline);
     const base = { v: 1 as const, callId, owner: this.instances.instanceId };
     if (command.op === 'capability')
       return { ...base, result: { op: 'capability', capability: this.host.capability() } };
@@ -146,5 +178,15 @@ export class WorkPeerDelivery {
     );
     if (admitted.kind === 'accepted') this.host.wake();
     return { ...base, result: { op: 'send', delivery: admitted.delivery } };
+  }
+
+  private consumeProof(peerId: string, callId: string, deadline: number): void {
+    const now = Date.now();
+    for (const [id, expiresAt] of this.usedProofs) if (expiresAt <= now) this.usedProofs.delete(id);
+    const key = JSON.stringify([peerId, callId]);
+    if (this.usedProofs.has(key)) throw new ForbiddenException('The work proof was already used.');
+    if (this.usedProofs.size >= proofCapacity)
+      throw new ServiceUnavailableException('The paired work proof capacity is exhausted.');
+    this.usedProofs.set(key, deadline);
   }
 }

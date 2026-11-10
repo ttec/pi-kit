@@ -11,6 +11,7 @@ import type { Request } from 'express';
 import type { z } from 'zod';
 import { authenticatedRequest } from '../app/authenticated-request';
 import { Fails, Responds } from '../contract';
+import { MetaRepository } from '../db/meta.repository';
 import { VoiceChatsService } from './voice-chats.service';
 import { VoiceLiveService } from './voice-live.service';
 import { VoiceWorkDelivery } from './voice-work-delivery';
@@ -20,6 +21,7 @@ import { VoiceWorkDelivery } from './voice-work-delivery';
 export class VoiceWorkDeliveryController {
   constructor(
     private readonly chats: VoiceChatsService,
+    private readonly projects: MetaRepository,
     private readonly live: VoiceLiveService,
     private readonly delivery: VoiceWorkDelivery,
   ) {}
@@ -50,7 +52,11 @@ export class VoiceWorkDeliveryController {
   ) {
     const context = authenticatedRequest(request);
     const assertOwner = () => {
-      if (context.identity.kind !== 'owner' || !this.chats.get(body.source)) throw new ForbiddenException();
+      context.assertCurrent();
+      if (context.identity.kind !== 'owner') throw new ForbiddenException();
+      const chat = this.chats.get(body.source);
+      if (!chat || !this.projects.listWorkspaces().some(({ cwd }) => cwd === chat.projectRef.cwd))
+        throw new ForbiddenException();
     };
     return this.delivery.savedStatus(body.source, context.signal, assertOwner, body.call);
   }

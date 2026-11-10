@@ -210,7 +210,11 @@ describe('durable work register', () => {
         return true;
       }),
     ).toBe(original.callerId);
-    expect(() => f.repository.readVoiceSender(voice.ref, requestId, () => false)).toThrow();
+    expect(() =>
+      f.repository.readVoiceSender(voice.ref, requestId, () => {
+        throw new Error('Fixture denied receipt access.');
+      }),
+    ).toThrow('REGISTER_UNAVAILABLE');
     expect(f.history.handoffs(voice.ref)).toMatchObject([{ handoff: { requestId, threadRef } }]);
   });
 

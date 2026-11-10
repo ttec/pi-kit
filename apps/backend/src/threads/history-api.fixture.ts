@@ -289,6 +289,7 @@ export async function historyApiFixture(
     entries,
     clock,
     sessions,
+    proofs,
     proxy,
     reader,
     gateway,
