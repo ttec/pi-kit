@@ -21,16 +21,18 @@ import {
   settingsPatch,
   threadsListFeedback,
   threadsPutFeedback,
+  BackendService,
   WORKBENCH,
 } from '@pi-kit/api';
 import { CONTEXT_POLICY, HealthStore, ProviderUsageStore, ToastStore, UiStore } from '@pi-kit/data-access';
 import type { Command, ModelList, SessionStats } from '@pi-kit/protocol';
-import { THREAD_HYDRATION_EVENT } from '@pi-kit/protocol';
+import { THREAD_HYDRATION_EVENT, VOICE_CONTRACT_HASHES, WorkDeliveryRunSchema } from '@pi-kit/protocol';
 import { fakeThreads, thread } from '@pi-kit/testing';
 import { ThreadsStore } from '@pi-kit/threads/api';
 import { CHAT_AGENT } from './chat-policy';
 import { ChatStore } from './chat.store';
 import { ThreadReplayCacheStore } from './thread-replay-cache.store';
+import { ThreadReplayAgent } from './thread-replay-agent';
 import { ComposerExtensions } from './composer-extensions';
 import { ChatConnectors, ChatTree } from './ports';
 
@@ -174,6 +176,89 @@ describe('ChatStore', () => {
     });
   });
   afterEach(() => vi.useRealTimers());
+
+  it('observes the original tracked send after a lost reply and keeps the next draft', async ({ onTestFinished }) => {
+    const ownerId = '11111111-1111-4111-8111-111111111111';
+    const threadRef = { instanceId: ownerId, threadId: 't1' };
+    const ready = {
+      state: 'ready',
+      ...VOICE_CONTRACT_HASHES.find((contract) => contract.name === 'C-D'),
+      operations: ['run', 'status'],
+    };
+    const checkStatus = vi.fn();
+    let answerStatus!: (response: Response) => void;
+    const status = new Promise<Response>((resolve) => (answerStatus = resolve));
+    const normalFetch = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async (url) =>
+        String(url).includes('/api/copilotkit/')
+          ? new Response('', { headers: { 'Content-Type': 'text/event-stream' } })
+          : Response.json([]),
+      );
+    onTestFinished(() => {
+      normalFetch.mockRestore();
+    });
+    const send = vi.fn(async () => new Response(null, { status: 409 }));
+    const backendFetch = vi.fn(async (path: string, init?: RequestInit): Promise<Response> => {
+      if (path === '/api/instance') {
+        const { name: _contract, ...workDelivery } = ready;
+        return Response.json({ instanceId: ownerId, name: 'Desktop', protocolVersion: 1, workDelivery });
+      }
+      if (path === '/api/work-delivery/run') {
+        const body = WorkDeliveryRunSchema.parse(JSON.parse(init!.body as string));
+        expect(body.intake).toMatchObject({ threadRef, text: 'original task', options: { delivery: 'steer' } });
+        return send();
+      }
+      if (path === '/api/work-delivery/status') {
+        checkStatus(JSON.parse(init!.body as string));
+        return status;
+      }
+      throw new Error(`Unexpected request to ${path}`);
+    });
+    TestBed.overrideProvider(WORKBENCH, { useValue: { ownerId, remote: false } });
+    TestBed.overrideProvider(BackendService, { useValue: { fetch: backendFetch } });
+    TestBed.overrideProvider(ChatTree, { useValue: { branch: () => undefined } });
+    TestBed.inject(CopilotKit).core.setAgents__unsafe_dev_only({
+      pi: new ThreadReplayAgent({
+        agentId: 'pi',
+        runtimeUrl: 'http://backend/api/copilotkit',
+        runtimeMode: 'sse',
+        transport: 'rest',
+        fetch: normalFetch,
+      }),
+    });
+    const chat = await make();
+    expect(chat.agent()).toBeInstanceOf(ThreadReplayAgent);
+    chat.requestDone();
+    chat.setDraft('original task');
+    expect(chat.canSend()).toBe(true);
+    const pending = chat.submit();
+    await vi.advanceTimersByTimeAsync(0);
+    const posted = backendFetch.mock.calls.find(([path]) => path === '/api/work-delivery/run');
+    expect(
+      posted,
+      JSON.stringify({
+        draft: chat.draft(),
+        error: chat.runError(),
+        requests: backendFetch.mock.calls.map(([path]) => path),
+      }),
+    ).toBeDefined();
+    const { requestId } = WorkDeliveryRunSchema.parse(JSON.parse(posted![1]!.body as string)).intake;
+    expect(checkStatus).toHaveBeenCalledExactlyOnceWith({ requestId, threadRef });
+    expect(chat.draft()).toBe('');
+    chat.setDraft('next task');
+    answerStatus(Response.json({ found: false, requestId, threadRef }));
+    await pending;
+    expect(chat.draft()).toBe('next task');
+    expect(chat.runError()).toBeDefined();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(backendFetch.mock.calls.map(([path]) => path)).toEqual([
+      '/api/instance',
+      '/api/work-delivery/run',
+      '/api/work-delivery/status',
+    ]);
+    expect(normalFetch.mock.calls.some(([url]) => String(url).endsWith('/run'))).toBe(false);
+  });
 
   it('loads the stats, the commands and the models of the selected thread', async () => {
     const chat = await make();

@@ -30,10 +30,48 @@ export interface ThreadReplayCachePort {
   prepare?(id: string, messages: readonly Message[]): Promise<void>;
 }
 
+type ComposerRunFetch = (
+  input: RunAgentInput,
+  init: RequestInit,
+  sendNormally: () => Promise<Response>,
+) => Promise<Response>;
+
 /** Keeps CopilotKit's run/interrupt lifecycle; only the history transport resumes from our signal-store cache. */
 export class ThreadReplayAgent extends ProxiedCopilotRuntimeAgent {
   cache?: ThreadReplayCachePort;
   private applyEpoch = 0;
+  private readonly composerRuns = new Map<string, ComposerRunFetch>();
+  private readonly composerRequests = new WeakMap<RequestInit, { input: RunAgentInput; fetch: ComposerRunFetch }>();
+
+  constructor(config: ConstructorParameters<typeof ProxiedCopilotRuntimeAgent>[0]) {
+    super(config);
+    let runtimeFetch = this.fetch;
+    const fetch: typeof runtimeFetch = (url, init) => {
+      const composer = this.composerRequests.get(init);
+      const sendNormally = () => runtimeFetch(url, init);
+      return composer ? composer.fetch(composer.input, init, sendNormally) : sendNormally();
+    };
+    // Core replaces the runtime fetch as its connection changes. Keep routing in front of the current transport.
+    Object.defineProperty(this, 'fetch', {
+      get: () => fetch,
+      set: (next: typeof runtimeFetch) => {
+        if (next !== fetch) runtimeFetch = next;
+      },
+    });
+  }
+
+  routeComposerRun(runId: string, fetch: ComposerRunFetch): () => void {
+    this.composerRuns.set(runId, fetch);
+    return () => this.composerRuns.delete(runId);
+  }
+
+  override requestInit(input: RunAgentInput): RequestInit {
+    const init = super.requestInit(input);
+    const fetch = this.composerRuns.get(input.runId);
+    // Connect spreads this init into a distinct object. Only the fresh run's exact HTTP request is routed.
+    if (fetch) this.composerRequests.set(init, { input, fetch });
+    return init;
+  }
 
   override async connectAgent(parameters?: RunAgentParameters, subscriber?: AgentSubscriber) {
     // Core clears its agent on a thread switch. Restore once before its reducer starts; never replay the cached history.

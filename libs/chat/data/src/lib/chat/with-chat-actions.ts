@@ -24,6 +24,7 @@ import { fileRefsOf, pinnedChips, withPinToggled, withoutChip, withoutFileRef } 
 import {
   type Command,
   type ComposerChip,
+  type DeliveryResult,
   PiActivityContent,
   type QueueItem,
   type QueueSnapshot,
@@ -37,10 +38,12 @@ import {
 import type { PiDialogAnswer } from '@pi-kit/protocol';
 import { type ComposerSuggestion, type SubmitInput } from '../composer-extensions';
 import { ChatTree } from '../ports';
+import { ThreadReplayAgent } from '../thread-replay-agent';
 import { registerChatBuiltIns } from './chat-built-ins';
 import { createChatComposerActions } from './chat-composer-actions';
 import { type ChatStoreState, type Notice, adaptCommand, errorText, lastUserTextOf, userContent } from './chat-state';
 import { withChatComposerView } from './with-chat-composer-view';
+import { ComposerDeliveryAttempt, composerDeliveryMode } from './work-delivery-transport';
 
 /** Orchestrates sending, queue edits, models and feedback. */
 export function withChatActions<_>() {
@@ -49,12 +52,14 @@ export function withChatActions<_>() {
     withMethods((store) => {
       const translate = inject(Language).t;
       const destroyRef = inject(DestroyRef);
-      const queueOwner = inject(WORKBENCH).ownerId;
+      const workbench = inject(WORKBENCH);
+      const queueOwner = workbench.ownerId;
       const api = store._api;
       const bus = store._bus;
       const internal = store._internal;
       const tree = () => store._injector.get(ChatTree);
       const queuedSends = new Map<string, Promise<void>>();
+      const composerAdmissions = new Map<string, Promise<void>>();
 
       function say(level: Notice['level'], text: string): void {
         const id = ++internal.noticeId;
@@ -161,6 +166,23 @@ export function withChatActions<_>() {
 
       // ---- sending
 
+      function showDelivery(threadId: string, delivery: DeliveryResult | undefined): void {
+        if (delivery?.status === 'visible') return;
+        if (delivery?.status === 'queued') {
+          patchState(store, { runError: undefined });
+          void loadQueueOf(threadId);
+          return;
+        }
+        const message = translate(
+          delivery?.status === 'failed'
+            ? 'chat.withChatActions.deliveryFailed'
+            : delivery?.status === 'unknown' && delivery.reason === 'AWAITING_DISPATCH'
+              ? 'chat.withChatActions.deliveryPending'
+              : 'chat.withChatActions.deliveryUnknown',
+        );
+        patchState(store, { runError: { message } });
+      }
+
       /** Adds an activity message that never went through a run (a `!command`'s output). */
       function addLocalActivity(id: string, activityType: string, content: Record<string, unknown>): void {
         const agent = store._agentStore().agent;
@@ -174,92 +196,195 @@ export function withChatActions<_>() {
        * Sends a message. While pi is running it is queued (`steer` or `followUp`) with the run that is going; otherwise it starts
        * a run. `fileRefs` are the `@paths` of the text; the backend expands the ones that name files in the thread's folder.
        */
-      async function send(input: {
-        text: string;
-        images: { mimeType: string; data: string }[];
-        fileRefs: string[];
-        behavior?: 'steer' | 'followUp';
-        review?: ReviewComment[];
-        skills?: ComposerChip[];
-      }): Promise<void> {
-        const threadId = store.threadId();
-        if (!threadId) return;
+      async function send(
+        input: {
+          text: string;
+          images: { mimeType: string; data: string }[];
+          fileRefs: string[];
+          behavior?: 'steer' | 'followUp';
+          review?: ReviewComment[];
+          skills?: ComposerChip[];
+        },
+        consume?: () => void,
+      ): Promise<void> {
+        const selectedThreadId = store.threadId();
+        if (!selectedThreadId) return;
+        const threadId = selectedThreadId;
         const selectionEpoch = internal.selectionEpoch;
-        const message: Message = {
-          id: crypto.randomUUID(),
-          role: 'user',
-          content:
-            input.images.length === 0
-              ? input.text
-              : [
-                  ...(input.text ? [{ type: 'text' as const, text: input.text }] : []),
-                  ...input.images.map((i) => ({
-                    type: 'image' as const,
-                    source: { type: 'data' as const, value: i.data, mimeType: i.mimeType },
-                  })),
-                ],
-        };
-        patchState(store, { runError: undefined, lastAborted: false });
-        if (store.running() || (store.promptActive() ?? store.stats()?.streaming)) {
-          // A background agent records a queued message only when it picks it up (its next step); the transcript shows it from now on and
-          // drops this copy once the recorded one arrives. The thread's own queue is drawn by its queue bar instead.
-          if (!store._agent.session) {
-            store._agentStore().agent.addMessage(message);
-            patchState(store, (s) => ({ optimisticIds: [...s.optimisticIds, message.id].slice(-50) }));
-          }
-          // pi processes input handlers asynchronously. Keep requests in submission order so a later steer cannot overtake one in flight.
-          const write = async (): Promise<void> => {
-            try {
-              const res = await store._backend.fetch(`/api/copilotkit/agent/${store._agent.agentId}/run`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
-                body: JSON.stringify({
-                  threadId,
-                  runId: crypto.randomUUID(),
-                  state: {},
-                  tools: [],
-                  context: [],
-                  messages: [message],
-                  forwardedProps: {
-                    streamingBehavior: input.behavior ?? 'steer',
-                    ...(input.fileRefs.length ? { fileRefs: input.fileRefs } : {}),
-                    ...(input.skills?.length ? { skills: input.skills } : {}),
-                  },
-                }),
-              });
-              if (!res.ok) throw new Error(await failureText(res));
-              await res.text();
-            } catch (error) {
-              if (store.threadId() !== threadId || internal.selectionEpoch !== selectionEpoch || destroyRef.destroyed)
-                return;
-              patchState(store, { runError: { message: errorText(error) } });
-            }
-          };
-          const previous = queuedSends.get(threadId);
-          const pending = previous ? previous.then(write) : write();
-          queuedSends.set(threadId, pending);
-          try {
-            await pending;
-          } finally {
-            if (queuedSends.get(threadId) === pending) queuedSends.delete(threadId);
-          }
-          return;
-        }
+        const current = () => currentQueueSelection(threadId, selectionEpoch);
         const agent = store._agentStore().agent;
-        agent.addMessage(message);
-        patchState(store, (s) => ({ liveTurns: s.liveTurns + 1 }));
-        // A review batch travels beside its text: the backend records it in the session before prompting.
-        // Skill and prompt-template chips travel the same way; the backend expands them and records them as a `pi-kit.skills` entry.
-        const forwardedProps = {
-          // A background agent takes the Deliver choice on an idle run too: its runner turns the message into a follow-up or a steer.
-          ...(!store._agent.session && input.behavior ? { streamingBehavior: input.behavior } : {}),
-          ...(input.fileRefs.length ? { fileRefs: input.fileRefs } : {}),
-          ...(input.review?.length ? { review: { comments: input.review } } : {}),
-          ...(input.skills?.length ? { skills: input.skills } : {}),
-        };
-        await store._copilotKit.core.runAgent({ agent, forwardedProps });
+        const composerAgent = store._agent.session && agent instanceof ThreadReplayAgent ? agent : undefined;
+        const previous = composerAdmissions.get(threadId);
+        let release: (() => void) | undefined;
+        const admission = composerAgent && new Promise<void>((resolve) => (release = resolve));
+        const turn = admission && (previous ? previous.then(() => admission) : admission);
+        if (turn) composerAdmissions.set(threadId, turn);
+        function releaseAdmission(): void {
+          release?.();
+          if (turn && composerAdmissions.get(threadId) === turn) composerAdmissions.delete(threadId);
+        }
+
+        try {
+          if (composerAgent) await previous;
+          if (current()) await dispatch();
+        } finally {
+          releaseAdmission();
+        }
+
+        async function dispatch(): Promise<void> {
+          const threadOwner = store._threads.selected()?.instanceId;
+          const owner = workbench.ownerId ?? threadOwner;
+          const mode = !composerAgent
+            ? 'legacy'
+            : threadOwner && workbench.ownerId && threadOwner !== workbench.ownerId
+              ? 'unavailable'
+              : await composerDeliveryMode(store._backend, owner, workbench.remote);
+          if (!current()) return;
+          if (mode === 'unavailable') {
+            patchState(store, { runError: { message: translate('chat.withChatActions.deliveryUnavailable') } });
+            return;
+          }
+          const message: Message = {
+            id: crypto.randomUUID(),
+            role: 'user',
+            content:
+              input.images.length === 0
+                ? input.text
+                : [
+                    ...(input.text ? [{ type: 'text' as const, text: input.text }] : []),
+                    ...input.images.map((i) => ({
+                      type: 'image' as const,
+                      source: { type: 'data' as const, value: i.data, mimeType: i.mimeType },
+                    })),
+                  ],
+          };
+          const runId = crypto.randomUUID();
+          const attempt =
+            mode === 'tracked' && owner
+              ? new ComposerDeliveryAttempt(store._backend, {
+                  runId,
+                  intake: {
+                    requestId: message.id,
+                    threadRef: { instanceId: owner, threadId },
+                    text: input.text,
+                    images: input.images,
+                    fileRefs: input.fileRefs,
+                    chips: input.skills ?? [],
+                    ...(input.review?.length ? { review: { comments: input.review } } : {}),
+                    options: { delivery: input.behavior ?? 'steer' },
+                  },
+                })
+              : undefined;
+          const busy = store.running() || (store.promptActive() ?? store.stats()?.streaming);
+
+          async function observeDelivery(): Promise<void> {
+            if (!attempt) return;
+            const delivery = await attempt.observe();
+            if (!current()) return;
+            const status = delivery === 'unattempted' ? delivery : delivery?.status;
+            if (!busy && (status === 'unattempted' || status === 'queued' || status === 'failed')) {
+              agent.setMessages(agent.messages.filter((item) => item.id !== message.id));
+              patchState(store, { liveTurns: Math.max(0, store.liveTurns() - 1) });
+            }
+            if (status === 'unattempted') {
+              patchState(store, { runError: { message: translate('chat.withChatActions.deliveryUnavailable') } });
+            } else if (delivery !== 'unattempted') showDelivery(threadId, delivery);
+          }
+
+          patchState(store, { runError: undefined, lastAborted: false });
+          if (busy) {
+            consume?.();
+            // A background agent records a queued message only when it picks it up (its next step); the transcript shows it from now on and
+            // drops this copy once the recorded one arrives. The thread's own queue is drawn by its queue bar instead.
+            if (!store._agent.session) {
+              store._agentStore().agent.addMessage(message);
+              patchState(store, (s) => ({ optimisticIds: [...s.optimisticIds, message.id].slice(-50) }));
+            }
+            // pi processes input handlers asynchronously. Keep requests in submission order so a later steer cannot overtake one in flight.
+            const write = async (): Promise<void> => {
+              try {
+                const res = attempt
+                  ? await attempt.post()
+                  : await store._backend.fetch(`/api/copilotkit/agent/${store._agent.agentId}/run`, {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+                      body: JSON.stringify({
+                        threadId,
+                        runId,
+                        state: {},
+                        tools: [],
+                        context: [],
+                        messages: [message],
+                        forwardedProps: {
+                          streamingBehavior: input.behavior ?? 'steer',
+                          ...(input.fileRefs.length ? { fileRefs: input.fileRefs } : {}),
+                          ...(input.skills?.length ? { skills: input.skills } : {}),
+                        },
+                      }),
+                    });
+                if (!res.ok) throw new Error(await failureText(res));
+                await res.text();
+              } catch (error) {
+                if (!attempt && current()) patchState(store, { runError: { message: errorText(error) } });
+              } finally {
+                await observeDelivery();
+              }
+            };
+            const previous = queuedSends.get(threadId);
+            const pending = previous ? previous.then(write) : write();
+            queuedSends.set(threadId, pending);
+            releaseAdmission();
+            try {
+              await pending;
+            } finally {
+              if (queuedSends.get(threadId) === pending) queuedSends.delete(threadId);
+            }
+            return;
+          }
+          if (!attempt) consume?.();
+          agent.addMessage(message);
+          patchState(store, (s) => ({ liveTurns: s.liveTurns + 1 }));
+          // A review batch travels beside its text: the backend records it in the session before prompting.
+          // Skill and prompt-template chips travel the same way; the backend expands them and records them as a `pi-kit.skills` entry.
+          const forwardedProps = {
+            // A background agent takes the Deliver choice on an idle run too: its runner turns the message into a follow-up or a steer.
+            ...(!store._agent.session && input.behavior ? { streamingBehavior: input.behavior } : {}),
+            ...(input.fileRefs.length ? { fileRefs: input.fileRefs } : {}),
+            ...(input.review?.length ? { review: { comments: input.review } } : {}),
+            ...(input.skills?.length ? { skills: input.skills } : {}),
+          };
+          const unroute = composerAgent?.routeComposerRun(runId, async (run, init, sendNormally) => {
+            try {
+              if (
+                !current() ||
+                run.threadId !== threadId ||
+                run.messages.at(-1)?.id !== message.id ||
+                run.resume?.length
+              )
+                throw new Error('The composer run no longer matches the submitted message.');
+              init.signal?.throwIfAborted();
+              if (!attempt) return await sendNormally();
+              consume?.();
+              const catalog = run.forwardedProps.a2uiCatalogAvailable;
+              return await attempt.post(init.signal, typeof catalog === 'boolean' ? catalog : undefined);
+            } finally {
+              releaseAdmission();
+            }
+          });
+          try {
+            await store._copilotKit.core.runAgent({ agent, forwardedProps, ...(composerAgent ? { runId } : {}) });
+          } catch (error) {
+            if (!attempt) throw error;
+          } finally {
+            unroute?.();
+            releaseAdmission();
+            await observeDelivery();
+          }
+        }
       }
 
+      let pendingSubmit:
+        { draft: string; images: unknown; chips: unknown; selection: number; version: number } | undefined;
       /** The send pipeline: the composer's text goes through the ordered input transforms, then `send`. */
       async function submit(): Promise<void> {
         if (!store.canSend()) return;
@@ -270,35 +395,55 @@ export function withChatActions<_>() {
         const draft = store.draft();
         const images = store.images();
         const chips = store.chips();
-        let input: SubmitInput = {
-          text: draft.trim(),
-          images: images.map(({ mimeType, data }) => ({ mimeType, data })),
-          fileRefs: [],
-          behavior: store.behavior(),
-          skills: chips.map((c) => ({ ...c })),
-        };
-        for (const step of store._extensions.pipeline()) {
-          try {
-            input = await step.transform(input);
-          } catch (error) {
+        const version = internal.draftVersion;
+        if (
+          pendingSubmit?.draft === draft &&
+          pendingSubmit.images === images &&
+          pendingSubmit.chips === chips &&
+          pendingSubmit.selection === selectionEpoch &&
+          pendingSubmit.version === version
+        )
+          return;
+        const snapshot = { draft, images, chips, selection: selectionEpoch, version };
+        pendingSubmit = snapshot;
+        try {
+          let input: SubmitInput = {
+            text: draft.trim(),
+            images: images.map(({ mimeType, data }) => ({ mimeType, data })),
+            fileRefs: [],
+            behavior: store.behavior(),
+            skills: chips.map((c) => ({ ...c })),
+          };
+          for (const step of store._extensions.pipeline()) {
+            try {
+              input = await step.transform(input);
+            } catch (error) {
+              if (!current()) return;
+              return say('error', `${step.id}: ${errorText(error)}`);
+            }
             if (!current()) return;
-            return say('error', `${step.id}: ${errorText(error)}`);
+            if (input.refuse) return say('error', input.refuse);
+            if (input.handled) return;
           }
           if (!current()) return;
-          if (input.refuse) return say('error', input.refuse);
-          if (input.handled) return;
-        }
-        if (!current()) return;
-        // An asynchronous transform may finish after the user started the next draft. Consume only the composer snapshot that was submitted.
-        if (store.draft() === draft && store.images() === images && store.chips() === chips) {
-          clearDraft();
-          if (chips.some((c) => !c.pinned)) setChips(pinnedChips(chips));
-        }
-        try {
-          await send(input);
+          await send(input, () => {
+            // A transform or capability check can finish after the user starts the next draft.
+            if (
+              current() &&
+              internal.draftVersion === version &&
+              store.draft() === draft &&
+              store.images() === images &&
+              store.chips() === chips
+            ) {
+              clearDraft();
+              if (chips.some((c) => !c.pinned)) setChips(pinnedChips(chips));
+            }
+          });
         } catch (error) {
           if (!current()) return;
           patchState(store, { runError: { message: errorText(error) } });
+        } finally {
+          if (pendingSubmit === snapshot) pendingSubmit = undefined;
         }
       }
 

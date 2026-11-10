@@ -908,6 +908,10 @@
     "withChatActions": {
       "queue": "Queue: {{value1}}",
       "theShellCommandProducedNoResult": "The shell command produced no result.",
+      "deliveryUnavailable": "Sending is currently unavailable.",
+      "deliveryUnknown": "Delivery could not be confirmed. Check the chat and queue before sending again.",
+      "deliveryFailed": "The message could not be delivered.",
+      "deliveryPending": "The message was saved and is waiting for delivery.",
       "regenerate": "Regenerate: {{value1}}"
     },
     "withChatComposerView": {

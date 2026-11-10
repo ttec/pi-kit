@@ -908,6 +908,10 @@
     "withChatActions": {
       "queue": "Warteschlange: {{value1}}",
       "theShellCommandProducedNoResult": "Der Shell-Befehl hat kein Ergebnis geliefert.",
+      "deliveryUnavailable": "Der Versand ist derzeit nicht verfügbar.",
+      "deliveryUnknown": "Der Versandstatus konnte nicht bestätigt werden. Prüfe den Chat und die Warteschlange, bevor du erneut sendest.",
+      "deliveryFailed": "Die Nachricht konnte nicht zugestellt werden.",
+      "deliveryPending": "Die Nachricht wurde gespeichert und wartet auf Zustellung.",
       "regenerate": "Neu generieren: {{value1}}"
     },
     "withChatComposerView": {
