@@ -233,15 +233,20 @@ export class PiAgentRunner extends AgentRunner implements OnModuleInit, OnModule
     return this.trackedIngress.exit(operation);
   }
 
-  runTracked(request: AgentRunnerRunRequest, signal: AbortSignal): Observable<BaseEvent> {
-    return this.trackedIngress.exit(() => this.run(request, signal, true));
+  runTracked(request: AgentRunnerRunRequest, signal: AbortSignal, onRunStarted?: () => void): Observable<BaseEvent> {
+    return this.trackedIngress.exit(() => this.run(request, signal, true, onRunStarted));
   }
 
   rejectTrackedLegacyRequests(check: (id: string) => boolean): void {
     this.knowsTrackedRequest = check;
   }
 
-  run(request: AgentRunnerRunRequest, signal?: AbortSignal, durable = false): Observable<BaseEvent> {
+  run(
+    request: AgentRunnerRunRequest,
+    signal?: AbortSignal,
+    durable = false,
+    onRunStarted?: () => void,
+  ): Observable<BaseEvent> {
     signal?.throwIfAborted();
     if (this.destroyed) throw new Error('The backend is shutting down.');
     if (this.isBackground(request)) return (this.background as NonNullable<typeof this.background>).run(request);
@@ -271,7 +276,9 @@ export class PiAgentRunner extends AgentRunner implements OnModuleInit, OnModule
       if (!active || this.piWorks(threadId)) return runWithMiddleware(agent, input);
       return defer(() => this.untilPiTakesPrompt(threadId, active, signal)).pipe(
         switchMap(() =>
-          active.stopped || signal?.aborted ? stoppedRun(threadId, input.runId) : this.run(request, signal, durable),
+          active.stopped || signal?.aborted
+            ? stoppedRun(threadId, input.runId)
+            : this.run(request, signal, durable, onRunStarted),
         ),
       );
     }
@@ -373,6 +380,7 @@ export class PiAgentRunner extends AgentRunner implements OnModuleInit, OnModule
     };
 
     try {
+      onRunStarted?.();
       // pi gets the prompt once the folder's snapshot is taken: what the run changes is measured from it.
       const upstream = runWithMiddleware(agent, input);
       active.upstream = upstream.subscribe({

@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import { Test } from '@nestjs/testing';
 import { ConflictException, Module } from '@nestjs/common';
 import type { BaseEvent } from '@ag-ui/core';
-import { ReplaySubject } from 'rxjs';
+import { defer, from, ReplaySubject, switchMap } from 'rxjs';
 import { afterEach, expect, it, vi } from 'vitest';
 import {
   WorkDeliveryRunSchema,
@@ -28,6 +28,7 @@ import { TrustService } from '../pi/trust.service';
 import type { LiteLlmService } from '../setup/litellm.service';
 import type { ThreadsService } from '../threads/threads.service';
 import { AguiService } from './agui.service';
+import { PiAgent } from './pi-agent';
 import { PiAgentRunner } from './pi-agent-runner';
 import { RunnerWorkDeliveryRuntime } from './runner-work-delivery.runtime';
 import { WorkDeliveryConfirmations } from './work-delivery-confirmations';
@@ -184,6 +185,7 @@ async function host(extension = '') {
       .map((line) => JSON.parse(line));
   return {
     storage,
+    log,
     sessions,
     runner,
     resolver,
@@ -241,6 +243,8 @@ async function openWithCompactionHistory(f: Awaited<ReturnType<typeof host>>) {
 
 it('keeps one actual Copilot stream and one SDK invocation for a tracked composer intent', async () => {
   const f = await host();
+  const result = vi.fn();
+  f.agui.trackedWorkResults$.subscribe(result);
   const body = WorkDeliveryRunSchema.parse({ runId: randomUUID(), intake: f.intent('A tracked test prompt') });
   const { intake } = body;
   const signal = new AbortController().signal;
@@ -263,6 +267,13 @@ it('keeps one actual Copilot stream and one SDK invocation for a tracked compose
   expect(stream).toContain('RUN_FINISHED');
   expect(stream).toContain(body.runId);
   expect(f.status(intake)).toBe('visible');
+  expect(result).toHaveBeenCalledExactlyOnceWith({
+    requestId: intake.requestId,
+    threadRef: intake.threadRef,
+    runId: body.runId,
+    status: 'completed',
+    summary: 'Offline reply',
+  });
   expect(offline.answer).toHaveBeenCalledTimes(1);
 
   await expect(open()).rejects.toBeInstanceOf(ConflictException);
@@ -605,6 +616,8 @@ it('binds one host artifact and proves distinct identical rewritten prompts from
 
 it('records SDK acceptance for busy steer and follow-up before exact late append', async () => {
   const f = await host();
+  const result = vi.fn();
+  f.agui.trackedWorkResults$.subscribe(result);
   const release = latch();
   const modelStarted = latch();
   offline.answer.mockImplementationOnce(async () => {
@@ -625,6 +638,7 @@ it('records SDK acceptance for busy steer and follow-up before exact late append
     await expect(f.sessions.clearQueued(f.threadId)).rejects.toThrow('queue changed');
     release.resolve();
     await first;
+    expect(result).not.toHaveBeenCalled();
     expect(f.status(steer)).toBe('visible');
     expect(f.status(followUp)).toBe('visible');
     const proofs = [steer, followUp].map((input) => JSON.parse(f.attempt(input)!.proof_json!));
@@ -639,6 +653,35 @@ it('records SDK acceptance for busy steer and follow-up before exact late append
   } finally {
     release.resolve();
     await first;
+  }
+});
+
+it('withholds results when a separate input joins a tracked runner turn', async () => {
+  const f = await host();
+  const result = vi.fn();
+  f.agui.trackedWorkResults$.subscribe(result);
+  const release = latch();
+  const modelStarted = latch();
+  offline.answer.mockImplementationOnce(async () => {
+    modelStarted.resolve();
+    await release.promise;
+  });
+  const first = f.intent('tracked prompt');
+  f.enqueue(first);
+  await f.service.drain();
+  await modelStarted.promise;
+  try {
+    const followUp = f.intent('separate follow-up', { options: { delivery: 'followUp' } });
+    f.enqueue(followUp);
+    await f.service.drain();
+    expect(f.status(followUp)).toBe('queued');
+    release.resolve();
+    await f.sessions.whenPromptDone(f.threadId);
+    await vi.waitFor(() => expect(f.log.lastRun(f.threadId)?.status).toBe('finished'));
+    expect(f.status(followUp)).toBe('visible');
+    expect(result).not.toHaveBeenCalled();
+  } finally {
+    release.resolve();
   }
 });
 
@@ -1052,6 +1095,8 @@ it.each(['stale', 'missing'] as const)(
 
 it('uses the busy SDK prompt option if an independent turn starts after idle runner routing', async () => {
   const f = await host();
+  const result = vi.fn();
+  f.agui.trackedWorkResults$.subscribe(result);
   const prepared = latch();
   const route = latch();
   vi.spyOn(f.runner, 'beforePrompt').mockImplementationOnce(async () => {
@@ -1079,6 +1124,7 @@ it('uses the busy SDK prompt option if an independent turn starts after idle run
     release.resolve();
     await untracked;
     expect(f.status(input)).toBe('visible');
+    expect(result).not.toHaveBeenCalled();
   } finally {
     release.resolve();
     await untracked;
@@ -1145,6 +1191,92 @@ it('retains ownership across an AG-UI interrupt while the real SDK is still awai
   await vi.waitFor(() => expect(f.status(input)).toBe('visible'));
   expect(offline.answer).toHaveBeenCalledTimes(1);
 });
+
+it('resumes only the exact outstanding typed question on its tracked run', async () => {
+  const f = await host();
+  const result = vi.fn();
+  f.agui.trackedWorkResults$.subscribe(result);
+  offline.answer.mockResolvedValueOnce({
+    ...toolReply('ask_user'),
+    content: [
+      {
+        type: 'toolCall',
+        id: 'choice',
+        name: 'ask_user',
+        arguments: { question: 'Which scope?', options: ['A', 'B'] },
+      },
+    ],
+  });
+  const intake = f.intent('ask for the scope');
+  f.enqueue(intake);
+  await f.service.drain();
+  await vi.waitFor(() => expect(result).toHaveBeenCalledTimes(1));
+  const [question] = f.sessions.pendingDialogs(f.threadId);
+  const first = result.mock.calls[0][0];
+  expect(first).toMatchObject({
+    status: 'inputNeeded',
+    requestId: intake.requestId,
+    threadRef: intake.threadRef,
+    questions: [{ interruptId: question.id, text: 'Which scope?', answer: { type: 'select', options: ['A', 'B'] } }],
+  });
+
+  const answer = {
+    requestId: intake.requestId,
+    threadRef: intake.threadRef,
+    runId: first.runId,
+    interruptId: question.id,
+    value: 'A',
+  };
+  const signal = new AbortController().signal;
+  const access = vi.fn();
+  await expect(f.agui.resumeTrackedWork({ ...answer, runId: randomUUID() }, signal, access)).resolves.toBe(false);
+  await expect(f.agui.resumeTrackedWork({ ...answer, value: 'C' }, signal, access)).resolves.toBe(false);
+  expect(f.sessions.pendingDialogs(f.threadId)).toHaveLength(1);
+
+  const admitted = latch();
+  const release = latch();
+  const run = PiAgent.prototype.run;
+  const delayed = vi.spyOn(PiAgent.prototype, 'run').mockImplementationOnce(function (this: PiAgent, input) {
+    return defer(() => {
+      admitted.resolve();
+      return from(release.promise);
+    }).pipe(switchMap(() => run.call(this, input)));
+  });
+  let revoked = false;
+  let settled = false;
+  const held = f.agui
+    .resumeTrackedWork(answer, signal, () => {
+      if (revoked) throw new Error('Revoked');
+    })
+    .finally(() => {
+      settled = true;
+    });
+  await admitted.promise;
+  try {
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(settled).toBe(false);
+    revoked = true;
+  } finally {
+    release.resolve();
+    delayed.mockRestore();
+  }
+  await expect(held).resolves.toBe(false);
+  expect(f.sessions.pendingDialogs(f.threadId)).toHaveLength(1);
+  expect(result).toHaveBeenCalledTimes(1);
+
+  access.mockClear();
+  await expect(f.agui.resumeTrackedWork(answer, signal, access)).resolves.toBe(true);
+  expect(access).toHaveBeenCalledTimes(3);
+  await vi.waitFor(() => expect(result).toHaveBeenCalledTimes(2));
+  expect(result.mock.calls[1][0]).toMatchObject({
+    status: 'completed',
+    requestId: intake.requestId,
+    threadRef: intake.threadRef,
+  });
+  expect(result.mock.calls[1][0].runId).not.toBe(first.runId);
+  await expect(f.agui.resumeTrackedWork(answer, signal, access)).resolves.toBe(false);
+  expect(offline.answer).toHaveBeenCalledTimes(2);
+}, 45_000);
 
 it('publishes a tracked queue announcement only after the actual SDK enqueue is recorded', async () => {
   const f = await host();

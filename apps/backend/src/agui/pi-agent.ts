@@ -39,6 +39,8 @@ export interface PiAgentWork extends WorkRuntimeRun {
   ended(error?: unknown): void;
 }
 
+type GuardedResume = (threadId: string, runId: string, interruptId: string, answer: DialogAnswer) => boolean;
+
 /** Where a thread's pi session lives; implemented by `ThreadsService` (thread id == session id). */
 export interface ThreadResolver {
   prepareRun(
@@ -98,6 +100,8 @@ const INTERRUPT_BATCH_MS = 30;
  */
 export class PiAgent extends AbstractAgent {
   private activeThreadId?: string;
+  private sessionObserver?: (event: PiEvent) => void;
+  private guardedResume?: GuardedResume;
 
   constructor(
     private readonly sessions: PiSessionService,
@@ -113,6 +117,14 @@ export class PiAgent extends AbstractAgent {
 
   cloneForWork(work: PiAgentWork): PiAgent {
     return new PiAgent(this.sessions, this.options, work);
+  }
+
+  observeSessionEvents(observer: (event: PiEvent) => void): void {
+    this.sessionObserver = observer;
+  }
+
+  guardResume(consume: GuardedResume): void {
+    this.guardedResume = consume;
   }
 
   override async getCapabilities(): Promise<AgentCapabilities> {
@@ -145,6 +157,7 @@ export class PiAgent extends AbstractAgent {
     return new Observable<BaseEvent>((subscriber) => {
       const { threadId, runId } = input;
       const work = this.work;
+      const guardedResume = this.guardedResume;
       work?.began();
       const checkWork = () => {
         if (!work) return;
@@ -224,6 +237,7 @@ export class PiAgent extends AbstractAgent {
           this.sessions.subscribe(threadId, (event) => {
             // pi turns an exception thrown by a subscriber into a failed run, so never let one escape.
             try {
+              this.sessionObserver?.(event);
               emit(subagentEnvelope(event, mapEvent(event, ctx)));
               // pi hands a message to its listeners before it writes the entry, so the new leaf is read a moment later.
               if (event.type === 'message_end' || (event.type === 'compaction_end' && event['aborted'] !== true)) {
@@ -267,7 +281,7 @@ export class PiAgent extends AbstractAgent {
 
       emit([{ type: EventType.RUN_STARTED, threadId, runId } as BaseEvent]);
 
-      if (isProxiedMcpRun(input.forwardedProps)) {
+      if (!guardedResume && isProxiedMcpRun(input.forwardedProps)) {
         const request = proxiedMcpRequestOf(input.forwardedProps);
         // A failure is a result, not a failed run: the transcript shows a failed run as an error of its own, and the
         // app's host turns `result.error` into the JSON-RPC error the app expects (the CopilotKit middleware does the same).
@@ -294,10 +308,11 @@ export class PiAgent extends AbstractAgent {
         let sdkOwnsHandoff = false;
         try {
           checkWork();
+          if (guardedResume && input.resume?.length !== 1) return refuse('Invalid work question answer.');
           const behavior = streamingBehavior(input);
           // A turn pi started by itself: attach to it as a resume does, before anything is awaited, so the turn's
           // first events are not missed; `whenPromptDone` is the promise the session keeps for such a turn.
-          if (isFollowRun(input.forwardedProps)) {
+          if (!guardedResume && isFollowRun(input.forwardedProps)) {
             if (!this.sessions.has(threadId)) return fail('The session is not open.', 'expired');
             const stats = this.sessions.stats(threadId);
             const mcpApp = this.sessions.mcpAppLookup(threadId);
@@ -315,6 +330,7 @@ export class PiAgent extends AbstractAgent {
           if (input.resume?.length) {
             // A background agent's question is answered through the agents, not pi: the run is its receipt. Such answers never mix with pi's dialogs.
             if (input.resume.every((entry) => parseAgentQuestionId((entry as { interruptId?: string }).interruptId))) {
+              if (guardedResume) return refuse('Invalid work question answer.');
               for (const raw of input.resume) {
                 const entry = ResumeEntrySchema.parse(raw);
                 const answered = await this.sessions.answerAgentQuestion(
@@ -358,6 +374,11 @@ export class PiAgent extends AbstractAgent {
             }
             const interrupt = attach(ctx);
             for (const { id, answer } of answers) {
+              if (guardedResume) {
+                if (!guardedResume(threadId, runId, id, answer))
+                  return refuse('The work question is no longer pending.');
+                continue;
+              }
               if (!this.sessions.answerDialog(threadId, id, answer)) {
                 logger.warn(`Interrupt ${id} of thread ${threadId} was already gone.`);
               }

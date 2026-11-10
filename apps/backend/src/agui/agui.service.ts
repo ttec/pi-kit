@@ -4,8 +4,8 @@ import type { AbstractAgent } from '@ag-ui/client';
 import { type BaseEvent, EventType, type RunAgentInput } from '@ag-ui/core';
 import { CopilotRuntime, createCopilotRuntimeHandler } from '@copilotkit/runtime/v2';
 import { isAborted, isInterrupt } from '@pi-kit/pi-adapter';
-import type { ComposerChip, WorkDeliveryRun, WorkIntakeEnvelope } from '@pi-kit/protocol';
-import type { Observable, Subject } from 'rxjs';
+import { type ComposerChip, threadRefKey, type WorkDeliveryRun, type WorkIntakeEnvelope } from '@pi-kit/protocol';
+import { type Observable, Subject } from 'rxjs';
 import { CONFIG } from '../app/config.token';
 import type { BackendConfig } from '../app/config';
 import { ChangesRepository } from '../db/changes.repository';
@@ -16,6 +16,12 @@ import { ThreadsService } from '../threads/threads.service';
 import { PiAgent } from './pi-agent';
 import { PiAgentRunner } from './pi-agent-runner';
 import { copyRunMiddleware } from './run-with-middleware';
+import {
+  isTrackedWorkQuestion,
+  type TrackedWorkAnswer,
+  type TrackedWorkResult,
+  TrackedWorkResultObserver,
+} from './tracked-work-result';
 import type { WorkRuntimeRun } from './work-delivery.service';
 
 /** How a run that no browser started ended (`AguiService.runHeadless`). `interrupted`: pi stopped to ask the person a question nobody is there to answer. */
@@ -31,6 +37,12 @@ export class AguiService {
   static readonly BASE_PATH = '/api/copilotkit';
 
   readonly handle: (request: Request) => Promise<Response>;
+  private readonly trackedWorkResults = new Subject<TrackedWorkResult>();
+  readonly trackedWorkResults$ = this.trackedWorkResults.asObservable();
+  private readonly trackedQuestions = new Map<
+    string,
+    { requestId: string; runId: string; targetKey: string; interruptIds: Set<string> }
+  >();
   private readonly agent: PiAgent;
   private readonly observers = new Map<
     string,
@@ -43,7 +55,7 @@ export class AguiService {
   >();
 
   constructor(
-    sessions: PiSessionService,
+    private readonly sessions: PiSessionService,
     threads: ThreadsService,
     private readonly runner: PiAgentRunner,
     mcp: McpService,
@@ -182,6 +194,8 @@ export class AguiService {
     });
     let began = false;
     let entered = false;
+    let submitted = false;
+    let resultObserver: TrackedWorkResultObserver | undefined;
     const abort = () => {
       // Preparation must exit before proving noninvocation. After entry, pi owns its work
       // and the retired/aborted SDK gate excludes further tracked submission and proof.
@@ -204,6 +218,7 @@ export class AguiService {
           },
           submitted: () => {
             invocation.submitted();
+            submitted = true;
             resolveHandoff();
           },
           accepted: () => {
@@ -217,24 +232,169 @@ export class AguiService {
         };
       },
     });
+    agent.observeSessionEvents((event) => resultObserver?.noteSessionEvent(event));
     if (observed) copyRunMiddleware(observed.agent, agent);
     signal.addEventListener('abort', abort, { once: true });
     try {
-      this.runner.runTracked({ threadId, agent, input }, signal).subscribe({
-        next: (event) => observed?.events.next(event),
-        error: (error: unknown) => {
-          observed?.events.error(error);
-          if (!began) rejectHandoff(error);
-        },
-        complete: () => {
-          observed?.events.complete();
-          if (!began) resolveHandoff();
-        },
-      });
+      this.runner
+        .runTracked({ threadId, agent, input }, signal, () => {
+          resultObserver = new TrackedWorkResultObserver(
+            { requestId: intake.requestId, threadRef: intake.threadRef, runId: input.runId },
+            1,
+          );
+        })
+        .subscribe({
+          next: (event) => {
+            resultObserver?.note(event);
+            observed?.events.next(event);
+          },
+          error: (error: unknown) => {
+            observed?.events.error(error);
+            if (!began) rejectHandoff(error);
+          },
+          complete: () => {
+            observed?.events.complete();
+            if (!began) resolveHandoff();
+            // Even after the runner admits a run, a race at the SDK can turn its input into a queue entry.
+            const result =
+              !entered || submitted
+                ? resultObserver?.result(submitted, () => this.sessions.pendingDialogs(threadId))
+                : undefined;
+            if (result) this.publishTrackedWorkResult(result);
+          },
+        });
       await handoff;
     } catch (error) {
       observed?.events.error(error);
       throw error;
+    } finally {
+      signal.removeEventListener('abort', abort);
+    }
+  }
+
+  private publishTrackedWorkResult(result: TrackedWorkResult): void {
+    for (const [threadId, pending] of this.trackedQuestions) {
+      if (!this.sessions.pendingDialogs(threadId).some(({ id }) => pending.interruptIds.has(id))) {
+        this.trackedQuestions.delete(threadId);
+      }
+    }
+    if (result.status === 'inputNeeded') {
+      this.trackedQuestions.set(result.threadRef.threadId, {
+        requestId: result.requestId,
+        runId: result.runId,
+        targetKey: threadRefKey(result.threadRef),
+        interruptIds: new Set(result.questions.map(({ interruptId }) => interruptId)),
+      });
+    }
+    this.trackedWorkResults.next(result);
+  }
+
+  /** The authenticated caller must recheck the originating lease and assignment through dialog settlement. */
+  async resumeTrackedWork(answer: TrackedWorkAnswer, signal: AbortSignal, assertAccess: () => void): Promise<boolean> {
+    const { requestId, runId: askingRunId, interruptId, value } = answer;
+    const threadRef = { ...answer.threadRef };
+    const { threadId } = threadRef;
+    const targetKey = threadRefKey(threadRef);
+    const isCurrent = () => {
+      const binding = this.trackedQuestions.get(threadId);
+      const pending = this.sessions.pendingDialogs(threadId).find(({ id }) => id === interruptId)?.request;
+      return (
+        binding?.requestId === requestId &&
+        binding.runId === askingRunId &&
+        binding.targetKey === targetKey &&
+        binding.interruptIds.has(interruptId) &&
+        isTrackedWorkQuestion(pending) &&
+        typeof value === 'string' &&
+        value.length <= 2000 &&
+        (pending.method === 'input' || (pending.method === 'select' && pending.options?.includes(value)))
+      );
+    };
+    signal.throwIfAborted();
+    assertAccess();
+    if (!isCurrent()) return false;
+
+    const runId = randomUUID();
+    const input: RunAgentInput = {
+      threadId,
+      runId,
+      state: {},
+      messages: [],
+      tools: [],
+      context: [],
+      forwardedProps: {},
+      resume: [{ interruptId, status: 'resolved', payload: { value } }],
+    };
+    let admitted = false;
+    let answered = false;
+    let attempted = false;
+    let finish!: (settled: boolean) => void;
+    const settlement = new Promise<boolean>((resolve) => (finish = resolve));
+    const abort = () => queueMicrotask(() => finish(answered));
+    signal.addEventListener('abort', abort, { once: true });
+    try {
+      const response = await this.runner.withTrackedIngress(
+        {
+          threadId,
+          runId,
+          accept: (agent) =>
+            this.runner.withoutTrackedIngress(() => {
+              signal.throwIfAborted();
+              assertAccess();
+              if (admitted || !isCurrent()) throw new Error('The work question is no longer pending.');
+              if (!(agent instanceof PiAgent)) throw new Error('Unexpected work runner agent.');
+              const observer = new TrackedWorkResultObserver({ requestId, threadRef, runId }, 0);
+              agent.observeSessionEvents((event) => observer.noteSessionEvent(event));
+              agent.guardResume((actualThreadId, actualRunId, id, dialogAnswer) => {
+                if (attempted) return false;
+                attempted = true;
+                try {
+                  signal.throwIfAborted();
+                  assertAccess();
+                  if (
+                    actualThreadId === threadId &&
+                    actualRunId === runId &&
+                    id === interruptId &&
+                    dialogAnswer.status === 'resolved' &&
+                    dialogAnswer.value === value &&
+                    isCurrent()
+                  ) {
+                    answered = this.sessions.answerDialog(threadId, interruptId, dialogAnswer);
+                  }
+                } catch {
+                  return false;
+                }
+                // Refusals settle when the runner closes so another client can retry after it releases the thread.
+                if (answered) finish(true);
+                return answered;
+              });
+              const events = this.runner.run({ threadId, agent, input });
+              admitted = true;
+              events.subscribe({
+                next: (event) => observer.note(event),
+                error: () => finish(answered),
+                complete: () => {
+                  finish(answered);
+                  if (!answered) return;
+                  const pending = this.sessions.pendingDialogs(threadId);
+                  const result = observer.result(true, () => pending);
+                  if (result) this.publishTrackedWorkResult(result);
+                },
+              });
+              return events;
+            }),
+        },
+        () =>
+          this.handle(
+            new Request('http://127.0.0.1' + AguiService.BASE_PATH + '/agent/pi/run', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json', accept: 'text/event-stream' },
+              body: JSON.stringify(input),
+              signal,
+            }),
+          ),
+      );
+      void response.body?.cancel().catch(() => undefined);
+      return admitted && response.ok ? await settlement : answered;
     } finally {
       signal.removeEventListener('abort', abort);
     }
