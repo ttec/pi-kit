@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DatabaseService } from '../db/database.service';
 import { MetaRepository } from '../db/meta.repository';
@@ -82,6 +82,40 @@ async function newThread(id: string, title?: string): Promise<ThreadRow> {
   });
   return threads.get(id) as ThreadRow;
 }
+
+describe('confirmed voice worktree actions', () => {
+  it('keeps the worktree when the removal setting changes after the confirmation guard', async () => {
+    const row = await newThread('voice-handoff', 'Voice handoff');
+    const meta = new MetaRepository(db);
+    meta.setWorktreeSettings(project, { remove: 'never' });
+    const result = await service.handoff(
+      row,
+      { to: 'local' },
+      async () => {
+        meta.setWorktreeSettings(project, { remove: 'now' });
+      },
+      'never',
+    );
+    expect(result.removed).toBe(false);
+    expect(existsSync(row.worktreePath!)).toBe(true);
+    expect(threads.get(row.id)?.worktreePath).toBeNull();
+  }, 30_000);
+
+  it('refuses to continue a merge in progress', async () => {
+    const row = await newThread('voice-merge', 'Voice merge');
+    const path = row.worktreePath!;
+    const head = git(path, 'rev-parse', 'HEAD').trim();
+    const mergeHead = resolve(path, git(path, 'rev-parse', '--git-path', 'MERGE_HEAD').trim());
+    writeFileSync(mergeHead, `${head}\n`);
+    const guard = vi.fn(async () => undefined);
+    await expect(service.merge(row, { mode: 'merge', remove: false }, guard)).rejects.toThrow(
+      /Finish the merge or rebase/,
+    );
+    expect(guard).not.toHaveBeenCalled();
+    expect(existsSync(mergeHead)).toBe(true);
+    expect(git(path, 'rev-parse', 'HEAD').trim()).toBe(head);
+  }, 30_000);
+});
 
 describe('create', () => {
   it('adds <root>/<repo>/<thread-slug> on pi-kit/<thread-slug>, cut from the checked-out branch', async () => {

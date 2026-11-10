@@ -6,6 +6,7 @@ import type {
   NewLocal,
   NewWorktree,
   ProjectGit,
+  RemoveFolder,
   PatchWorktreeDefaults,
   SetupScript,
   StartMode,
@@ -227,6 +228,7 @@ export class WorktreeService {
       request?: NewWorktree;
       setup?: 'terminal' | 'skip';
       reservation?: { plan(path: string): void; ready(facts: WorktreeFacts): void };
+      beforeMutation?: () => Promise<void>;
     },
   ): Promise<WorktreeFacts> {
     const request = options.request ?? {};
@@ -247,10 +249,13 @@ export class WorktreeService {
       throw new BadRequestException(
         'The project has no branch checked out (a detached HEAD). Check one out, or set the base branch in Settings › Projects.',
       );
-    if (requested.startsWith('origin/') && (await wt.hasRemote(projectCwd)))
+    const fetchBase = requested.startsWith('origin/') && (await wt.hasRemote(projectCwd));
+    if (fetchBase) {
+      if (options.beforeMutation) await options.beforeMutation();
       await wt.run(projectCwd, ['fetch', '--quiet', 'origin', requested.slice('origin/'.length)], {
         timeoutMs: 30_000,
       });
+    }
     if (!(await wt.refExists(projectCwd, requested)))
       throw new BadRequestException(`The base branch “${requested}” does not exist in this repository.`);
     const base = localBaseName(requested);
@@ -280,6 +285,7 @@ export class WorktreeService {
     const slug = await this.freeSlug(projectCwd, root, names.slug, names.branch, !typed);
     const path = worktreePath(root, projectCwd, slug);
     const branch = names.branch(slug);
+    if (options.beforeMutation) await options.beforeMutation();
     mkdirSync(dirname(path), { recursive: true });
     options.reservation?.plan(join(realpathSync(dirname(path)), basename(path)));
     try {
@@ -433,7 +439,11 @@ export class WorktreeService {
   // ---- sync
 
   /** Fetches (when there is a remote) and brings the base into the worktree's branch, by merge or by rebase. A conflict stays in progress in the worktree. */
-  async sync(row: ThreadRow, strategy: 'merge' | 'rebase'): Promise<WorktreeSyncResult> {
+  async sync(
+    row: ThreadRow,
+    strategy: 'merge' | 'rebase',
+    beforeMutation?: () => Promise<void>,
+  ): Promise<WorktreeSyncResult> {
     const path = this.requireWorktree(row);
     const base = this.requireBase(row);
     this.requireIdle(row);
@@ -441,9 +451,12 @@ export class WorktreeService {
       throw new ConflictException(
         'A merge or rebase is already waiting in this worktree. Finish it or abort it first.',
       );
-    const fetched = (await wt.hasRemote(path))
-      ? (await wt.run(path, ['fetch', '--quiet'], { timeoutMs: 30_000 })).ok
-      : false;
+    const remote = await wt.hasRemote(path);
+    if (remote && beforeMutation) {
+      await beforeMutation();
+      this.requireIdle(row);
+    }
+    const fetched = remote ? (await wt.run(path, ['fetch', '--quiet'], { timeoutMs: 30_000 })).ok : false;
     // The base as the remote has it, when it is ahead of the local branch; else the local branch (the main checkout may have moved on without a push).
     let ref = base;
     const remoteRef = `origin/${base}`;
@@ -453,6 +466,10 @@ export class WorktreeService {
       return { status: 'up-to-date', fetched, conflicts: [], message: `Already up to date with ${base}.` };
     if (strategy === 'rebase' && (await wt.changedFiles(path)).length > 0)
       throw new ConflictException('Commit or discard the uncommitted changes first: a rebase needs a clean worktree.');
+    if (beforeMutation) {
+      await beforeMutation();
+      this.requireIdle(row);
+    }
     const result = await wt.run(path, strategy === 'rebase' ? ['rebase', ref] : ['merge', '--no-edit', ref], {
       identity: true,
     });
@@ -493,7 +510,11 @@ export class WorktreeService {
    * the thread is one merge commit) or pushes it and opens a pull request with `gh`. With `remove`, the worktree goes afterwards. A merge that
    * conflicts is undone in the main checkout, which never stays in conflict; the person syncs the base into the worktree and resolves there.
    */
-  async merge(row: ThreadRow, request: WorktreeMergeRequest): Promise<WorktreeMergeResult> {
+  async merge(
+    row: ThreadRow,
+    request: WorktreeMergeRequest,
+    beforeMutation?: () => Promise<void>,
+  ): Promise<WorktreeMergeResult> {
     const path = this.requireWorktree(row);
     const base = this.requireBase(row);
     // A detached worktree merges back from its HEAD: the commit stands in for the branch.
@@ -514,6 +535,13 @@ export class WorktreeService {
     }
     const operation = await wt.operationInProgress(path);
     const dirty = await wt.changedFiles(path);
+    if (beforeMutation && operation)
+      throw new ConflictException('Finish the merge or rebase in the worktree before merging it back by voice.');
+    if (beforeMutation && (operation || dirty.length > 0 || request.mode === 'pr')) {
+      await beforeMutation();
+      this.requireIdle(row);
+      beforeMutation = undefined;
+    }
     if (operation === 'rebase') {
       await wt.out(path, ['add', '-A', '--', '.']);
       await wt.out(path, ['rebase', '--continue'], { identity: true });
@@ -532,7 +560,7 @@ export class WorktreeService {
       // The branch tip is where the pull request ends; it is the thread's outcome until the pull request is merged.
       if (result.status === 'pr' && result.url) await this.outcomes.recordPullRequest(row, path, result.url);
     } else {
-      result = await this.mergeIntoBase(row, branch, base, title);
+      result = await this.mergeIntoBase(row, branch, base, title, beforeMutation);
       if (result.status === 'merged' && result.commit) await this.outcomes.recordMerged(row, result.commit);
     }
     if (request.remove && (result.status === 'merged' || result.status === 'pr')) {
@@ -548,6 +576,7 @@ export class WorktreeService {
     branch: string,
     base: string,
     title: string | undefined,
+    beforeMutation?: () => Promise<void>,
   ): Promise<WorktreeMergeResult> {
     const project = row.cwd;
     const checkedOut = await wt.branchOf(project);
@@ -559,6 +588,10 @@ export class WorktreeService {
       throw new ConflictException(`The main checkout has uncommitted changes. Commit or stash them, then merge back.`);
     if (await wt.isAncestor(project, branch, base)) {
       return { status: 'merged', conflicts: [], removed: false, message: `${branch} has nothing that ${base} lacks.` };
+    }
+    if (beforeMutation) {
+      await beforeMutation();
+      this.requireIdle(row);
     }
     const merged = await wt.run(project, ['merge', '--no-ff', '-m', mergeCommitMessage(branch, base, title), branch], {
       identity: true,
@@ -635,12 +668,24 @@ export class WorktreeService {
    * (a Local thread) makes a worktree from the folder's branch and moves the folder's uncommitted changes into it (a copy stays in the folder's stash). The pi session
    * goes on in the new folder: only its working directory changes.
    */
-  async handoff(row: ThreadRow, request: WorktreeHandoffRequest): Promise<WorktreeHandoffResult> {
+  async handoff(
+    row: ThreadRow,
+    request: WorktreeHandoffRequest,
+    beforeMutation?: () => Promise<void>,
+    confirmedRemoveFolder?: RemoveFolder,
+  ): Promise<WorktreeHandoffResult> {
     this.requireIdle(row);
-    return request.to === 'local' ? this.handOffToLocal(row, request) : this.moveIntoWorktree(row, request);
+    return request.to === 'local'
+      ? this.handOffToLocal(row, request, beforeMutation, confirmedRemoveFolder)
+      : this.moveIntoWorktree(row, request, beforeMutation);
   }
 
-  private async handOffToLocal(row: ThreadRow, request: WorktreeHandoffRequest): Promise<WorktreeHandoffResult> {
+  private async handOffToLocal(
+    row: ThreadRow,
+    request: WorktreeHandoffRequest,
+    beforeMutation?: () => Promise<void>,
+    confirmedRemoveFolder?: RemoveFolder,
+  ): Promise<WorktreeHandoffResult> {
     if (!row.worktreePath) throw new ConflictException('This thread works in the project folder already.');
     const path = this.requireWorktree(row);
     const project = row.cwd;
@@ -667,6 +712,10 @@ export class WorktreeService {
       await wt.run(project, folderBranch ? ['switch', folderBranch] : ['switch', '--detach', folderCommit]);
       if (branch) await wt.run(path, ['switch', branch]);
     };
+    if (beforeMutation) {
+      await beforeMutation();
+      this.requireIdle(row);
+    }
     // The branch can only be checked out in one place: the worktree lets go of it (it stays on the same commit, with its changes), then the folder takes it.
     if (branch) await wt.out(path, ['switch', '--detach']);
     try {
@@ -679,7 +728,7 @@ export class WorktreeService {
         `git could not move the worktree's work into the folder: ${error instanceof Error ? error.message : String(error)}`.trim(),
       );
     }
-    const policy = this.settingsOf(project).removeFolder;
+    const policy = confirmedRemoveFolder ?? this.settingsOf(project).removeFolder;
     const remove = request.remove ?? policy === 'now';
     this.sessions.dispose(row.id);
     let removed = false;
@@ -713,7 +762,11 @@ export class WorktreeService {
     };
   }
 
-  private async moveIntoWorktree(row: ThreadRow, request: WorktreeHandoffRequest): Promise<WorktreeHandoffResult> {
+  private async moveIntoWorktree(
+    row: ThreadRow,
+    request: WorktreeHandoffRequest,
+    beforeMutation?: () => Promise<void>,
+  ): Promise<WorktreeHandoffResult> {
     if (row.worktreePath) throw new ConflictException('This thread works in a worktree already.');
     const project = row.cwd;
     if (await wt.operationInProgress(project))
@@ -724,6 +777,14 @@ export class WorktreeService {
     const name = (row.title ?? row.preview ?? '').trim().slice(0, 80);
     const facts = await this.create(project, {
       threadId: row.id,
+      ...(beforeMutation
+        ? {
+            beforeMutation: async () => {
+              await beforeMutation();
+              this.requireIdle(row);
+            },
+          }
+        : {}),
       ...(row.title ? { title: row.title } : {}),
       request: {
         carryChanges: carry,
@@ -764,7 +825,11 @@ export class WorktreeService {
   }
 
   /** Gives a detached worktree a branch ("Create branch here"). */
-  async createBranch(row: ThreadRow, name: string): Promise<WorktreeBranchResult> {
+  async createBranch(
+    row: ThreadRow,
+    name: string,
+    beforeMutation?: () => Promise<void>,
+  ): Promise<WorktreeBranchResult> {
     const path = this.requireWorktree(row);
     this.requireIdle(row);
     if (await wt.branchOf(path)) throw new ConflictException('This worktree has a branch already.');
@@ -773,6 +838,10 @@ export class WorktreeService {
     if (!(await wt.validBranchName(path, name))) throw new BadRequestException(`“${name}” is not a branch name.`);
     if (await wt.branchExists(path, name))
       throw new ConflictException(`The branch ${name} exists already. Pick another name.`);
+    if (beforeMutation) {
+      await beforeMutation();
+      this.requireIdle(row);
+    }
     await wt.out(path, ['switch', '-c', name]);
     this.threads.setBranch(row.id, name);
     this.status.listChanged();
@@ -825,7 +894,12 @@ export class WorktreeService {
    * Removes the worktree folder (and, when `deleteBranch` is given, the merged branch). Without `force` only a clean worktree goes; a dirty one, or one that
    * another thread also runs in, is a conflict the caller turns into a question.
    */
-  async remove(row: ThreadRow, request: WorktreeRemoveRequest, deleteBranch?: string): Promise<{ removed: boolean }> {
+  async remove(
+    row: ThreadRow,
+    request: WorktreeRemoveRequest,
+    deleteBranch?: string,
+    beforeMutation?: () => Promise<void>,
+  ): Promise<{ removed: boolean }> {
     const path = row.worktreePath;
     if (!path) return { removed: false };
     if (existsSync(path)) {
@@ -840,6 +914,10 @@ export class WorktreeService {
         if (shared > 0)
           throw new ConflictException('Another thread runs in this worktree too. Keep it, or remove it anyway.');
       }
+      if (beforeMutation) {
+        await beforeMutation();
+        this.requireIdle(row);
+      }
       this.sessions.dispose(row.id);
       this.terminals.kill(path);
       try {
@@ -849,7 +927,7 @@ export class WorktreeService {
           `git could not remove the worktree: ${error instanceof Error ? error.message : String(error)}`,
         );
       }
-    }
+    } else if (beforeMutation) await beforeMutation();
     // Every thread that ran there carries on in the project's folder.
     for (const thread of this.threads.all().filter((t) => t.worktreePath === path)) {
       this.sessions.dispose(thread.id);

@@ -432,12 +432,16 @@ export class ThreadsService implements OnApplicationBootstrap, OnModuleDestroy {
     id: string,
     patch: { title?: string; pinned?: boolean; archived?: boolean; worktree?: WorktreeKeep },
     assertCurrent?: () => void,
+    beforeMutation?: () => Promise<void>,
   ): Promise<ThreadDetail> {
     assertCurrent?.();
     const row = this.require(id);
     // Archiving can take the thread's worktree with it; a worktree with uncommitted changes is not removed unasked (409 before anything changes).
-    if (patch.archived === true && patch.worktree === 'remove' && row.worktreePath)
-      await this.worktrees.remove(row, { force: false });
+    if (patch.archived === true && patch.worktree === 'remove' && row.worktreePath) {
+      await this.worktrees.remove(row, { force: false }, undefined, beforeMutation);
+    } else if (beforeMutation) {
+      await beforeMutation();
+    }
     if (patch.title !== undefined && patch.title !== row.title) {
       const before = sessionMtime(row.sessionPath);
       // pi gets the name too, so `pi --resume` shows it. Without a file yet, it waits in our row.
@@ -456,12 +460,23 @@ export class ThreadsService implements OnApplicationBootstrap, OnModuleDestroy {
   }
 
   /** Deletes the thread and its session file. A thread's worktree stays unless asked (`remove`, only when clean; `force`, whatever it holds). */
-  async remove(id: string, worktree: WorktreeKeep | 'force' = 'keep'): Promise<void> {
+  async remove(
+    id: string,
+    worktree: WorktreeKeep | 'force' = 'keep',
+    beforeMutation?: () => Promise<void>,
+  ): Promise<void> {
     const row = this.require(id);
     if (this.events.lastRun(id)?.status === 'running') {
       throw new ConflictException('Stop the run before deleting the thread.');
     }
-    if (row.worktreePath && worktree !== 'keep') await this.worktrees.remove(row, { force: worktree === 'force' });
+    if (row.worktreePath && worktree !== 'keep') {
+      await this.worktrees.remove(row, { force: worktree === 'force' }, undefined, beforeMutation);
+    } else if (beforeMutation) {
+      await beforeMutation();
+      if (this.events.lastRun(id)?.status === 'running') {
+        throw new ConflictException('Stop the run before deleting the thread.');
+      }
+    }
     this.sessions.dispose(id);
     const how = this.sessions.trashSession(row.sessionPath);
     this.forget(id);
