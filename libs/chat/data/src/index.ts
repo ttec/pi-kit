@@ -8,6 +8,7 @@ export * from './lib/ports';
 export * from './lib/usage.store';
 export * from './lib/voice-policy';
 export * from './lib/voice.store';
+export * from './lib/voice-chat/audio/desktop-voice-audio-transport';
 export * from './lib/voice-chat/audio/voice-audio-adapter';
 export * from './lib/voice-chat/voice-conversation-ports';
 export * from './lib/voice-chat/voice-conversation.store';

@@ -563,9 +563,13 @@ describe('browser voice audio lifecycle', () => {
     await fixture.adapter.start(session);
     for (let index = 0; index < VOICE_AUDIO_LIMITS.overflowLimit; index++) {
       wire.binary(goldenBytes('playback-frame-maximum'));
-      wire.playback(1, 2400, 2400);
+      // Keep the original receive credit at its negotiated rate while render time is suspended.
+      for (let sequence = 1; sequence < 20; sequence++) {
+        await vi.advanceTimersByTimeAsync(100);
+        wire.playback(sequence, sequence * 2400, 2400);
+      }
       await vi.advanceTimersByTimeAsync(20);
-      wire.playback(2, 4800, 1);
+      wire.playback(20, 48_000, 1);
       await vi.advanceTimersByTimeAsync(0);
       expect(wire.link.write.mock.calls[0][0]).toEqual([
         { kind: 'audioDiscontinuity', code: 'AUDIO_DISCONTINUITY', direction: 'playback', streamEpoch: 0 },
@@ -575,8 +579,8 @@ describe('browser voice audio lifecycle', () => {
       wire = transport(`44444444-4444-4444-8444-44444444444${index}`);
       fixture.connect.mockResolvedValueOnce(wire.link);
       await fixture.adapter.reconnect();
-      previous.playback(3, 4801, 2400);
-      expect(fixture.sources).toHaveLength(2 * (index + 1));
+      previous.playback(21, 48_001, 2400);
+      expect(fixture.sources).toHaveLength(20 * (index + 1));
     }
     expect(fixture.sources.every(({ stop }) => stop.mock.calls.length === 1)).toBe(true);
     expect(fixture.adapter.metrics()).toMatchObject({ overflows: 3, abortMeasurement: true });

@@ -5,18 +5,42 @@ interface ScheduledBlock {
   endSample: number;
 }
 
+// This ceiling applies only to unplayed browser output. The wire and relay keep their own limits.
+const playbackCeilingSeconds = 2;
+const stableDeliverySeconds = 2;
+const riseObservations = 2;
+const renderQuantumFrames = 128;
+const maxPacketSamples =
+  (VOICE_AUDIO_LIMITS.maxFrameBytes - VOICE_AUDIO_LIMITS.headerBytes) / VOICE_AUDIO_LIMITS.sampleBytes;
+
 export class BrowserVoicePlayback {
   private waiting: Uint8Array[] = [];
   private waitingSamples = 0;
   private scheduled = new Set<ScheduledBlock>();
   private endSample: number | undefined;
+  private readonly ceilingSamples: number;
+  private readonly reserveStep: number;
+  private readonly maxReserve: number;
+  private readonly clockTolerance: number;
+  private reserveSamples: number;
+  private previousDelivery?: { at: number; samples: number };
+  private phaseLag = 0;
+  private lateObservations = 0;
+  private stableSamples = 0;
   underruns = 0;
   droppedFrames = 0;
 
   constructor(
     private readonly context: AudioContext,
     private readonly sampleRateHz: number,
-  ) {}
+  ) {
+    this.ceilingSamples = sampleRateHz * playbackCeilingSeconds;
+    this.reserveStep = (sampleRateHz * VOICE_AUDIO_LIMITS.captureBlockMs) / 1000;
+    // Leave headroom for the packet that completes the fill.
+    this.maxReserve = this.ceilingSamples - maxPacketSamples;
+    this.reserveSamples = (sampleRateHz * VOICE_AUDIO_LIMITS.playbackStartMs) / 1000;
+    this.clockTolerance = Math.ceil((renderQuantumFrames * sampleRateHz) / context.sampleRate);
+  }
 
   /** Returns false on overflow, with every unplayed source already stopped. */
   push(pcm: Uint8Array): boolean {
@@ -25,21 +49,22 @@ export class BrowserVoicePlayback {
     if (this.endSample !== undefined && this.endSample <= now) {
       this.underruns++;
       this.endSample = undefined;
+      this.reserveSamples = Math.min(this.maxReserve, this.reserveSamples + this.reserveStep);
+      this.resetDelivery();
     }
 
     const incoming = pcm.byteLength / VOICE_AUDIO_LIMITS.sampleBytes;
     const scheduled = this.endSample === undefined ? 0 : this.endSample - now;
-    const limit = (this.sampleRateHz * VOICE_AUDIO_LIMITS.playbackQueueMs) / 1000;
-    if (scheduled + this.waitingSamples + incoming > limit) {
+    if (scheduled + this.waitingSamples + incoming > this.ceilingSamples) {
       this.clear();
       this.droppedFrames++;
       return false;
     }
 
+    this.observeDelivery(now, incoming);
     this.waiting.push(pcm);
     this.waitingSamples += incoming;
-    const start = (this.sampleRateHz * VOICE_AUDIO_LIMITS.playbackStartMs) / 1000;
-    if (this.endSample === undefined && this.waitingSamples < start) return true;
+    if (this.endSample === undefined && this.waitingSamples < this.reserveSamples) return true;
 
     this.endSample ??= Math.ceil(this.context.currentTime * this.sampleRateHz);
     for (const block of this.waiting) this.schedule(block);
@@ -54,12 +79,49 @@ export class BrowserVoicePlayback {
     this.waiting = [];
     this.waitingSamples = 0;
     this.endSample = undefined;
+    this.resetDelivery();
     for (const { node } of this.scheduled) {
       node.onended = null;
       node.stop();
       node.disconnect();
     }
     this.scheduled.clear();
+  }
+
+  private observeDelivery(at: number, samples: number): void {
+    const previous = this.previousDelivery;
+    this.previousDelivery = { at, samples };
+    if (!previous) return;
+
+    // The link already validated contiguous source positions. Each previous packet's
+    // duration is the corresponding advance on that source timeline.
+    const elapsed = at - previous.at;
+    const variation = elapsed - previous.samples;
+    this.phaseLag = Math.min(this.maxReserve, Math.max(0, this.phaseLag + variation));
+    const needed = this.phaseLag + this.reserveStep;
+    if (needed <= this.reserveSamples) this.lateObservations = 0;
+    else if (variation > this.clockTolerance && ++this.lateObservations >= riseObservations) {
+      this.reserveSamples = Math.min(this.maxReserve, needed, this.reserveSamples + this.reserveStep);
+      this.lateObservations = 0;
+    }
+
+    // Release reserve gradually after actual, normally paced audio. A pause or a
+    // burst of packets does not accumulate stable delivery.
+    this.stableSamples =
+      elapsed > 0 && Math.abs(variation) <= this.clockTolerance ? this.stableSamples + previous.samples : 0;
+    if (this.stableSamples >= this.sampleRateHz * stableDeliverySeconds) {
+      this.reserveSamples = Math.max(2 * this.reserveStep, this.reserveSamples - this.reserveStep);
+      this.phaseLag = 0;
+      this.lateObservations = 0;
+      this.stableSamples = 0;
+    }
+  }
+
+  private resetDelivery(): void {
+    this.previousDelivery = undefined;
+    this.phaseLag = 0;
+    this.lateObservations = 0;
+    this.stableSamples = 0;
   }
 
   private nowSample(): number {
