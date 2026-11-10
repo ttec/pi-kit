@@ -3998,6 +3998,37 @@ export type VoiceWorkModelRef = {
     id: VoiceId;
 };
 
+export type VoiceWorkProposal = {
+    requestId: WorkRequestId;
+    text: string;
+    target: {
+        threadRef: VoiceThreadRef;
+        title: string;
+    };
+    expiresAt: VoiceDateTimeOutput;
+};
+
+export type VoiceWorkProposalDecision = {
+    session: SessionRef;
+    requestId: WorkRequestId;
+    decision: 'approve' | 'decline';
+};
+
+export type VoiceWorkProposalDecisionReply = {
+    decision: 'declined';
+} | {
+    decision: 'approved';
+    reply: SendChatMessageReply;
+};
+
+export type VoiceWorkProposalReply = {
+    proposal: VoiceWorkProposal | null;
+};
+
+export type VoiceWorkProposalRequest = {
+    session: SessionRef;
+};
+
 export type WatchEvent = {
     type: 'ready';
 } | {
@@ -4022,7 +4053,7 @@ export type WorkDeliveryCapability = {
     state: 'ready';
     version: 1;
     sha256: string;
-    operations: Array<'run' | 'status' | 'peer' | 'confirmation' | 'voice'>;
+    operations: Array<'run' | 'status' | 'peer' | 'confirmation' | 'voice' | 'proposal'>;
 } | {
     state: 'blocked';
 } | {
@@ -4462,6 +4493,18 @@ export type VoiceWorkDeliveryStatusWritable = {
     handle: string;
     session: SessionRef;
     call: GetDeliveryStatusCall;
+};
+
+export type VoiceWorkProposalDecisionWritable = {
+    handle: string;
+    session: SessionRef;
+    requestId: WorkRequestId;
+    decision: 'approve' | 'decline';
+};
+
+export type VoiceWorkProposalRequestWritable = {
+    handle: string;
+    session: SessionRef;
 };
 
 export type WorkDeliveryPeerRequestWritable = {
@@ -12007,6 +12050,84 @@ export type VoiceWorkDeliverySendResponses = {
 };
 
 export type VoiceWorkDeliverySendResponse = VoiceWorkDeliverySendResponses[keyof VoiceWorkDeliverySendResponses];
+
+export type VoiceWorkDeliveryProposalData = {
+    body: VoiceWorkProposalRequestWritable;
+    path?: never;
+    query?: never;
+    url: '/api/voice-work-delivery/proposal';
+};
+
+export type VoiceWorkDeliveryProposalErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * The owning voice surface is unavailable.
+     */
+    403: Problem;
+    /**
+     * The voice session is unavailable.
+     */
+    503: Problem;
+};
+
+export type VoiceWorkDeliveryProposalError = VoiceWorkDeliveryProposalErrors[keyof VoiceWorkDeliveryProposalErrors];
+
+export type VoiceWorkDeliveryProposalResponses = {
+    /**
+     * OK
+     */
+    200: VoiceWorkProposalReply;
+};
+
+export type VoiceWorkDeliveryProposalResponse = VoiceWorkDeliveryProposalResponses[keyof VoiceWorkDeliveryProposalResponses];
+
+export type VoiceWorkDeliveryProposalDecisionData = {
+    body: VoiceWorkProposalDecisionWritable;
+    path?: never;
+    query?: never;
+    url: '/api/voice-work-delivery/proposal-decision';
+};
+
+export type VoiceWorkDeliveryProposalDecisionErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * The owning voice surface is unavailable.
+     */
+    403: Problem;
+    /**
+     * The original proposal is no longer pending.
+     */
+    409: Problem;
+    /**
+     * The voice session is unavailable.
+     */
+    503: Problem;
+};
+
+export type VoiceWorkDeliveryProposalDecisionError = VoiceWorkDeliveryProposalDecisionErrors[keyof VoiceWorkDeliveryProposalDecisionErrors];
+
+export type VoiceWorkDeliveryProposalDecisionResponses = {
+    /**
+     * OK
+     */
+    200: VoiceWorkProposalDecisionReply;
+};
+
+export type VoiceWorkDeliveryProposalDecisionResponse = VoiceWorkDeliveryProposalDecisionResponses[keyof VoiceWorkDeliveryProposalDecisionResponses];
 
 export type VoiceWorkDeliverySavedStatusData = {
     body: VoiceWorkDeliverySavedStatus;

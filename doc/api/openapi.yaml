@@ -8555,6 +8555,100 @@ paths:
       summary: Send a work message explicitly authorized by the current desktop voice user
       tags:
         - voice work delivery
+  /api/voice-work-delivery/proposal:
+    post:
+      operationId: VoiceWorkDelivery_proposal
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VoiceWorkProposalRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VoiceWorkProposalReply'
+        '400':
+          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: The bearer token is missing or wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: The owning voice surface is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: The voice session is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: Read a work proposal from the current desktop voice session
+      tags:
+        - voice work delivery
+  /api/voice-work-delivery/proposal-decision:
+    post:
+      operationId: VoiceWorkDelivery_proposalDecision
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VoiceWorkProposalDecision'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VoiceWorkProposalDecisionReply'
+        '400':
+          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: The bearer token is missing or wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: The owning voice surface is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: The original proposal is no longer pending.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: The voice session is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: Approve or decline the original work proposal from the current desktop voice session
+      tags:
+        - voice work delivery
   /api/voice-work-delivery/saved-status:
     post:
       operationId: VoiceWorkDelivery_savedStatus
@@ -24329,6 +24423,105 @@ components:
         - provider
         - id
       additionalProperties: false
+    VoiceWorkProposal:
+      type: object
+      properties:
+        requestId:
+          $ref: '#/components/schemas/WorkRequestId'
+        text:
+          type: string
+          minLength: 1
+          maxLength: 4096
+        target:
+          type: object
+          properties:
+            threadRef:
+              $ref: '#/components/schemas/VoiceThreadRef'
+            title:
+              type: string
+              maxLength: 1024
+          required:
+            - threadRef
+            - title
+          additionalProperties: false
+        expiresAt:
+          $ref: '#/components/schemas/VoiceDateTimeOutput'
+      required:
+        - requestId
+        - text
+        - target
+        - expiresAt
+      additionalProperties: false
+    VoiceWorkProposalDecision:
+      type: object
+      properties:
+        handle:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+          x-secret: true
+          writeOnly: true
+        session:
+          $ref: '#/components/schemas/SessionRef'
+        requestId:
+          $ref: '#/components/schemas/WorkRequestId'
+        decision:
+          type: string
+          enum:
+            - approve
+            - decline
+      required:
+        - handle
+        - session
+        - requestId
+        - decision
+      additionalProperties: false
+    VoiceWorkProposalDecisionReply:
+      oneOf:
+        - type: object
+          properties:
+            decision:
+              type: string
+              enum:
+                - declined
+          required:
+            - decision
+          additionalProperties: false
+        - type: object
+          properties:
+            decision:
+              type: string
+              enum:
+                - approved
+            reply:
+              $ref: '#/components/schemas/SendChatMessageReply'
+          required:
+            - decision
+            - reply
+          additionalProperties: false
+    VoiceWorkProposalReply:
+      type: object
+      properties:
+        proposal:
+          anyOf:
+            - $ref: '#/components/schemas/VoiceWorkProposal'
+            - type: 'null'
+      required:
+        - proposal
+      additionalProperties: false
+    VoiceWorkProposalRequest:
+      type: object
+      properties:
+        handle:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+          x-secret: true
+          writeOnly: true
+        session:
+          $ref: '#/components/schemas/SessionRef'
+      required:
+        - handle
+        - session
+      additionalProperties: false
     WatchEvent:
       oneOf:
         - type: object
@@ -24408,7 +24601,7 @@ components:
               pattern: ^[0-9a-f]{64}$
             operations:
               minItems: 1
-              maxItems: 5
+              maxItems: 6
               type: array
               items:
                 type: string
@@ -24418,6 +24611,7 @@ components:
                   - peer
                   - confirmation
                   - voice
+                  - proposal
           required:
             - state
             - version
