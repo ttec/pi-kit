@@ -14,10 +14,10 @@ import {
 } from '@angular/core';
 import { ChatState, CopilotChatInput } from '@copilotkit/angular';
 import { VoiceConversationStore } from '@pi-kit/chat/data';
-import { PkComposerWell } from '@pi-kit/design-system';
+import { PkComposerWell, PkIcon } from '@pi-kit/design-system';
 import { TranslocoPipe } from '@pi-kit/i18n';
 import { VoiceSubmitTextParamsSchema, type VoiceChatRef } from '@pi-kit/protocol';
-import { sameVoiceRef } from './voice-view-ports';
+import { sameVoiceRef, type VoiceConversationDetails } from './voice-view-ports';
 
 /** Satisfies the input's presentation contract. Both slots forward exact text to the voice facade. */
 @Injectable()
@@ -41,7 +41,7 @@ const inputLabels = {
 
 @Component({
   selector: 'pk-voice-composer',
-  imports: [CopilotChatInput, PkComposerWell, TranslocoPipe],
+  imports: [CopilotChatInput, PkComposerWell, PkIcon, TranslocoPipe],
   providers: [VoiceInputState, { provide: ChatState, useExisting: VoiceInputState }],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -93,13 +93,15 @@ const inputLabels = {
     <pk-composer-well>
       <copilot-chat-input [autoFocus]="false" [value]="draft()">
         <ng-template #textArea>
-          <label for="voice-message-input" class="block px-3 pt-2 text-sm font-medium">
+          <label for="voice-message-input" class="sr-only">
             {{ 'chat.voiceConversationView.composer.field' | transloco }}
           </label>
           <textarea
             #field
             id="voice-message-input"
             rows="2"
+            [attr.placeholder]="'chat.voiceConversationView.composer.field' | transloco"
+            autocomplete="off"
             data-testid="voice-text"
             [disabled]="!enabled()"
             [value]="draft()"
@@ -109,7 +111,17 @@ const inputLabels = {
           ></textarea>
         </ng-template>
         <ng-template #toolbar>
-          <div class="flex flex-wrap items-center justify-between gap-2 px-3 pb-2">
+          <div class="pk-toolbar compact voice-toolbar">
+            @if (fixedFields().length) {
+              <dl class="voice-models t-xs" data-testid="voice-model-metadata">
+                @for (field of fixedFields(); track field.label) {
+                  <div class="voice-model">
+                    <dt class="muted">{{ field.label }}</dt>
+                    <dd>{{ field.value }}</dd>
+                  </div>
+                }
+              </dl>
+            }
             @if (!connected()) {
               <span class="text-sm opacity-75">{{
                 'chat.voiceConversationView.composer.connectedOnly' | transloco
@@ -121,12 +133,14 @@ const inputLabels = {
             }
             <button
               type="button"
-              class="btn btn-primary btn-sm ms-auto"
+              class="pk-send ms-auto"
               data-testid="voice-send"
+              [attr.aria-label]="'chat.voiceConversationView.composer.send' | transloco"
+              [title]="'chat.voiceConversationView.composer.send' | transloco"
               [disabled]="!enabled() || !draft().trim() || invalid()"
               (click)="send()"
             >
-              {{ 'chat.voiceConversationView.composer.send' | transloco }}
+              <pk-icon name="arrow-up" />
             </button>
           </div>
         </ng-template>
@@ -138,23 +152,33 @@ const inputLabels = {
       display: block;
     }
     textarea {
-      display: block;
-      width: 100%;
-      min-height: 3.25rem;
-      max-height: 12rem;
-      padding: 0.6rem 0.75rem;
-      resize: vertical;
-      overflow-wrap: anywhere;
-      border: 0;
-      background: transparent;
+      field-sizing: content;
+      min-height: 60px;
+      max-height: 200px;
     }
-    textarea:focus-visible {
-      outline-offset: -2px;
+    .voice-toolbar,
+    .voice-models {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
+    .voice-toolbar {
+      align-items: center;
+    }
+    .voice-model {
+      display: flex;
+      flex-wrap: wrap;
+      column-gap: 0.35rem;
+      padding: 0.25rem 0.5rem;
+      border: 1px solid var(--color-base-300);
+      border-radius: var(--radius-field);
+      overflow-wrap: anywhere;
     }
   `,
 })
 export class VoiceComposer {
   readonly ref = input.required<VoiceChatRef>();
+  readonly fixedFields = input<VoiceConversationDetails['fixedFields']>([]);
   private readonly store = inject(VoiceConversationStore);
   private readonly state = inject(VoiceInputState);
   private readonly injector = inject(Injector);

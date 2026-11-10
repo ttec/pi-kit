@@ -27,7 +27,7 @@ export class VoiceCatalogService {
   list(after?: string) {
     const { instanceId } = this.instance;
     const projects = this.meta.listWorkspaces().map(({ cwd }) => cwd);
-    // Only non-sensitive columns enter this projection. Configuration and keys stay behind the isolated editor.
+    // The installed profile can project validated model names. Configuration and keys stay private.
     const rows = projects.length
       ? this.database.orm
           .select({
@@ -37,6 +37,7 @@ export class VoiceCatalogService {
             pluginId: voiceChats.pluginId,
             profileId: voiceChats.profileId,
             configSchemaVersion: voiceChats.configSchemaVersion,
+            fixedConfig: voiceChats.fixedConfig,
           })
           .from(voiceChats)
           .where(and(inArray(voiceChats.projectCwd, projects), after ? gt(voiceChats.id, after) : undefined))
@@ -44,8 +45,10 @@ export class VoiceCatalogService {
           .limit(VOICE_CATALOG_PAGE_SIZE + 1)
           .all()
       : [];
-    const chats = rows.slice(0, VOICE_CATALOG_PAGE_SIZE).map(({ id, cwd, title, ...profile }) => {
+    const chats = rows.slice(0, VOICE_CATALOG_PAGE_SIZE).map(({ id, cwd, title, fixedConfig, ...profile }) => {
       const voiceChatRef = { instanceId, voiceChatId: id };
+      const validator = this.installed.get(profile.pluginId, profile.profileId, profile.configSchemaVersion)?.profile;
+      const modelMetadata = validator?.modelMetadata?.(fixedConfig);
       return {
         ...profile,
         voiceChatRef,
@@ -53,6 +56,7 @@ export class VoiceCatalogService {
         title,
         status: this.sessions.status(voiceChatRef)?.state ?? 'inactive',
         profileAvailable: !!this.live.get(profile),
+        ...(modelMetadata ? { modelMetadata } : {}),
         nextSessionPolicy: this.chats.getPluginPolicy(profile.pluginId),
       };
     });

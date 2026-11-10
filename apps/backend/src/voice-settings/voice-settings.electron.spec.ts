@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { build } from 'esbuild';
 import { createRequire } from 'node:module';
-import { copyFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve, join } from 'node:path';
 import { spawn } from 'node:child_process';
@@ -22,7 +22,7 @@ describe.skipIf(process.env['PI_KIT_ELECTRON_PROBE'] !== '1')('real Electron cre
     const runtime = await bundleVoiceSettingsRuntime();
     const document = voiceSettingsDocument(runtime, {
       resourceId: 'fixture',
-      style: '',
+      style: await readFile(resolve('../../plugins/pipecat/modular/editor.css'), 'utf8'),
       script: `window.rtcLocked = ['RTCPeerConnection','webkitRTCPeerConnection','mozRTCPeerConnection','RTCIceTransport','RTCDtlsTransport','RTCSctpTransport'].every(name => { const d = Object.getOwnPropertyDescriptor(window,name); return d && d.value === undefined && !d.configurable && !d.writable; }); window.voiceSettingsEditor.onMessage(message => {
         if (message.type === 'init') { const input = document.createElement('input'); input.type = 'password'; input.id = 'key'; document.body.append(input); }
         if (message.type === 'collect') { const input = document.getElementById('key'); window.voiceSettingsEditor.send({ type: 'candidate', payload: {config: {profileId:'fixture'},secretChanges:{key:{action:'replace',value:input.value}}}}); input.value = ''; }
@@ -48,7 +48,7 @@ describe.skipIf(process.env['PI_KIT_ELECTRON_PROBE'] !== '1')('real Electron cre
         if (req.url.startsWith('/leak') || req.url.startsWith('/redirect')) { leaks.push(req.url); res.writeHead(302, {Location:'/leak/redirected'}); res.end(); return; }
         if (req.url === '/api/voice-settings/fixture/frame.html') { res.setHeader('Content-Security-Policy',doc.csp); res.setHeader('X-DNS-Prefetch-Control','off'); res.setHeader('Content-Type','text/html'); res.end(doc.html); return; }
         res.setHeader('Content-Type','text/html');
-        res.end('<script>window.received=[];window.addEventListener("message",e=>window.received.push(e.data));</script><iframe sandbox="allow-scripts" src="/api/voice-settings/fixture/frame.html#'+dialogId+'"></iframe>');
+        res.end('<html style="color-scheme:light"><script>window.received=[];window.addEventListener("message",e=>window.received.push(e.data));</script><iframe sandbox="allow-scripts" src="/api/voice-settings/fixture/frame.html#'+dialogId+'"></iframe>');
       });
       const sleep = ms => new Promise(r=>setTimeout(r,ms));
       const wait = async fn => { for(let i=0;i<100;i++){const result=await fn();if(result)return result;await sleep(30);}throw Error('Probe timed out'); };
@@ -72,6 +72,10 @@ describe.skipIf(process.env['PI_KIT_ELECTRON_PROBE'] !== '1')('real Electron cre
         await win.webContents.executeJavaScript('port.port1.postMessage('+JSON.stringify(init)+')');
         await wait(()=>frame.executeJavaScript('!!document.getElementById("key")'));
         const locale=await frame.executeJavaScript('document.documentElement.lang');
+        const frameBackground=()=>frame.executeJavaScript('getComputedStyle(document.documentElement).backgroundColor');
+        const light=await frameBackground();
+        await win.webContents.executeJavaScript("document.documentElement.style.colorScheme='dark'");
+        const dark=await wait(async()=>{const color=await frameBackground();return color!==light&&color;});
         const ordinary=await win.webContents.executeJavaScript("fetch('/ordinary').then(response=>response.ok)");
         const rtcLocked=await frame.executeJavaScript('window.rtcLocked');
         const freshRealmBlocked=await frame.executeJavaScript("(()=>{const child=document.createElement('iframe');document.body.append(child);try{return typeof child.contentWindow.RTCPeerConnection!=='function'}catch{return true}finally{child.remove()}})()");
@@ -91,7 +95,7 @@ describe.skipIf(process.env['PI_KIT_ELECTRON_PROBE'] !== '1')('real Electron cre
         const dnsTypes=new Set(Object.entries(netlog.constants.logEventTypes).filter(([name])=>/HOST_RESOLVER|DNS/.test(name)).map(([,value])=>value));
         const dnsEvents=netlog.events.filter(event=>dnsTypes.has(event.type)&&JSON.stringify(event).includes('replacement.voice-probe.invalid'));
         const dnsLookups=dnsEvents.length; console.log('DNS_EVENTS '+JSON.stringify(dnsEvents));
-        console.log('PROBE_RESULT '+JSON.stringify({leaks,externalOpened,prevented,alive,cleared,locale,escape,restored,rtcLocked,freshRealmBlocked,preconnects,dnsLookups,ordinary}));
+        console.log('PROBE_RESULT '+JSON.stringify({leaks,externalOpened,prevented,alive,cleared,locale,light,dark,escape,restored,rtcLocked,freshRealmBlocked,preconnects,dnsLookups,ordinary}));
         win.destroy();server.closeAllConnections();server.close();sink.close();app.exit(0);
       })().catch(error=>{console.error(error);server.close();app.exit(1)});
     `;
@@ -139,6 +143,8 @@ describe.skipIf(process.env['PI_KIT_ELECTRON_PROBE'] !== '1')('real Electron cre
       alive: true,
       cleared: true,
       locale: 'de',
+      light: 'rgb(242, 243, 245)',
+      dark: 'rgb(20, 20, 20)',
       escape: true,
       restored: true,
       rtcLocked: true,

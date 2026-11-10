@@ -2,14 +2,16 @@
 import type { VoiceSettingsHostMessage } from '@pi-kit/protocol';
 import { beforeAll, beforeEach, expect, it, vi } from 'vitest';
 // eslint-disable-next-line @nx/enforce-module-boundaries -- Exercise the same statically bundled plugin editor.
-import { normalizeLiveConfig } from '../../../../plugins/pipecat/live/config';
+import { liveProfileValidator, normalizeLiveConfig } from '../../../../plugins/pipecat/live/config';
 // eslint-disable-next-line @nx/enforce-module-boundaries -- Exercise the same statically bundled plugin editor.
-import { normalizeModularConfig } from '../../../../plugins/pipecat/modular/config';
+import { modularProfileValidator, normalizeModularConfig } from '../../../../plugins/pipecat/modular/config';
 
 const send = vi.fn();
 let receive: (message: VoiceSettingsHostMessage) => void;
 const dialogId = '6d36de21-24cb-4ac4-bc94-08f6a893a9bb';
-const profiles = [normalizeModularConfig({ profileId: 'modular' }), normalizeLiveConfig({ profileId: 'gpt-live' })];
+const modular = normalizeModularConfig({ profileId: 'modular' });
+const live = normalizeLiveConfig({ profileId: 'gpt-live' });
+const profiles = [modular, live];
 
 beforeAll(async () => {
   document.body.innerHTML = '<main id="settings"></main>';
@@ -74,4 +76,24 @@ it('sends a complete credential action for the first save without a key', () => 
       secretChanges: { openai: { action: 'keep' } },
     },
   });
+});
+
+it('projects only validated models and explicit reasoning settings for display', () => {
+  expect(modularProfileValidator.modelMetadata(modular.fixedConfig)).toEqual({
+    model: 'gpt-6-luna',
+    reasoningEffort: 'none',
+  });
+  expect(liveProfileValidator.modelMetadata(live.fixedConfig)).toEqual({
+    voiceModel: 'gpt-live-1',
+    model: 'gpt-6-luna',
+    reasoningEffort: 'none',
+  });
+  const liveWithAnotherModel = normalizeLiveConfig({ profileId: 'gpt-live', fixedConfig: { backendModel: 'gpt-4.1' } });
+  expect(liveProfileValidator.modelMetadata(liveWithAnotherModel.fixedConfig)).toEqual({
+    voiceModel: 'gpt-live-1',
+    model: 'gpt-4.1',
+  });
+  expect(
+    liveProfileValidator.modelMetadata({ ...liveWithAnotherModel.fixedConfig, apiKey: 'synthetic-secret' }),
+  ).toBeUndefined();
 });

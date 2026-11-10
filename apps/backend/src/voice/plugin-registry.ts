@@ -4,6 +4,7 @@ import {
   VoicePluginSecretStatusSchema,
   type VoicePluginConfigCandidate,
   type VoicePluginManifest,
+  type VoiceModelMetadata,
   type VoicePluginSecretStatus,
 } from '@pi-kit/protocol';
 import type { z } from 'zod';
@@ -16,6 +17,8 @@ export interface VoiceProfileValidator {
   readonly normalize: (candidate: VoicePluginConfigCandidate, status: VoicePluginSecretStatus) => unknown;
   /** Canonical validation must not supply defaults or transform the normalized result. */
   readonly canonicalSchema: z.ZodType;
+  /** Allowlisted display metadata only. Saved configuration never leaves through this projection. */
+  readonly modelMetadata?: (fixedConfig: unknown) => VoiceModelMetadata | undefined;
 }
 
 @Injectable()

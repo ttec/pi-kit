@@ -1196,6 +1196,18 @@
         "reconnect": "Reconnect audio"
       },
       "composer": {
+        "model": "Model",
+        "voiceModel": "Voice model",
+        "reasoningModel": "Reasoning model",
+        "effort": "Reasoning effort",
+        "efforts": {
+          "none": "Off",
+          "minimal": "Minimal",
+          "low": "Low",
+          "medium": "Medium",
+          "high": "High",
+          "xhigh": "Extra high"
+        },
         "field": "Message to the voice assistant",
         "connectedOnly": "You can type and send during a connected conversation.",
         "send": "Send",

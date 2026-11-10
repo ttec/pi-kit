@@ -37,12 +37,34 @@ export class VoiceShellCatalog {
       ({ voiceChatRef }) => voiceChatRef.instanceId === ref.instanceId && voiceChatRef.voiceChatId === ref.voiceChatId,
     );
     if (!row) return undefined;
+    const fixedFields: VoiceConversationDetails['fixedFields'][number][] = [];
+    const metadata = row.modelMetadata;
+    if (metadata) {
+      const t = this.language.t;
+      if (metadata.voiceModel) {
+        fixedFields.push({ label: t('chat.voiceConversationView.composer.voiceModel'), value: metadata.voiceModel });
+      }
+      fixedFields.push({
+        label: t(
+          metadata.voiceModel
+            ? 'chat.voiceConversationView.composer.reasoningModel'
+            : 'chat.voiceConversationView.composer.model',
+        ),
+        value: metadata.model,
+      });
+      if (metadata.reasoningEffort) {
+        fixedFields.push({
+          label: t('chat.voiceConversationView.composer.effort'),
+          value: t('chat.voiceConversationView.composer.efforts.' + metadata.reasoningEffort),
+        });
+      }
+    }
     return {
       title: row.title,
       profile: this.profileLabel(row),
       hasPriorSession: row.status !== 'inactive',
       canStart: row.profileAvailable && this.paired(),
-      fixedFields: [],
+      fixedFields,
       nextSessionPolicy: row.nextSessionPolicy,
       ...(row.pluginId === 'pipecat' && row.profileId === 'gpt-live' ? { durationBilling: true } : {}),
     };

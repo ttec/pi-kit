@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { VoiceModelMetadata } from '@pi-kit/protocol';
 import {
   liveBackendModels,
   liveLanguages,
@@ -58,6 +59,12 @@ export const liveProfileValidator = {
   secretSlots: [liveProvider],
   normalize: normalizeLiveConfig,
   canonicalSchema: liveConfigSchema,
+  modelMetadata(values: unknown): VoiceModelMetadata | undefined {
+    const saved = fixedConfig.safeParse(values);
+    if (!saved.success) return undefined;
+    const { model: voiceModel, backendModel: model } = saved.data;
+    return { voiceModel, model, reasoningEffort: model === 'gpt-6-luna' ? 'none' : undefined };
+  },
 };
 const candidateSchemaId = 'PipecatLiveCandidate';
 const canonicalSchemaId = 'PipecatLiveConfig';

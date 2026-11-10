@@ -12,27 +12,32 @@ import { deliveryLabels, workChat } from './voice-work-presentation';
   selector: 'pk-voice-transcript',
   imports: [CopilotChatMessageView, CopilotChatUserMessage, CopilotChatAssistantMessage, Prose, PkTurn, TranslocoPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { class: 'pk-messages' },
   template: `
     @let history = page();
-    <section class="voice-transcript" aria-labelledby="voice-transcript-heading" data-testid="voice-transcript">
-      <h2 id="voice-transcript-heading" class="text-base font-semibold">
+    <section class="pk-measure" aria-labelledby="voice-transcript-heading" data-testid="voice-transcript">
+      <h2 id="voice-transcript-heading" class="sr-only">
         {{ 'chat.voiceConversationView.view.history' | transloco }}
       </h2>
       @if (status() === 'loading') {
-        <p class="pt-4 text-sm opacity-80" role="status">
+        <p class="py-16 text-center text-sm text-muted" role="status">
           {{ 'chat.voiceConversationView.view.loadingHistory' | transloco }}
         </p>
       } @else if (status() === 'unavailable') {
-        <p class="pt-4 text-sm" role="status">{{ 'chat.voiceConversationView.view.unavailableHistory' | transloco }}</p>
+        <p class="py-16 text-center text-sm" role="status">
+          {{ 'chat.voiceConversationView.view.unavailableHistory' | transloco }}
+        </p>
       } @else if (!history?.items?.length) {
-        <p class="pt-4 text-sm opacity-80">{{ 'chat.voiceConversationView.view.emptyHistory' | transloco }}</p>
+        <p class="py-16 text-center text-sm text-muted">
+          {{ 'chat.voiceConversationView.view.emptyHistory' | transloco }}
+        </p>
       } @else {
         @if (history?.nextCursor) {
           <p class="pt-2 text-sm opacity-80">{{ 'chat.voiceConversationView.view.historyPage' | transloco }}</p>
         }
         <ol class="list-none p-0">
           @for (row of rows(); track row.item.id) {
-            <li>
+            <li class="pk-virtual-row">
               @if (row.messages) {
                 <copilot-chat-message-view
                   [messages]="row.messages"
@@ -41,35 +46,39 @@ import { deliveryLabels, workChat } from './voice-work-presentation';
                 />
               } @else if (row.item.handoff; as handoff) {
                 @let chat = destination(handoff.threadRef);
-                <details
-                  class="my-4 rounded-box border border-base-300 bg-base-100 p-3 text-sm"
-                  [class.border-error]="handoff.status === 'failed'"
-                >
-                  <summary class="cursor-pointer wrap-anywhere">
-                    <span class="font-medium">{{ 'chat.voiceConversationView.view.handoff' | transloco }}</span>
-                    @if (row.item.timestamp; as timestamp) {
-                      · <time [attr.datetime]="timestamp">{{ date(timestamp) }}</time>
-                    }
-                    @if (chat) {
-                      · {{ chat.instanceName }} / {{ chat.projectName }} / {{ chat.title }}
-                    }
-                    · {{ labels[handoff.status] | transloco }}
-                    @if (row.summary) {
-                      · {{ row.summary }}
-                    }
+                <details class="pk-work-row single my-4" [class.border-error]="handoff.status === 'failed'">
+                  <summary class="wrap-anywhere">
+                    <span class="chev" aria-hidden="true">›</span>
+                    <span>
+                      <strong>{{ 'chat.voiceConversationView.view.handoff' | transloco }}</strong>
+                      @if (row.item.timestamp; as timestamp) {
+                        · <time [attr.datetime]="timestamp">{{ date(timestamp) }}</time>
+                      }
+                      @if (chat) {
+                        · {{ chat.instanceName }} / {{ chat.projectName }} / {{ chat.title }}
+                      }
+                      · {{ labels[handoff.status] | transloco }}
+                      @if (row.summary) {
+                        · {{ row.summary }}
+                      }
+                    </span>
                   </summary>
-                  <p class="mt-2 whitespace-pre-wrap wrap-anywhere" [textContent]="row.item.text"></p>
-                  <p class="mt-2 wrap-anywhere">
-                    <span>{{ 'chat.voiceConversationView.view.handoffId' | transloco }}</span>
-                    <code>{{ handoff.requestId }}</code>
-                  </p>
-                  @if (chat) {
-                    <button type="button" class="btn btn-sm mt-2" (click)="openWork(chat.chatRef)">
-                      {{ 'chat.voiceConversationView.routing.open' | transloco }}
-                    </button>
-                  } @else {
-                    <p class="mt-2 opacity-80">{{ 'chat.voiceConversationView.view.targetUnavailable' | transloco }}</p>
-                  }
+                  <div class="body">
+                    <p class="mt-2 whitespace-pre-wrap wrap-anywhere" [textContent]="row.item.text"></p>
+                    <p class="mt-2 wrap-anywhere">
+                      <span>{{ 'chat.voiceConversationView.view.handoffId' | transloco }}</span>
+                      <code>{{ handoff.requestId }}</code>
+                    </p>
+                    @if (chat) {
+                      <button type="button" class="btn btn-sm mt-2" (click)="openWork(chat.chatRef)">
+                        {{ 'chat.voiceConversationView.routing.open' | transloco }}
+                      </button>
+                    } @else {
+                      <p class="mt-2 opacity-80">
+                        {{ 'chat.voiceConversationView.view.targetUnavailable' | transloco }}
+                      </p>
+                    }
+                  </div>
                 </details>
               } @else {
                 <div class="my-4 text-sm">
@@ -87,18 +96,18 @@ import { deliveryLabels, workChat } from './voice-work-presentation';
 
     <ng-template #userMessage let-message="message">
       <pk-turn role="user">
-        <p class="voice-speaker">{{ 'chat.voiceConversationView.view.user' | transloco }}</p>
+        <p class="sr-only">{{ 'chat.voiceConversationView.view.user' | transloco }}</p>
         <copilot-chat-user-message [message]="message">
           <ng-template #toolbar />
           <ng-template #messageRenderer let-content="content">
-            <div class="pk-user wrap-anywhere" [textContent]="content"></div>
+            <div class="pk-user prose wrap-anywhere" [textContent]="content"></div>
           </ng-template>
         </copilot-chat-user-message>
       </pk-turn>
     </ng-template>
     <ng-template #assistantMessage let-message="message">
       <pk-turn role="pi">
-        <p class="voice-speaker">{{ 'chat.voiceConversationView.view.assistant' | transloco }}</p>
+        <p class="sr-only">{{ 'chat.voiceConversationView.view.assistant' | transloco }}</p>
         <copilot-chat-assistant-message [message]="message" [toolbarVisible]="false">
           <ng-template #markdownRenderer let-content="content">
             <pk-prose [text]="content" />
@@ -111,14 +120,7 @@ import { deliveryLabels, workChat } from './voice-work-presentation';
     :host {
       display: block;
       min-width: 0;
-    }
-    .voice-transcript {
-      padding: 1rem;
-    }
-    .voice-speaker {
-      font-size: 0.78rem;
-      opacity: 0.75;
-      margin-bottom: 0.35rem;
+      padding: 24px var(--pk-gutter) 1rem;
     }
     pk-prose {
       overflow-wrap: anywhere;

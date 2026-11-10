@@ -15,12 +15,20 @@ export const VoiceCatalogProfileSchema = z
   .meta({ id: 'VoiceCatalogProfile' });
 export type VoiceCatalogProfile = z.infer<typeof VoiceCatalogProfileSchema>;
 
+const modelMetadata = z.strictObject({
+  voiceModel: VoiceIdSchema.optional(),
+  model: VoiceIdSchema,
+  reasoningEffort: z.enum(['none', 'minimal', 'low', 'medium', 'high', 'xhigh']).optional(),
+});
+export type VoiceModelMetadata = z.infer<typeof modelMetadata>;
+
 export const VoiceCatalogChatSchema = VoiceCatalogProfileSchema.extend({
   voiceChatRef: VoiceChatRefSchema,
   projectRef: ProjectRefSchema,
   title: VoiceIdSchema,
   status: VoiceSavedChatStatusSchema.shape.state,
   profileAvailable: z.boolean(),
+  modelMetadata: modelMetadata.optional(),
   nextSessionPolicy: VoicePluginPolicySchema,
 }).meta({ id: 'VoiceCatalogChat' });
 export type VoiceCatalogChat = z.infer<typeof VoiceCatalogChatSchema>;

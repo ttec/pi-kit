@@ -1196,6 +1196,18 @@
         "reconnect": "Audio erneut verbinden"
       },
       "composer": {
+        "model": "Modell",
+        "voiceModel": "Sprachmodell",
+        "reasoningModel": "Denkmodell",
+        "effort": "Denktiefe",
+        "efforts": {
+          "none": "Aus",
+          "minimal": "Minimal",
+          "low": "Niedrig",
+          "medium": "Mittel",
+          "high": "Hoch",
+          "xhigh": "Sehr hoch"
+        },
         "field": "Nachricht an den Sprachassistenten",
         "connectedOnly": "In einem verbundenen Gespräch kannst du Nachrichten schreiben und senden.",
         "send": "Senden",

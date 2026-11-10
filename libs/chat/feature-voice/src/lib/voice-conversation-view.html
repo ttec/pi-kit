@@ -3,7 +3,7 @@
   @let active = activeRef();
   @let phase = store.phase();
   <div class="voice-surface">
-    <div class="mb-2 flex min-w-0 flex-wrap items-center gap-2 text-sm">
+    <div class="pk-crumbs voice-crumbs">
       <p #heading tabindex="-1" class="min-w-0 wrap-anywhere" role="status" data-testid="voice-current-target">
         {{ 'chat.voiceConversationView.routing.current' | transloco }}
         @if (target()?.status === 'ready') {
@@ -29,7 +29,13 @@
         <p role="status">{{ 'chat.voiceConversationView.view.detailsUnavailable' | transloco }}</p>
       }
       @if (saved.status === 'unavailable') {
-        <button #primary type="button" class="btn btn-sm" data-testid="voice-reload-history" (click)="reloadHistory(saved.ref)">
+        <button
+          #primary
+          type="button"
+          class="btn btn-sm"
+          data-testid="voice-reload-history"
+          (click)="reloadHistory(saved.ref)"
+        >
           {{ 'chat.voiceConversationView.view.reloadHistory' | transloco }}
         </button>
       }
@@ -42,33 +48,32 @@
       (endRequested)="end()"
     />
 
-    <div class="voice-content">
-      <div class="voice-chat rounded-box border border-base-300 bg-base-100">
-        <copilot-chat-view
-          [hasExplicitThreadId]="true"
-          [autoScroll]="false"
-          [messageViewTemplate]="transcript"
-          [inputContainerTemplate]="composer"
-          [scrollToBottomButtonTemplate]="latest"
-          [featherTemplate]="empty"
-          [disclaimerTemplate]="empty"
-        />
-        <ng-template #transcript>
-          <pk-voice-transcript [status]="saved.status" [page]="saved.history" />
-        </ng-template>
-        <ng-template #composer>
-          <div class="voice-composer">
-            <pk-voice-composer [ref]="saved.ref" />
+    <div class="pk-chat voice-chat">
+      <copilot-chat-view
+        [hasExplicitThreadId]="true"
+        [autoScroll]="false"
+        [messageViewTemplate]="transcript"
+        [inputContainerTemplate]="composer"
+        [scrollToBottomButtonTemplate]="latest"
+        [featherTemplate]="empty"
+        [disclaimerTemplate]="empty"
+      />
+      <ng-template #transcript>
+        <pk-voice-transcript [status]="saved.status" [page]="saved.history" />
+      </ng-template>
+      <ng-template #composer>
+        <div class="pk-composer">
+          <div class="pk-measure">
+            <pk-voice-composer [ref]="saved.ref" [fixedFields]="details?.fixedFields ?? []" />
           </div>
-        </ng-template>
-        <ng-template #latest let-scroll="onClick">
-          <button class="btn btn-sm" type="button" (click)="scroll()">
-            {{ 'chat.voiceConversationView.view.latest' | transloco }}
-          </button>
-        </ng-template>
-        <ng-template #empty></ng-template>
-      </div>
-
+        </div>
+      </ng-template>
+      <ng-template #latest let-scroll="onClick">
+        <button class="btn btn-sm shadow-float" type="button" (click)="scroll()">
+          {{ 'chat.voiceConversationView.view.latest' | transloco }}
+        </button>
+      </ng-template>
+      <ng-template #empty></ng-template>
     </div>
   </div>
 } @empty {

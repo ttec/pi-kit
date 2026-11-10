@@ -276,7 +276,11 @@ function mount() {
             title: ref.voiceChatId === A.voiceChatId ? 'Conversation A' : 'Conversation B',
             profile: 'Fixture profile',
             hasPriorSession: ref.voiceChatId === B.voiceChatId,
-            fixedFields: [{ label: 'Profile preset', value: 'Fixture preset' }],
+            fixedFields: [
+              { label: 'Voice model', value: 'gpt-live-1' },
+              { label: 'Reasoning model', value: 'gpt-6-luna' },
+              { label: 'Reasoning effort', value: 'Off' },
+            ],
             nextSessionPolicy: { inactivitySeconds: 30, countdownSeconds: 5 },
           }),
         },
@@ -418,6 +422,12 @@ describe('voice conversation view', () => {
     const f = mount();
     await f.open();
     await f.click('voice-session-toggle');
+    const metadata = f.get('voice-model-metadata');
+    expect(metadata.querySelectorAll('dt')).toHaveLength(3);
+    expect(metadata.textContent).toContain('gpt-live-1');
+    expect(metadata.textContent).toContain('gpt-6-luna');
+    expect(metadata.textContent).toContain('Off');
+    expect(metadata.querySelector('input, select, button')).toBeNull();
     const exact = '  first line\nsecond line  ';
     f.submit.mockRejectedValueOnce(new Error('Uncertain fixture')).mockRejectedValueOnce(new Error('Uncertain again'));
     const field = f.type(exact);

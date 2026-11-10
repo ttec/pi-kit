@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { VoiceModelMetadata } from '@pi-kit/protocol';
 import { modularLanguages, modularModels, modularProvider, modularVoices } from './config-options';
 
 const profileId = 'modular';
@@ -62,6 +63,12 @@ export const modularProfileValidator = {
   secretSlots: [modularProvider],
   normalize: normalizeModularConfig,
   canonicalSchema: modularConfigSchema,
+  modelMetadata(values: unknown): VoiceModelMetadata | undefined {
+    const saved = fixedConfig.safeParse(values);
+    if (!saved.success) return undefined;
+    const { model } = saved.data.llm;
+    return { model, reasoningEffort: model === 'gpt-6-luna' ? 'none' : undefined };
+  },
 };
 
 const candidateSchemaId = 'PipecatModularCandidate';
