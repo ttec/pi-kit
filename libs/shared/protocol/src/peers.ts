@@ -20,6 +20,7 @@ export const PeerProofClaimsSchema = z
       'session',
       'session-confirm',
       'unpair',
+      'work-delivery',
     ]),
     nonce: z.string().regex(/^[A-Za-z0-9_-]{16,128}$/),
     pairId: z.uuid().optional(),
