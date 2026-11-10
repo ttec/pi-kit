@@ -1,4 +1,11 @@
 import type { VoiceSettingsFrameMessage, VoiceSettingsHostMessage } from '@pi-kit/protocol';
+import {
+  liveBackendModels,
+  liveLanguages,
+  liveModel,
+  liveProfileId,
+  liveVoiceForLanguage,
+} from '../live/config-options';
 import { modularLanguages, modularModels, modularProvider, modularVoices } from './config-options';
 
 type Init = Extract<VoiceSettingsHostMessage, { type: 'init' }>['payload'];
@@ -13,6 +20,8 @@ interface EditorRuntime {
 const copy = {
   en: {
     title: 'Modular voice profile',
+    liveTitle: 'GPT-Live voice profile',
+    backendModel: 'Client delegation model',
     stt: 'Speech recognition',
     llm: 'Language model',
     tts: 'Speech synthesis',
@@ -30,6 +39,8 @@ const copy = {
   },
   de: {
     title: 'Modulares Sprachprofil',
+    liveTitle: 'GPT-Live-Sprachprofil',
+    backendModel: 'Modell f�r delegierte Anfragen',
     stt: 'Spracherkennung',
     llm: 'Sprachmodell',
     tts: 'Sprachausgabe',
@@ -83,8 +94,9 @@ function render(root: HTMLElement, init: Init) {
   const labels = copy[init.uiLanguage];
   const isSavedChat = init.scope === 'voiceChat' && init.mode === 'edit';
   const languageLabels = { en: 'English', de: 'Deutsch' };
+  const live = init.values.profileId === liveProfileId;
   root.replaceChildren();
-  appendText(root, 'h1', labels.title);
+  appendText(root, 'h1', live ? labels.liveTitle : labels.title);
 
   function phaseModel(phase: Phase) {
     const section = document.createElement('section');
@@ -95,11 +107,30 @@ function render(root: HTMLElement, init: Init) {
     model.disabled = isSavedChat;
     return model;
   }
-  const stt = phaseModel('stt');
-  const llm = phaseModel('llm');
-  const tts = phaseModel('tts');
-  const voice = select(root, labels.voice, modularVoices, init.values.mutableConfig?.voice);
-  const language = select(root, labels.language, modularLanguages, init.values.mutableConfig?.language, languageLabels);
+  let phases: { stt: HTMLSelectElement; llm: HTMLSelectElement; tts: HTMLSelectElement } | undefined;
+  let backendModel: HTMLSelectElement | undefined;
+  if (live) {
+    appendText(root, 'p', `${labels.provider}: OpenAI � ${liveModel}`);
+    backendModel = select(root, labels.backendModel, liveBackendModels, init.values.fixedConfig?.backendModel);
+    backendModel.disabled = isSavedChat;
+  } else {
+    phases = { stt: phaseModel('stt'), llm: phaseModel('llm'), tts: phaseModel('tts') };
+  }
+  const language = select(
+    root,
+    labels.language,
+    live ? liveLanguages : modularLanguages,
+    init.values.mutableConfig?.language,
+    languageLabels,
+  );
+  const initialVoice = language.value === 'de' ? liveVoiceForLanguage.de : liveVoiceForLanguage.en;
+  const voice = select(root, labels.voice, live ? [initialVoice] : modularVoices, init.values.mutableConfig?.voice);
+  if (live) {
+    language.addEventListener('change', () => {
+      const selectedVoice = language.value === 'de' ? liveVoiceForLanguage.de : liveVoiceForLanguage.en;
+      voice.replaceChildren(new Option(selectedVoice, selectedVoice));
+    });
+  }
   const keyStatus = appendText(
     root,
     'p',
@@ -131,16 +162,23 @@ function render(root: HTMLElement, init: Init) {
       if (keyAction.value === 'replace' && password.value)
         secretChanges[modularProvider] = { action: 'replace', value: password.value };
       if (keyAction.value === 'clear') secretChanges[modularProvider] = { action: 'clear' };
+      const mutableConfig = { language: language.value, voice: voice.value };
       return {
-        config: {
-          profileId: 'modular',
-          fixedConfig: {
-            stt: { model: stt.value },
-            llm: { model: llm.value },
-            tts: { model: tts.value },
-          },
-          mutableConfig: { language: language.value, voice: voice.value },
-        },
+        config: phases
+          ? {
+              profileId: 'modular',
+              fixedConfig: {
+                stt: { model: phases.stt.value },
+                llm: { model: phases.llm.value },
+                tts: { model: phases.tts.value },
+              },
+              mutableConfig,
+            }
+          : {
+              profileId: liveProfileId,
+              fixedConfig: { backendModel: backendModel?.value ?? liveBackendModels[0] },
+              mutableConfig,
+            },
         secretChanges,
       };
     },
@@ -167,7 +205,9 @@ if (runtime && root) {
     if (
       message.type === 'init' &&
       message.payload.pluginId === 'pipecat' &&
-      (message.payload.values.profileId === 'modular' || message.payload.values.profileId === undefined)
+      (message.payload.values.profileId === 'modular' ||
+        message.payload.values.profileId === liveProfileId ||
+        message.payload.values.profileId === undefined)
     ) {
       editor = render(root, message.payload);
     } else if (message.type === 'collect' && editor) {

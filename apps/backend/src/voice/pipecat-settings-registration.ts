@@ -1,5 +1,7 @@
 import { Injectable, OnModuleInit } from '@nestjs/common';
-import { modularProfileValidator, pipecatManifest } from '../../../../plugins/pipecat/modular/config';
+// eslint-disable-next-line @nx/enforce-module-boundaries -- The backend statically bundles this installed plugin.
+import { pipecatManifest, pipecatValidators } from '../../../../plugins/pipecat/registration';
+// eslint-disable-next-line @nx/enforce-module-boundaries -- The backend bundler materializes this isolated editor.
 import editor from '../../../../plugins/pipecat/modular/editor.bundle';
 import { VoiceSettingsAssets } from '../voice-settings/voice-settings-assets';
 import { AudioSessionService } from './audio-session.service';
@@ -17,15 +19,17 @@ export class PipecatSettingsRegistration implements OnModuleInit {
   ) {}
 
   onModuleInit(): void {
-    this.registry.register(pipecatManifest, [modularProfileValidator]);
-    this.live.register({
-      pluginId: pipecatManifest.pluginId,
-      profileId: modularProfileValidator.profileId,
-      configSchemaVersion: modularProfileValidator.configSchemaVersion,
-      stateFormats: [1],
-      resumeHistory: { kind: 'latest', count: 40 },
-      create: (host) => new PipecatLiveAdapter(host, this.audio, modularProfileValidator.secretSlots[0]),
-    });
+    this.registry.register(pipecatManifest, pipecatValidators);
+    for (const profile of pipecatValidators) {
+      this.live.register({
+        pluginId: pipecatManifest.pluginId,
+        profileId: profile.profileId,
+        configSchemaVersion: profile.configSchemaVersion,
+        stateFormats: [1],
+        resumeHistory: { kind: 'latest', count: 40 },
+        create: (host) => new PipecatLiveAdapter(host, this.audio, profile.secretSlots[0]),
+      });
+    }
     this.assets.register({ resourceId: pipecatManifest.settingsResourceId, ...editor });
   }
 }

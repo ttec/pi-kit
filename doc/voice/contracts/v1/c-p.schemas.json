@@ -11,12 +11,180 @@
           "canonicalSchemaId": "PipecatModularConfig",
           "configSchemaVersion": 1,
           "profileId": "modular"
+        },
+        {
+          "candidateSchemaId": "PipecatLiveCandidate",
+          "canonicalSchemaId": "PipecatLiveConfig",
+          "configSchemaVersion": 1,
+          "profileId": "gpt-live"
         }
       ],
       "settingsResourceId": "pipecat-editor"
     }
   ],
   "schemas": {
+    "PipecatLiveCandidate": {
+      "input": {
+        "$defs": {
+          "PipecatLiveCandidate": {
+            "additionalProperties": false,
+            "properties": {
+              "fixedConfig": {
+                "additionalProperties": false,
+                "properties": {
+                  "backendModel": { "enum": ["gpt-6-luna", "gpt-4.1-mini", "gpt-4.1"], "type": "string" },
+                  "credentialSlot": { "const": "openai", "type": "string" },
+                  "delegation": { "const": "client", "type": "string" },
+                  "model": { "const": "gpt-live-1", "type": "string" }
+                },
+                "type": "object"
+              },
+              "mutableConfig": {
+                "additionalProperties": false,
+                "properties": {
+                  "language": { "enum": ["en", "de"], "type": "string" },
+                  "voice": { "enum": ["marin", "nuri"], "type": "string" }
+                },
+                "type": "object"
+              },
+              "profileId": { "const": "gpt-live", "type": "string" }
+            },
+            "required": ["profileId"],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/PipecatLiveCandidate",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "output": {
+        "$defs": {
+          "PipecatLiveCandidate": {
+            "additionalProperties": false,
+            "properties": {
+              "fixedConfig": {
+                "additionalProperties": false,
+                "properties": {
+                  "backendModel": { "enum": ["gpt-6-luna", "gpt-4.1-mini", "gpt-4.1"], "type": "string" },
+                  "credentialSlot": { "const": "openai", "type": "string" },
+                  "delegation": { "const": "client", "type": "string" },
+                  "model": { "const": "gpt-live-1", "type": "string" }
+                },
+                "type": "object"
+              },
+              "mutableConfig": {
+                "additionalProperties": false,
+                "properties": {
+                  "language": { "enum": ["en", "de"], "type": "string" },
+                  "voice": { "enum": ["marin", "nuri"], "type": "string" }
+                },
+                "type": "object"
+              },
+              "profileId": { "const": "gpt-live", "type": "string" }
+            },
+            "required": ["profileId"],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/PipecatLiveCandidate",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "PipecatLiveConfig": {
+      "input": {
+        "$defs": {
+          "PipecatLiveConfig": {
+            "additionalProperties": false,
+            "properties": {
+              "fixedConfig": {
+                "additionalProperties": false,
+                "properties": {
+                  "backendModel": { "enum": ["gpt-6-luna", "gpt-4.1-mini", "gpt-4.1"], "type": "string" },
+                  "credentialSlot": { "const": "openai", "type": "string" },
+                  "delegation": { "const": "client", "type": "string" },
+                  "model": { "const": "gpt-live-1", "type": "string" }
+                },
+                "required": ["model", "delegation", "backendModel", "credentialSlot"],
+                "type": "object"
+              },
+              "mutableConfig": {
+                "oneOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "language": { "const": "en", "type": "string" },
+                      "voice": { "const": "marin", "type": "string" }
+                    },
+                    "required": ["language", "voice"],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "language": { "const": "de", "type": "string" },
+                      "voice": { "const": "nuri", "type": "string" }
+                    },
+                    "required": ["language", "voice"],
+                    "type": "object"
+                  }
+                ]
+              },
+              "profileId": { "const": "gpt-live", "type": "string" }
+            },
+            "required": ["profileId", "fixedConfig", "mutableConfig"],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/PipecatLiveConfig",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "output": {
+        "$defs": {
+          "PipecatLiveConfig": {
+            "additionalProperties": false,
+            "properties": {
+              "fixedConfig": {
+                "additionalProperties": false,
+                "properties": {
+                  "backendModel": { "enum": ["gpt-6-luna", "gpt-4.1-mini", "gpt-4.1"], "type": "string" },
+                  "credentialSlot": { "const": "openai", "type": "string" },
+                  "delegation": { "const": "client", "type": "string" },
+                  "model": { "const": "gpt-live-1", "type": "string" }
+                },
+                "required": ["model", "delegation", "backendModel", "credentialSlot"],
+                "type": "object"
+              },
+              "mutableConfig": {
+                "oneOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "language": { "const": "en", "type": "string" },
+                      "voice": { "const": "marin", "type": "string" }
+                    },
+                    "required": ["language", "voice"],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "language": { "const": "de", "type": "string" },
+                      "voice": { "const": "nuri", "type": "string" }
+                    },
+                    "required": ["language", "voice"],
+                    "type": "object"
+                  }
+                ]
+              },
+              "profileId": { "const": "gpt-live", "type": "string" }
+            },
+            "required": ["profileId", "fixedConfig", "mutableConfig"],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/PipecatLiveConfig",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
     "PipecatModularCandidate": {
       "input": {
         "$defs": {

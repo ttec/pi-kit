@@ -29,6 +29,7 @@ import {
   VoiceHostSessionEventSchema,
   type VoiceHostSessionEvent,
   type SessionRef,
+  type HistoryPage,
   type VoiceChatRef,
   type VoicePluginConfigSnapshot,
 } from '@pi-kit/protocol';
@@ -406,14 +407,6 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
       if (currentAnchor.head !== historyAnchor.head || currentAnchor.revision !== historyAnchor.revision)
         throw new LiveRuntimeError('HISTORY_CHANGED');
       runtime.expectedReadyHistorySeq = historyAnchor.head;
-      const snapshot = page.result;
-      const pending = plugin.resumeHistory
-        ? this.inputs.unconfirmedMessages(
-            session.voiceChatRef,
-            snapshot.items.map(({ sourceEntryId }) => sourceEntryId),
-          )
-        : new Set<string>();
-      const items = snapshot.items.filter(({ sourceEntryId }) => !pending.has(sourceEntryId));
       const bootstrap = VoiceSessionBootstrapSchema.parse({
         session,
         effectiveConfig: {
@@ -424,9 +417,9 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
         configRevision: runtime.config.configRevision,
         ...(state ? { state } : {}),
         historyHeadSeq: runtime.expectedReadyHistorySeq,
-        historySnapshot: { ...snapshot, items, nextCursor: items.length ? snapshot.nextCursor : undefined },
+        historySnapshot: plugin.resumeHistory ? this.confirmedHistory(session.voiceChatRef, page.result) : page.result,
       });
-      runtime.adapter = plugin.create(this.host(runtime));
+      runtime.adapter = plugin.create(this.host(runtime, plugin.resumeHistory !== undefined));
       try {
         await runtime.adapter.start(bootstrap);
       } catch {
@@ -443,7 +436,7 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
     );
   }
 
-  private host(runtime: Runtime): VoiceLiveHost {
+  private host(runtime: Runtime, confirmedOnly: boolean): VoiceLiveHost {
     return Object.freeze({
       assertCurrent: (ending?: boolean) => this.assertRuntime(runtime, ending),
       failed: () => {
@@ -453,7 +446,15 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
       },
       event: (value: unknown) => this.event(runtime, value),
       beginCheckpoint: (writeId: string) => this.beginCheckpoint(runtime, writeId),
-      history: (call: Parameters<VoiceLiveHost['history']>[0]) => this.readHistory(runtime, call),
+      history: async (call: Parameters<VoiceLiveHost['history']>[0]) => {
+        const reply = await this.readHistory(runtime, call);
+        return reply.ok && confirmedOnly
+          ? GetChatHistoryReplySchema.parse({
+              ...reply,
+              result: this.confirmedHistory(runtime.authority.session.voiceChatRef, reply.result),
+            })
+          : reply;
+      },
       inputs: (after = 0) => {
         this.assertRuntime(runtime);
         return this.inputs.forResume(runtime.authority.session.voiceChatRef, after);
@@ -539,6 +540,15 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
     const reply = await this.history.get(this.principal(runtime), call);
     this.assertRuntime(runtime);
     return GetChatHistoryReplySchema.parse(reply);
+  }
+
+  private confirmedHistory(ref: VoiceChatRef, page: HistoryPage): HistoryPage {
+    const pending = this.inputs.unconfirmedMessages(
+      ref,
+      page.items.map(({ sourceEntryId }) => sourceEntryId),
+    );
+    const items = page.items.filter(({ sourceEntryId }) => !pending.has(sourceEntryId));
+    return { ...page, items, nextCursor: items.length ? page.nextCursor : undefined };
   }
 
   private principal(runtime: Runtime): HistoryPrincipal {

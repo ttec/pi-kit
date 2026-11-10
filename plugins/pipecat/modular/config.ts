@@ -67,43 +67,35 @@ export const modularProfileValidator = {
 const candidateSchemaId = 'PipecatModularCandidate';
 const canonicalSchemaId = 'PipecatModularConfig';
 
-export const pipecatManifest = {
-  pluginId: 'pipecat',
-  pluginVersion: '1.0.0',
-  settingsResourceId: 'pipecat-editor',
-  profiles: [{ profileId, configSchemaVersion, candidateSchemaId, canonicalSchemaId }],
-};
+export const pipecatModularProfile = { profileId, configSchemaVersion, candidateSchemaId, canonicalSchemaId };
 
 const defaultCandidate = { profileId };
 const defaultConfig = normalizeModularConfig(defaultCandidate);
 
-export const pipecatModularRegistration = {
-  manifest: pipecatManifest,
-  schemas: {
-    [candidateSchemaId]: modularCandidateSchema,
-    [canonicalSchemaId]: modularConfigSchema,
-  },
-  fixtures: [
-    {
-      name: 'modular-sparse-candidate',
-      schema: candidateSchemaId,
-      valid: true,
-      input: defaultCandidate,
-      expected: defaultCandidate,
-    },
-    {
-      name: 'modular-canonical-v1',
-      schema: canonicalSchemaId,
-      valid: true,
-      input: defaultConfig,
-      expected: defaultConfig,
-    },
-    { name: 'modular-canonical-requires-fixed-models', schema: canonicalSchemaId, valid: false, input: { profileId } },
-    {
-      name: 'modular-candidate-rejects-inline-key',
-      schema: candidateSchemaId,
-      valid: false,
-      input: { profileId, fixedConfig: { stt: { apiKey: 'fixture-key' } } },
-    },
-  ],
+export const pipecatModularSchemas = {
+  [candidateSchemaId]: modularCandidateSchema,
+  [canonicalSchemaId]: modularConfigSchema,
 };
+export const pipecatModularFixtures = [
+  {
+    name: 'modular-sparse-candidate',
+    schema: candidateSchemaId,
+    valid: true,
+    input: defaultCandidate,
+    expected: defaultCandidate,
+  },
+  {
+    name: 'modular-canonical-v1',
+    schema: canonicalSchemaId,
+    valid: true,
+    input: defaultConfig,
+    expected: defaultConfig,
+  },
+  { name: 'modular-canonical-requires-fixed-models', schema: canonicalSchemaId, valid: false, input: { profileId } },
+  {
+    name: 'modular-candidate-rejects-inline-key',
+    schema: candidateSchemaId,
+    valid: false,
+    input: { profileId, fixedConfig: { stt: { apiKey: 'fixture-key' } } },
+  },
+];

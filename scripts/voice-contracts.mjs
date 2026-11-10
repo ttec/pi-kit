@@ -182,7 +182,7 @@ export async function verifyOrWriteVoiceContractHashes(file, artifacts, check) {
 let installedProfiles;
 function installedProfileRegistrations() {
   installedProfiles ??= build({
-    entryPoints: [join(root, 'plugins/pipecat/modular/config.ts')],
+    entryPoints: [join(root, 'plugins/pipecat/registration.ts')],
     bundle: true,
     write: false,
     platform: 'node',
@@ -192,7 +192,7 @@ function installedProfileRegistrations() {
       ({ outputFiles }) =>
         import(`data:text/javascript;base64,${Buffer.from(outputFiles[0].contents).toString('base64')}`),
     )
-    .then(({ pipecatModularRegistration }) => [pipecatModularRegistration]);
+    .then(({ pipecatRegistration }) => [pipecatRegistration]);
   return installedProfiles;
 }
 

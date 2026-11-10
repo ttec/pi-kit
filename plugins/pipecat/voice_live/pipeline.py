@@ -1,0 +1,556 @@
+"""Pinned GPT-Live WebSocket, exact typed ingress and read-only client delegation."""
+
+import asyncio
+import base64
+import json
+from collections import OrderedDict
+from contextlib import asynccontextmanager, suppress
+from dataclasses import dataclass
+from hashlib import sha256
+from importlib.metadata import version
+from uuid import NAMESPACE_OID, uuid5
+
+from openai import AsyncOpenAI, DefaultAsyncHttpxClient
+from pipecat.adapters.llm.schemas.function_schema import FunctionSchema
+from pipecat.adapters.llm.schemas.tools_schema import ToolsSchema
+from pipecat.frames.frames import InputAudioRawFrame, LLMContextFrame, LLMMessagesAppendFrame
+from pipecat.pipeline.pipeline import Pipeline
+from pipecat.pipeline.worker import PipelineParams, PipelineWorker
+from pipecat.processors.aggregators.llm_context import LLMContext
+from pipecat.services.openai.live import events as wire
+from pipecat.services.openai.live.llm import ClientDelegation, OpenAILiveLLMService
+from pipecat.services.openai.llm import OpenAILLMService
+from pipecat.workers.llm.backend_llm_worker import BackendLLMWorker, SPOKEN_MARK
+from websockets.asyncio.client import connect
+from websockets.protocol import State
+
+
+RATE = 24000
+MODEL = "gpt-live-1"
+LIVE_ENDPOINT = "wss://api.openai.com/v1/live/sessions"
+BACKEND_ENDPOINT = "https://api.openai.com/v1"
+AUDIO_LIMIT = RATE * 2 // 10
+HISTORY_COUNT = 50
+HISTORY_TEXT_BYTES = 128 * 1024
+TURN_TEXT_BYTES = 60 * 1024
+FRAGMENT_LIMIT = 2048
+RECENT_EVENT_IDS = 4096
+OPAQUE_ID_LIMIT = 256
+INPUT_LIMIT = 4096
+TOOL_NAME = "read_voice_history"
+
+
+class DirectLiveConnection(connect):
+    """Never send a credential to a proxy or follow a provider redirect."""
+
+    def process_redirect(self, exc):
+        return exc
+
+
+@dataclass(frozen=True)
+class TranscriptFragment:
+    event_id: str | None
+    role: str
+    text: str
+    start_ms: int | None
+    end_ms: int | None
+
+
+def seed_messages(items):
+    """Bound the most recent whole messages without truncating their content."""
+    result = []
+    size = 0
+    for item in reversed(items[-HISTORY_COUNT:]):
+        text = item.get("content")
+        if item.get("role") not in {"user", "assistant"} or not isinstance(text, str) or not text:
+            continue
+        size += len(text.encode("utf-8"))
+        if size > HISTORY_TEXT_BYTES:
+            break
+        result.append({"role": item["role"], "content": text})
+    return list(reversed(result))
+
+
+class LiveService(OpenAILiveLLMService):
+    """Version-bound hooks fence physical source and retain transcript provenance before grouping."""
+
+    def __init__(self, api_key, voice, language, backend, events):
+        super().__init__(
+            api_key=api_key,
+            base_url=LIVE_ENDPOINT,
+            settings=OpenAILiveLLMService.Settings(
+                model=MODEL, voice=voice, store=False,
+                system_instruction=f"Speak {language} unless the user requests another language.",
+            ),
+            delegation=ClientDelegation(backend=backend, timeout_secs=25),
+        )
+        self.events = events
+        self.voice = voice
+        self.dispatch = asyncio.Lock()
+        self.ready = asyncio.Event()
+        self.accepting = False
+        self.source = None
+        self.capture_source = None
+        self.session_id = None
+        self.retired_session_id = None
+        self.start_id = None
+        self.close_id = None
+        self.start_written = False
+        self.close_written = False
+        self.closed_confirmed = asyncio.Event()
+        self.fragments = {"user": [], "assistant": []}
+        self.fragment_bytes = {"user": 0, "assistant": 0}
+        self.incoming_fragment = None
+        self.event_ids = OrderedDict()
+        self.turn_index = 0
+        self.delegation_bytes = 0
+
+    async def _connect(self):
+        if self._websocket is not None:
+            return
+        await self._attach_backend()
+        self._websocket = await DirectLiveConnection(
+            LIVE_ENDPOINT,
+            host="api.openai.com", port=443,
+            additional_headers={"Authorization": f"Bearer {self.api_key}"},
+            proxy=None, compression=None, open_timeout=6, close_timeout=1,
+            max_size=1024 * 1024, max_queue=1,
+        )
+        self.source = self._websocket
+        self._receive_task = self.create_task(self._receive_task_handler())
+
+    async def send_client_event(self, event):
+        if isinstance(event, wire.SessionStartEvent):
+            if self.start_id is not None or self._websocket is not self.source or self.source is None:
+                raise RuntimeError("Invalid Live startup ownership.")
+            self.start_id = event.event_id
+            await self.source.send(json.dumps(event.to_payload(), ensure_ascii=False))
+            self.start_written = True
+            return
+        await super().send_client_event(event)
+
+    async def _receive_task_handler(self):
+        socket = self.source
+        try:
+            async for message in socket:
+                if socket is not self.source:
+                    return
+                if not isinstance(message, str):
+                    raise RuntimeError("Unexpected Live message format.")
+                event = wire.parse_server_event(message)
+                await self._handle_server_event(event)
+                if isinstance(event, wire.SessionClosedEvent):
+                    return
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            pass
+        finally:
+            if socket is self.source and not self._disconnecting and not self.closed_confirmed.is_set():
+                self.accepting = False
+                await self.events.failed()
+
+    async def _handle_evt_session_started(self, event):
+        resource = event.session
+        audio = resource.audio or {}
+        output = audio.get("output")
+        returned_voice = output.get("voice") if isinstance(output, dict) else None
+        if (
+            self.ready.is_set() or not self.start_written or self.source is None or self._websocket is not self.source
+            or event.client_event_id != self.start_id or resource.model != MODEL
+            or not resource.id or not resource.id.strip() or len(resource.id) > OPAQUE_ID_LIMIT
+            or resource.id == self.retired_session_id
+            or (returned_voice is not None and returned_voice != self.voice)
+        ):
+            raise RuntimeError("Live startup acknowledgement did not match.")
+        self.session_id = resource.id
+        await super()._handle_evt_session_started(event)
+        self.ready.set()
+
+    async def _handle_evt_error(self, _event):
+        raise RuntimeError("The Live provider refused the operation.")
+
+    async def _close_session(self):
+        if self.source is None or not self.ready.is_set():
+            return
+        if self.closed_confirmed.is_set():
+            return
+        event = wire.SessionCloseEvent()
+        self.close_id = event.event_id
+        await self.source.send(json.dumps(event.to_payload()))
+        self.close_written = True
+        async with asyncio.timeout(3):
+            await self.closed_confirmed.wait()
+
+    async def _handle_evt_session_closed(self, event):
+        if (
+            self.close_id is None or not self.close_written
+            or self._websocket is not self.source or event.client_event_id != self.close_id
+            or event.session is None or event.session.id != self.session_id
+        ):
+            raise RuntimeError("Live shutdown acknowledgement did not match.")
+        self.accepting = False
+        await super()._handle_evt_session_closed(event)
+        self.closed_confirmed.set()
+
+    async def _send_user_audio(self, frame):
+        owned = self.capture_source
+        if self.accepting and owned is not None and owned[0] is frame and owned[1] is self.source:
+            await super()._send_user_audio(frame)
+
+    async def _handle_evt_audio_delta(self, event):
+        # The pinned Live service emits continuous PCM including silence. Backpressure
+        # stays on the receiver instead of accumulating a second audio frame queue.
+        if self.accepting:
+            if len(event.delta) > ((AUDIO_LIMIT + 2) // 3) * 4:
+                raise RuntimeError("Live playback block exceeded the limit.")
+            pcm = base64.b64decode(event.delta, validate=True)
+            if not pcm or len(pcm) > AUDIO_LIMIT or len(pcm) % 2:
+                raise RuntimeError("Invalid Live playback block.")
+            await self.events.audio(pcm)
+
+    async def _handle_evt_transcript_delta(self, event):
+        if not self.accepting or not event.delta:
+            return
+        if event.event_id is not None:
+            if len(event.event_id) > OPAQUE_ID_LIMIT:
+                raise RuntimeError("Live transcript event identity exceeded the limit.")
+            if event.event_id in self.event_ids:
+                return
+            self.event_ids[event.event_id] = None
+            if len(self.event_ids) > RECENT_EVENT_IDS:
+                self.event_ids.popitem(last=False)
+        self.incoming_fragment = TranscriptFragment(event.event_id, event.role, event.delta, event.start_ms, event.end_ms)
+        try:
+            await super()._handle_evt_transcript_delta(event)
+        finally:
+            self.incoming_fragment = None
+
+    async def _append_turn(self, role, delta, accumulated, event):
+        fragment = self.incoming_fragment
+        if fragment is None or fragment.role != role:
+            raise RuntimeError("Missing Live transcript provenance.")
+        fragments = self.fragments[role]
+        self.fragment_bytes[role] += len(fragment.text.encode("utf-8"))
+        if self.fragment_bytes[role] > TURN_TEXT_BYTES or len(fragments) >= FRAGMENT_LIMIT:
+            raise RuntimeError("Live transcript turn exceeded the limit.")
+        # The parent holds this turn's lock. A gap timer cannot claim this fragment for an earlier turn.
+        fragments.append(fragment)
+        await super()._append_turn(role, delta, accumulated, event)
+
+    def _remember_fragment(self, role, delta):
+        self.delegation_bytes += len(delta.encode("utf-8"))
+        if self.delegation_bytes > HISTORY_TEXT_BYTES:
+            raise RuntimeError("Live delegation transcript exceeded the limit.")
+        super()._remember_fragment(role, delta)
+
+    def _take_transcript(self):
+        self.delegation_bytes = 0
+        return super()._take_transcript()
+
+    async def _end_turn(self, role):
+        fragments = self.fragments[role]
+        self.fragments[role] = []
+        self.fragment_bytes[role] = 0
+        await super()._end_turn(role)
+        if self.accepting and fragments:
+            self.turn_index += 1
+            identity = uuid5(NAMESPACE_OID, json.dumps([
+                self.session_id, role, fragments[0].event_id, self.turn_index,
+            ]))
+            text = "".join(fragment.text for fragment in fragments)
+            if text.strip():
+                await self.events.transcript(role, str(identity), text)
+
+    async def _handle_client_delegation(self, delegation):
+        if not self.accepting:
+            return
+        if not delegation.id or len(delegation.id) > OPAQUE_ID_LIMIT:
+            raise RuntimeError("Invalid Live delegation identity.")
+        async with self.dispatch:
+            if not self.accepting:
+                return
+            if len(self._queued_delegations) >= 4:
+                await self._send_context_append(delegation.id, "The conversation backend is busy.", spoken=True)
+                return
+            await super()._handle_client_delegation(delegation)
+
+    def typed_backend_idle(self):
+        return (
+            self.accepting and self._backend_attached.is_set()
+            and self._current_delegation is None and not self._queued_delegations
+        )
+
+    async def renew(self, live_context, backend, backend_messages, messages, continue_running):
+        self.accepting = False
+        previous = self.source
+        if previous is None:
+            raise RuntimeError("Live source unavailable.")
+        receive_task = self._receive_task
+        backend_task = self._backend_session_task
+        await self._close_open_turns()
+        await self._close_session()
+        await self._disconnect()
+        if (
+            previous.state is not State.CLOSED or not self.closed_confirmed.is_set()
+            or receive_task is None or not receive_task.done()
+            or receive_task.cancelled() or receive_task.exception() is not None
+            or backend_task is None or not backend_task.done()
+            or (not backend_task.cancelled() and backend_task.exception() is not None)
+            or backend.working or backend._attached is not None
+        ):
+            raise RuntimeError("The prior Live source could not be retired.")
+
+        if not continue_running():
+            return
+
+        # No response or tool from the retired worker context may become a successor input.
+        backend.context.set_messages(backend_messages + messages)
+        live_context.set_messages(messages)
+        self.ready.clear()
+        self.closed_confirmed.clear()
+        self.source = None
+        self.retired_session_id = self.session_id
+        self.session_id = self.start_id = self.close_id = None
+        self.start_written = self.close_written = False
+        self.event_ids.clear()
+        self.delegation_bytes = 0
+        self.turn_index = 0
+        await self.reset_conversation()
+        if self.source is None or self.source is previous:
+            raise RuntimeError("Live renewal did not establish a fresh connection.")
+        await self.wait_ready()
+        self.accepting = True
+
+    async def wait_ready(self):
+        async with asyncio.timeout(8):
+            await self.ready.wait()
+            await self._backend_attached.wait()
+        if not self._session_started or self._websocket is not self.source:
+            raise RuntimeError("Live provider unavailable.")
+
+
+class LivePipeline:
+    continuous = True
+
+    def __init__(self, worker, live, context, backend, backend_messages, events):
+        self.worker = worker
+        self.live = live
+        self.context = context
+        self.backend = backend
+        self.backend_messages = backend_messages
+        self.events = events
+        self.active = True
+        self.ending = False
+        self.inputs = {}
+        self.pending_input = None
+        self.capture_pending = None
+        self.renewal = None
+
+    async def start(self):
+        await self.worker.queue_frame(LLMContextFrame(self.context))
+        await self.live.wait_ready()
+        self.live.accepting = True
+
+    def retire(self):
+        self.active = False
+        self.live.accepting = False
+        for pending in (self.pending_input, self.capture_pending):
+            if pending is not None:
+                pending[1].cancel()
+        if self.renewal is not None and self.renewal is not asyncio.current_task():
+            self.renewal.cancel()
+
+    async def capture(self, pcm):
+        if not self.active or not self.live.accepting:
+            return
+        frame = InputAudioRawFrame(audio=pcm, sample_rate=RATE, num_channels=1)
+        consumed = asyncio.get_running_loop().create_future()
+        self.capture_pending = (frame, consumed)
+        self.live.capture_source = (frame, self.live.source)
+        try:
+            await self.worker.queue_frame(frame)
+            await consumed
+        finally:
+            self.live.capture_source = None
+            self.capture_pending = None
+
+    def observe_capture(self, frame):
+        pending = self.capture_pending
+        if pending is not None and frame is pending[0] and not pending[1].done():
+            pending[1].set_result(None)
+
+    async def input(self, receipt):
+        input_id = receipt["inputId"]
+        text = receipt["text"]
+        identity = (receipt["messageId"], receipt["historySeq"], sha256(text.encode("utf-8")).digest())
+        previous = self.inputs.get(input_id)
+        if previous is not None:
+            if previous[0] != identity:
+                raise RuntimeError("Typed input identity conflict.")
+            return previous[1]
+        if len(self.inputs) >= INPUT_LIMIT:
+            return False
+        self.inputs[input_id] = (identity, False)
+        if not self.active or not self.live.accepting or self.live.dispatch.locked():
+            return False
+        async with self.live.dispatch:
+            if not self.active or not self.live.typed_backend_idle() or self.backend.working:
+                return False
+            frame = LLMMessagesAppendFrame(messages=[{"role": "user", "content": text}], run_llm=True)
+            observed = asyncio.get_running_loop().create_future()
+            self.pending_input = (frame, observed)
+            try:
+                await self.backend.queue_frame(frame)
+                async with asyncio.timeout(3):
+                    applied = await observed
+                if not applied or not self.live.accepting:
+                    return False
+                self.inputs[input_id] = (identity, True)
+                return True
+            except TimeoutError:
+                self.retire()
+                return False
+            finally:
+                self.pending_input = None
+
+    def observe_input(self, frame):
+        pending = self.pending_input
+        if pending is not None and frame is pending[0] and not pending[1].done():
+            messages = self.backend.context.messages
+            pending[1].set_result(bool(messages and messages[-1] is frame.messages[0]))
+
+    async def interrupt(self):
+        if self.active and not self.ending and self.renewal is None:
+            self.live.accepting = False
+            self.renewal = asyncio.create_task(self._renew())
+        await self.events.interrupt()
+
+    async def prepare_end(self):
+        self.ending = True
+        self.live.accepting = False
+        if self.renewal is not None:
+            async with asyncio.timeout(6):
+                await self.renewal
+        await self.live._close_session()
+        if not self.live.closed_confirmed.is_set():
+            raise RuntimeError("Live shutdown could not be confirmed.")
+
+    async def _renew(self):
+        try:
+            reply = await self.events.latest_history(HISTORY_COUNT)
+            if not reply["ok"]:
+                raise RuntimeError("Live recovery history unavailable.")
+            messages = seed_messages([
+                {"role": item["role"], "content": item["text"]}
+                for item in reply["result"]["items"]
+                if item["type"] == "message"
+            ])
+            # Settle any exact typed admission that already owned the backend before rotating.
+            async with self.live.dispatch:
+                await self.live.renew(
+                    self.context, self.backend, self.backend_messages, messages,
+                    lambda: self.active and not self.ending,
+                )
+            if self.ending:
+                self.live.accepting = False
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            self.live.accepting = False
+            await self.events.failed()
+        finally:
+            self.renewal = None
+
+
+@asynccontextmanager
+async def open_pipeline(config, api_key, messages, events):
+    if version("pipecat-ai") != "1.15.0" or version("openai") != "3.48.0":
+        raise RuntimeError("Unsupported GPT-Live provider dependencies.")
+    if not isinstance(api_key, str) or not api_key.strip():
+        raise RuntimeError("Provider credential unavailable.")
+    fixed = config["fixedConfig"]
+    options = config["mutableConfig"]
+    language = {"de": "German", "en": "English"}[options["language"]]
+    messages = seed_messages(messages)
+    live_context = LLMContext(messages)
+    backend_messages = [{
+        "role": "system",
+        "content": (
+            f"Help the user in {language} unless they request another language. Begin a final response "
+            f"the user should hear with {SPOKEN_MARK}. The only tool reads this voice chat's saved "
+            "history. Never claim a tool result or work action that you did not perform."
+        ),
+    }]
+    tools = ToolsSchema(standard_tools=[
+        FunctionSchema(
+            name=TOOL_NAME,
+            description="Read the most recent confirmed messages in this saved voice chat.",
+            properties={"count": {"type": "integer", "minimum": 1, "maximum": 20}},
+            required=["count"],
+        ),
+    ])
+    async with DefaultAsyncHttpxClient(trust_env=False, follow_redirects=False) as http:
+        class BackendService(OpenAILLMService):
+            def create_client(self, **_kwargs):
+                return AsyncOpenAI(api_key=api_key, base_url=BACKEND_ENDPOINT, http_client=http)
+
+        model = fixed["backendModel"]
+        extra = {"reasoning_effort": "none"} if model == "gpt-6-luna" else {}
+        backend_service = BackendService(settings=OpenAILLMService.Settings(
+            model=model, extra=extra, max_completion_tokens=1024,
+        ))
+        backend = BackendLLMWorker(
+            llm=backend_service, name="pi-kit-live-backend", context=LLMContext(backend_messages + messages, tools),
+        )
+        live = LiveService(api_key, options["voice"], language, backend, events)
+        worker = PipelineWorker(
+            Pipeline([live]),
+            params=PipelineParams(audio_in_sample_rate=RATE, audio_out_sample_rate=RATE),
+            cancel_on_idle_timeout=False, enable_rtvi=False,
+        )
+        pipeline = LivePipeline(worker, live, live_context, backend, backend_messages, events)
+
+        async def history(params):
+            count = params.arguments.get("count")
+            if type(count) is not int or not 1 <= count <= 20:
+                await params.result_callback({"ok": False, "error": {"code": "INVALID_ARGUMENT"}})
+                return
+            try:
+                result = await events.latest_history(count) if live.accepting else None
+            except Exception:
+                result = None
+            if not live.accepting or result is None:
+                result = {"ok": False, "error": {"code": "INSTANCE_UNAVAILABLE"}}
+            elif result["ok"]:
+                result = {"ok": True, "items": seed_messages([
+                    {"role": item["role"], "content": item["text"]}
+                    for item in result["result"]["items"] if item["type"] == "message"
+                ])}
+            else:
+                result = {"ok": False, "error": {"code": result["error"]["code"]}}
+            await params.result_callback(result)
+
+        backend_service.register_function(TOOL_NAME, history)
+
+        @live.event_handler("on_after_process_frame")
+        async def captured(_service, frame):
+            pipeline.observe_capture(frame)
+
+        @backend.user_aggregator.event_handler("on_after_process_frame")
+        async def applied(_aggregator, frame):
+            pipeline.observe_input(frame)
+
+        @worker.event_handler("on_pipeline_error")
+        async def failed(_worker, _frame):
+            if pipeline.active:
+                await events.failed()
+
+        try:
+            yield pipeline
+        finally:
+            renewal = pipeline.renewal
+            pipeline.retire()
+            if renewal is not None:
+                with suppress(asyncio.CancelledError):
+                    await renewal

@@ -26,6 +26,7 @@ class ProfileSession:
         self.segment_active = False
         self.segment_lane = None
         self.ready = False
+        self.failure_sent = False
         self.ending = False
         self.revoked = False
         self.snapshot = None
@@ -105,11 +106,19 @@ class ProfileSession:
 
     async def _start(self, message):
         from pipecat.workers.runner import WorkerRunner
-        from voice_modular.pipeline import open_pipeline
-
-        if message["session"] != self.session or self.profile_id != "modular":
+        if message["session"] != self.session:
             raise ContractError("Profile does not match this capability.")
-        config = self.contracts.validate("C-P", "PipecatModularConfig", message["effectiveConfig"])
+        if self.profile_id == "modular":
+            from voice_modular.pipeline import open_pipeline
+
+            schema = "PipecatModularConfig"
+        elif self.profile_id == "gpt-live":
+            from voice_live.pipeline import open_pipeline
+
+            schema = "PipecatLiveConfig"
+        else:
+            raise ContractError("Profile is unavailable.")
+        config = self.contracts.validate("C-P", schema, message["effectiveConfig"])
         bootstrap = {k: message[k] for k in ("session", "effectiveConfig", "configRevision", "historyHeadSeq")}
         bootstrap["historySnapshot"] = self.snapshot
         if self.checkpoint is not None:
@@ -157,7 +166,7 @@ class ProfileSession:
                     self.pipeline.retire()
                     await self.runner.cancel()
                     await self.runner_task
-        except (ConnectionClosed, ContractError, TimeoutError):
+        except ConnectionClosed:
             raise
         except Exception:
             await self.failed()
@@ -180,8 +189,11 @@ class ProfileSession:
     async def _flush(self, command):
         if self.audio_lane is not None:
             self.audio_lane.close()
-        await self.runner.stop_when_done()
         async with asyncio.timeout(7):
+            prepare_end = getattr(self.pipeline, "prepare_end", None)
+            if prepare_end is not None:
+                await prepare_end()
+            await self.runner.stop_when_done()
             await self.runner_task
         position = command["throughHistorySeq"]
         checkpoint = {
@@ -253,8 +265,9 @@ class ProfileSession:
             })
 
     async def failed(self):
-        if self.revoked or self.ending:
+        if self.revoked or self.ending or self.failure_sent:
             return
+        self.failure_sent = True
         self.ready = False
         try:
             await self._event("pluginFailed", {
@@ -280,10 +293,13 @@ class ProfileSession:
     async def audio(self, pcm):
         if not self.ready:
             return
-        if not self.segment_active:
-            self.segment_active = True
-            self.segment_lane = self.audio_lane
-        lane = self.segment_lane
+        if getattr(self.pipeline, "continuous", False):
+            lane = self.audio_lane
+        else:
+            if not self.segment_active:
+                self.segment_active = True
+                self.segment_lane = self.audio_lane
+            lane = self.segment_lane
         if lane is not None and lane is self.audio_lane:
             try:
                 await lane.play(pcm)

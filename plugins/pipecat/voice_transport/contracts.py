@@ -20,8 +20,8 @@ PINS = {
             "6159b98bf375f7923dbfdc1f30e0d5c99090862367fc06c70324664c824d0f21"),
     "C-L": ("0853ce591f288d64d4f673289097ed41e95d23d4f91620cbc78ad922d39fb86d",
             "e3bdb5f2771c55ff27ddc9b42668f33efee7fa3f24477b00c8444f2e38e3faf7"),
-    "C-P": ("5a8542475bf4d2eb1cd37cbd158ee7fd9c3c34d488c7f1cee1c54b45eaf11852",
-            "09fb27564ae42c11d67d71b65a28b10f24b346fb713a290071d180694b95b64d"),
+    "C-P": ("a63e5d1b5640e266ded9dd30157d4e208545f5bff19c60935241f53e825b7f8d",
+            "ad9ac9e0e03dafc11eb1abf6299fcd5c32af3157cbe40e8a875e285055ad452d"),
 }
 AUDIO_SCHEMAS = frozenset({
     "VoiceAudioConnection", "VoiceAudioHandshake", "VoiceAudioHeader", "VoiceAudioStreamControl",
@@ -32,7 +32,7 @@ AUDIO_SCHEMAS = frozenset({
 
 
 PROFILE_SCHEMAS = {
-    "C-P": frozenset({"PipecatModularConfig"}),
+    "C-P": frozenset({"PipecatModularConfig", "PipecatLiveConfig"}),
     "C-L": frozenset({"VoiceSessionBootstrap", "VoiceProfileHostMessage", "VoiceProfileSidecarMessage"}),
 }
 

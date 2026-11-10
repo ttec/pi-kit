@@ -1,0 +1,101 @@
+import { z } from 'zod';
+import {
+  liveBackendModels,
+  liveLanguages,
+  liveModel,
+  liveProfileId,
+  liveProvider,
+  liveVoiceForLanguage,
+  liveVoices,
+} from './config-options';
+
+const configSchemaVersion = 1;
+const fixedConfig = z.strictObject({
+  model: z.literal(liveModel),
+  delegation: z.literal('client'),
+  backendModel: z.enum(liveBackendModels),
+  credentialSlot: z.literal(liveProvider),
+});
+const mutableCandidate = z.strictObject({
+  language: z.enum(liveLanguages).optional(),
+  voice: z.enum(liveVoices).optional(),
+});
+const mutableConfig = z.discriminatedUnion('language', [
+  z.strictObject({ language: z.literal('en'), voice: z.literal(liveVoiceForLanguage.en) }),
+  z.strictObject({ language: z.literal('de'), voice: z.literal(liveVoiceForLanguage.de) }),
+]);
+
+export const liveCandidateSchema = z
+  .strictObject({
+    profileId: z.literal(liveProfileId),
+    fixedConfig: fixedConfig.partial().optional(),
+    mutableConfig: mutableCandidate.optional(),
+  })
+  .meta({ id: 'PipecatLiveCandidate' });
+
+export const liveConfigSchema = z
+  .strictObject({ profileId: z.literal(liveProfileId), fixedConfig, mutableConfig })
+  .meta({ id: 'PipecatLiveConfig' });
+
+export function normalizeLiveConfig(input: unknown): z.output<typeof liveConfigSchema> {
+  const candidate = liveCandidateSchema.parse(input);
+  const language = candidate.mutableConfig?.language ?? 'en';
+  return liveConfigSchema.parse({
+    profileId: liveProfileId,
+    fixedConfig: {
+      model: liveModel,
+      delegation: 'client',
+      backendModel: candidate.fixedConfig?.backendModel ?? liveBackendModels[0],
+      credentialSlot: liveProvider,
+    },
+    mutableConfig: { language, voice: candidate.mutableConfig?.voice ?? liveVoiceForLanguage[language] },
+  });
+}
+
+export const liveProfileValidator = {
+  profileId: liveProfileId,
+  configSchemaVersion,
+  secretSlots: [liveProvider],
+  normalize: normalizeLiveConfig,
+  canonicalSchema: liveConfigSchema,
+};
+const candidateSchemaId = 'PipecatLiveCandidate';
+const canonicalSchemaId = 'PipecatLiveConfig';
+export const pipecatLiveProfile = {
+  profileId: liveProfileId,
+  configSchemaVersion,
+  candidateSchemaId,
+  canonicalSchemaId,
+};
+
+const defaultCandidate = { profileId: liveProfileId };
+const defaultConfig = normalizeLiveConfig(defaultCandidate);
+export const pipecatLiveSchemas = { [candidateSchemaId]: liveCandidateSchema, [canonicalSchemaId]: liveConfigSchema };
+export const pipecatLiveFixtures = [
+  {
+    name: 'live-sparse-candidate',
+    schema: candidateSchemaId,
+    valid: true,
+    input: defaultCandidate,
+    expected: defaultCandidate,
+  },
+  { name: 'live-canonical-v1', schema: canonicalSchemaId, valid: true, input: defaultConfig, expected: defaultConfig },
+  {
+    name: 'live-canonical-rejects-provider-substitution',
+    schema: canonicalSchemaId,
+    valid: false,
+    input: { ...defaultConfig, fixedConfig: { ...defaultConfig.fixedConfig, model: 'gpt-realtime' } },
+  },
+  {
+    name: 'live-canonical-rejects-voice-language-mismatch',
+    schema: canonicalSchemaId,
+    valid: false,
+    input: { ...defaultConfig, mutableConfig: { language: 'de', voice: 'marin' } },
+  },
+  {
+    name: 'live-candidate-rejects-inline-key',
+    schema: candidateSchemaId,
+    valid: false,
+    input: { ...defaultCandidate, fixedConfig: { apiKey: 'fixture-key' } },
+  },
+];

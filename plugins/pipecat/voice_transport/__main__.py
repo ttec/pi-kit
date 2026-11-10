@@ -33,6 +33,7 @@ if __name__ == "__main__":
             "pipecat.services.openai.llm",
             "pipecat.services.openai.stt",
             "pipecat.services.openai.tts",
+            "voice_live.pipeline",
         ):
             importlib.import_module(module)
     try:
