@@ -12,7 +12,13 @@ export type VoiceRoutineOp = VoiceWorkIntent['op'];
 // The backend runs on Node 24 while its TypeScript emit target is ES2021.
 const indexed = (pattern: RegExp) => new RegExp(pattern.source, pattern.flags + 'd');
 const sendCommand = indexed(
-  /^(?:send|sende)(?:\s+(?:to|an)\s+([^:\r\n]{1,200}?))?(?:\s*:\s*|\s+(?:the task|die aufgabe)\s+)([\s\S]+)$/iu,
+  /^(?:(?:can|could|would) you (?:please )?)?send(?:\s+(?:to|an)\s+([^:\r\n]{1,200}?))?(?:\s*:\s*|\s+(?:the task|the message|die aufgabe)(?:\s*:\s*|\s+))([\s\S]+)$/iu,
+);
+const germanSendCommand = indexed(
+  /^(?:sende|schick(?:e)?)(?:\s+(?:mir|mal|bitte)){0,3}(?:\s+(?:an|in|to)\s+([^:\r\n]{1,200}?))?(?:\s*:\s*|\s+(?:die aufgabe|die nachricht|folgendes|the task)(?:\s*:\s*|\s+))([\s\S]+)$/iu,
+);
+const germanPoliteSendCommand = indexed(
+  /^kannst du(?:\s+(?:mir|mal|bitte)){0,3}(?:\s+(?:an|in)\s+([^:\r\n]{1,200}?))?\s+(?:schicken|senden)(?:\s*:\s*|\s+(?:die aufgabe|die nachricht|folgendes)(?:\s*:\s*|\s+))([\s\S]+)$/iu,
 );
 const renameCommand = indexed(
   /^(?:rename thread\s+(.+?)\s+to\s+(.+)|benenne thread\s+(.+?)\s+in\s+(.+?)(?:\s+um)?)$/iu,
@@ -22,7 +28,7 @@ const namedStatus = indexed(
   /^(?:(?:what is the )?status of|(?:wie ist der )?status von)\s+thread\s+(.{1,200}?)\s*\??$/iu,
 );
 const createCommand = indexed(
-  /^(?:create (?:a )?(?:work )?thread|erstelle (?:einen )?(?:arbeits)?thread)(?:\s+(?:named|namens)\s+(.{1,200}?))?(?:\s+(?:in project|in projekt|im projekt)\s+(.{1,200}?))?(?:\s+(in (?:a )?worktree|im worktree|in einem worktree))?$/iu,
+  /^(?:(?:(?:can|could|would) you (?:please )?)?create (?:a )?(?:new )?(?:work[- ]?)?thread|(?:erstelle|leg(?:e)?) (?:bitte )?(?:einen )?(?:neuen )?(?:arbeits|work[- ]?)?thread(?: an)?|kannst du (?:bitte )?(?:einen )?(?:neuen )?(?:arbeits|work[- ]?)?thread (?:anlegen|erstellen))(?:\s+(?:named|namens)\s+(.{1,200}?))?(?:(?:,?\s+und zwar)?\s+(?:in (?:the )?project|in projekt|im projekt|unter dem projekt)\s+(.{1,200}?))?(?:\s+(in (?:a )?worktree|im worktree|in einem worktree))?$/iu,
 );
 
 /** Hide quoted spans from keyword matching while retaining offsets into the actual user turn. */
@@ -53,21 +59,27 @@ function isQuoted(input: string, match: RegExpExecArray, index: number): boolean
 }
 
 function target(name: string, quoted: boolean): Destination {
-  return !quoted && /^(?:current|aktueller thread|aktuell)$/iu.test(name)
+  return !quoted &&
+    /^(?:current|(?:this|the current) (?:work[- ]?)?thread|aktuell|(?:diesen|diesem|den aktuellen|dem aktuellen|aktueller) (?:arbeits|work[- ]?)?thread)$/iu.test(
+      name,
+    )
     ? { kind: 'current' }
     : { kind: 'named', name };
 }
 
 /** Parse explicit commands and named status questions from the actual user turn. */
 export function parseVoiceWorkIntent(text: string): VoiceWorkIntent | undefined {
-  const input = text.trim().replace(/^(?:please|bitte)\s+/iu, '');
+  const input = text
+    .trim()
+    .replace(/^(?:okay|ok)[, ]+\s*/iu, '')
+    .replace(/^(?:please|bitte)\s+/iu, '');
   const masked = maskQuoted(input);
   const status = namedStatus.exec(masked);
   if (status) {
     const name = operand(input, status, 1);
     return name ? { op: 'focus', target: { kind: 'named', name } } : undefined;
   }
-  const send = sendCommand.exec(masked);
+  const send = sendCommand.exec(masked) ?? germanSendCommand.exec(masked) ?? germanPoliteSendCommand.exec(masked);
   if (send) {
     const name = operand(input, send, 1);
     if (send[1] && !name) return;
@@ -109,7 +121,9 @@ export function parseVoiceWorkIntent(text: string): VoiceWorkIntent | undefined 
   }
 
   const separator = /:|\s+(?:and (?:send|start)|with the task|und (?:sende|starte)|mit der aufgabe)\s+/iu.exec(masked);
-  const header = separator ? masked.slice(0, separator.index).trimEnd() : masked;
+  const rawHeader = separator ? masked.slice(0, separator.index).trimEnd() : masked;
+  const polite = /^(?:(?:can|could|would) you|kannst du)\b/iu.test(rawHeader);
+  const header = polite ? rawHeader.replace(/[.?]$/u, '') : rawHeader;
   const assignment = separator ? input.slice(separator.index + separator[0].length).trimStart() : undefined;
   if (header.length > 500 || assignment === '') return;
   const create = createCommand.exec(header);
@@ -117,8 +131,9 @@ export function parseVoiceWorkIntent(text: string): VoiceWorkIntent | undefined 
   const title = operand(input, create, 1);
   const project = operand(input, create, 2);
   if ((create[1] && !title) || (create[2] && !project)) return;
+  if (polite && !/\b(?:please|bitte)\b/iu.test(header) && !title && !project && !assignment && !create[3]) return;
   const reserved = header.match(
-    /\s+(?:in project|in projekt|im projekt|in (?:a )?worktree|im worktree|in einem worktree)(?=\s|$)/giu,
+    /\s+(?:in (?:the )?project|in projekt|im projekt|unter dem projekt|in (?:a )?worktree|im worktree|in einem worktree)(?=\s|$)/giu,
   );
   if ((reserved?.length ?? 0) !== Number(!!project) + Number(!!create[3])) return;
   return {

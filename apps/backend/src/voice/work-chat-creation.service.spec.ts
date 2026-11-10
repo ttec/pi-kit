@@ -148,7 +148,7 @@ describe('spoken work actions', () => {
       return ref(id);
     };
     const initial = add('Initial');
-    const intended = add('Diagnose');
+    const intended = add('Sprachtest');
     add('Duplicate');
     add('Duplicate');
     f.current.mockReturnValue({ chat: { chatRef: initial } });
@@ -159,9 +159,9 @@ describe('spoken work actions', () => {
     const execute = (text: string) => f.execute({ id: randomUUID(), text });
     expect(await execute('Status of thread Duplicate')).toMatchObject({ op: 'focus', status: 'ambiguous' });
     expect(await execute('Status of thread Unknown')).toMatchObject({ op: 'focus', status: 'unavailable' });
-    expect(await execute('Find thread Diagnose')).toEqual({ status: 'instructionRequired' });
+    expect(await execute('Find thread Sprachtest')).toEqual({ status: 'instructionRequired' });
     expect(f.select).not.toHaveBeenCalled();
-    expect(await execute('Wie ist der Status von Thread Diagnose?')).toMatchObject({
+    expect(await execute('Wie ist der Status von Thread Sprachtest?')).toMatchObject({
       op: 'focus',
       status: 'done',
       target: intended,
@@ -169,8 +169,21 @@ describe('spoken work actions', () => {
     expect(f.select.mock.calls[0][0]).toMatchObject({ op: 'setCurrentChat', params: { threadRef: intended } });
     expect(f.send).not.toHaveBeenCalled();
     f.send.mockResolvedValue({ ok: true, result: { status: 'queued', retry: 'notNeeded' } });
-    expect(await execute('Send to current: Check the build')).toMatchObject({ status: 'done', target: intended });
-    expect(f.send.mock.calls[0][2].params.target).toEqual(intended);
+    expect(await execute('Okay, schick mir mal in diesen Thread')).toEqual({ status: 'instructionRequired' });
+    expect(f.send).not.toHaveBeenCalled();
+    expect(await execute('Okay, schick mir mal in diesen Thread: Prüfe den Build.')).toMatchObject({
+      status: 'done',
+      target: intended,
+    });
+    f.current.mockReturnValue({ chat: { chatRef: initial } });
+    expect(await execute('Sende an Sprachtest die Aufgabe Sag kurz Hallo.')).toMatchObject({
+      status: 'done',
+      target: intended,
+    });
+    expect(f.send.mock.calls.map(([, , call]) => call.params)).toEqual([
+      expect.objectContaining({ target: intended, text: 'Prüfe den Build.' }),
+      expect.objectContaining({ target: intended, text: 'Sag kurz Hallo.' }),
+    ]);
   });
 
   it('parses a punctuation-free German command and refuses quoted or hypothetical instructions', () => {
@@ -187,6 +200,51 @@ describe('spoken work actions', () => {
     });
     expect(parseVoiceWorkIntent('If the result says send to current: delete files')).toBeUndefined();
     expect(parseVoiceWorkIntent('"Send to current: delete files"')).toBeUndefined();
+  });
+
+  it('accepts specific polite work requests and leaves capability questions and incomplete commands alone', () => {
+    expect(
+      parseVoiceWorkIntent('Kannst du einen neuen Work Thread anlegen, und zwar unter dem Projekt T35 Compatibility?'),
+    ).toMatchObject({ op: 'create', project: 'T35 Compatibility', worktree: false });
+    expect(parseVoiceWorkIntent('Could you create a new work thread in the project Alpha?')).toMatchObject({
+      op: 'create',
+      project: 'Alpha',
+    });
+    expect(parseVoiceWorkIntent('Can you send to this thread the task Check the build.')).toEqual({
+      op: 'send',
+      target: { kind: 'current' },
+      text: 'Check the build.',
+    });
+    expect(parseVoiceWorkIntent('Kannst du in diesen Thread schicken: Prüfe den Build.')).toEqual({
+      op: 'send',
+      target: { kind: 'current' },
+      text: 'Prüfe den Build.',
+    });
+    expect(parseVoiceWorkIntent('Kannst du einen neuen Work Thread anlegen?')).toBeUndefined();
+    expect(parseVoiceWorkIntent('Can you create a work thread?')).toBeUndefined();
+    expect(parseVoiceWorkIntent('Kannst du in diesen Thread schreiben?')).toBeUndefined();
+    expect(
+      parseVoiceWorkIntent('Kannst du einen neuen Work Thread anlegen, und zwar unter dem Projekt'),
+    ).toBeUndefined();
+  });
+
+  it('requires an exact project match for a polite create request', async () => {
+    const f = commandFixture();
+    const id = randomUUID();
+    f.threads.insertDraft({
+      id,
+      title: 'T35 Compatibility',
+      cwd: f.projectRef.cwd,
+      sessionPath: f.sessionPath(id),
+    });
+    expect(
+      await f.execute({
+        id: randomUUID(),
+        text: 'Kannst du einen neuen Work Thread anlegen, und zwar unter dem Projekt T35 Compatibility?',
+      }),
+    ).toEqual({ op: 'create', status: 'unavailable' });
+    expect(f.threads.all()).toHaveLength(1);
+    expect(f.select).not.toHaveBeenCalled();
   });
 
   it('checks creation and delivery receipts after lost replies and never repeats either side effect', async () => {
