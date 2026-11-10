@@ -221,6 +221,23 @@ export class ThreadsService implements OnApplicationBootstrap, OnModuleDestroy {
     return this.workspaces();
   }
 
+  /** Reserve ordinary draft metadata without publishing a row or opening an AgentSession. */
+  async prepareVoiceWorkDraft(
+    cwd: string,
+    id: string,
+    title?: string,
+  ): Promise<Parameters<ThreadsRepository['insertDraft']>[0]> {
+    this.requireDirectory(cwd);
+    const session = await this.sessions.createSession(cwd, id);
+    if (session.id !== id || session.cwd !== cwd || !session.path) throw new Error('Could not prepare the work chat.');
+    return { id, sessionPath: session.path, cwd, title, baseCommit: await this.outcomes.headOf(cwd) };
+  }
+
+  announceVoiceWorkDraft(cwd: string): void {
+    void this.outcomes.track(cwd);
+    this.status.listChanged();
+  }
+
   // ---- writes
 
   /**
