@@ -8,6 +8,7 @@ import type {
   VoiceChatRef,
   VoiceSurfaceCapturePort,
 } from '@pi-kit/protocol';
+import type { BrowserVoiceAudioState } from './audio/voice-audio-adapter';
 import { VoiceConversationStore } from './voice-conversation.store';
 import {
   VoiceConversationAudio,
@@ -60,7 +61,7 @@ function takeoverChallenge(outgoing: SessionRef): Awaited<ReturnType<VoiceConver
   };
 }
 
-function fixture(policy = {}) {
+function fixture(policy = {}, initialAudioState: BrowserVoiceAudioState = { phase: 'active' }) {
   const events = new Map<string, (event: VoiceConversationObservation) => void>();
   const audioStates: Parameters<VoiceConversationAudio['create']>[1][] = [];
   const audioPorts: VoiceSurfaceCapturePort[] = [];
@@ -93,20 +94,24 @@ function fixture(policy = {}) {
   }));
   const close = vi.fn();
   const flushCapture = vi.fn(async () => true);
-  const reconnect = vi.fn(async () => undefined);
+  const reconnect = vi.fn<() => Promise<void>>(async () => undefined);
+  const setMicMuted = vi.fn<(muted: boolean) => void>();
+  const setPlaybackMuted = vi.fn<(muted: boolean) => void>();
   const create = vi.fn<VoiceConversationAudio['create']>((capture, publish) => {
     audioPorts.push(capture);
     audioStates.push(publish);
     const claim = capture.acquire('liveVoice');
     expect(claim).toBeDefined();
     return {
-      start: async () => publish({ phase: 'active' }),
+      start: async () => publish(initialAudioState),
       close: () => {
         close();
         claim?.release();
       },
       flushCapture,
       reconnect,
+      setMicMuted,
+      setPlaybackMuted,
     };
   });
   TestBed.configureTestingModule({
@@ -134,6 +139,9 @@ function fixture(policy = {}) {
     create,
     close,
     flushCapture,
+    reconnect,
+    setMicMuted,
+    setPlaybackMuted,
   };
 }
 
@@ -142,6 +150,122 @@ describe('shell voice conversation', () => {
   afterEach(() => {
     TestBed.resetTestingModule();
     vi.useRealTimers();
+  });
+
+  it('keeps separate mute choices and the last started thread after stopping', async () => {
+    const f = fixture();
+    await f.store.start(A);
+    f.store.setMicMuted(true);
+    expect(f.store.micMuted()).toBe(true);
+    expect(f.store.playbackMuted()).toBe(false);
+    expect(f.setMicMuted).toHaveBeenLastCalledWith(true);
+    expect(f.setPlaybackMuted).toHaveBeenLastCalledWith(false);
+    f.store.setPlaybackMuted(true);
+    f.store.setMicMuted(false);
+    expect(f.setPlaybackMuted).toHaveBeenLastCalledWith(true);
+    expect(f.store.micMuted()).toBe(false);
+    await f.store.openVoiceChat(B);
+    await f.store.end();
+    expect(f.store.active()).toBeUndefined();
+    expect(f.store.lastStartedChat()).toEqual(A);
+    await f.store.resume(A);
+    expect(f.setPlaybackMuted).toHaveBeenLastCalledWith(true);
+  });
+
+  it('reconnects serially with bounded delays and falls back to a manual retry of the same session', async () => {
+    const f = fixture();
+    await f.store.start(A);
+    const active = f.store.active();
+    const fail = () => f.audioStates[0]({ phase: 'reconnect-required', issue: 'connection-lost' });
+    const first = deferred<undefined>();
+    f.reconnect.mockImplementationOnce(async () => {
+      fail();
+      return first.promise;
+    });
+    f.reconnect.mockImplementation(async () => fail());
+    fail();
+    expect(f.store.audioState().phase).toBe('reconnecting');
+    await vi.advanceTimersByTimeAsync(499);
+    expect(f.reconnect).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(f.reconnect).toHaveBeenCalledTimes(1);
+    expect(f.store.reconnectAudio()).toBeUndefined();
+    first.resolve(undefined);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(f.reconnect).toHaveBeenCalledTimes(3);
+    expect(f.store.audioState()).toEqual({ phase: 'reconnect-required', issue: 'connection-lost' });
+    expect(f.store.active()).toEqual(active);
+    expect(f.start).toHaveBeenCalledTimes(1);
+    f.reconnect.mockImplementationOnce(async () => f.audioStates[0]({ phase: 'active' }));
+    await f.store.reconnectAudio();
+    expect(f.store.audioState().phase).toBe('active');
+    expect(f.store.active()).toEqual(active);
+  });
+
+  it('recovers automatically and cancels a scheduled retry when stopped', async () => {
+    const f = fixture();
+    await f.store.start(A);
+    const active = f.store.active();
+    const fail = () => f.audioStates[0]({ phase: 'reconnect-required', issue: 'connection-lost' });
+    f.reconnect.mockImplementationOnce(async () => f.audioStates[0]({ phase: 'active' }));
+    fail();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(f.reconnect).toHaveBeenCalledTimes(1);
+    expect(f.store.audioState().phase).toBe('active');
+    expect(f.store.active()).toEqual(active);
+    fail();
+    expect(f.store.audioState().phase).toBe('reconnecting');
+    await f.store.end();
+    fail();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(f.reconnect).toHaveBeenCalledTimes(1);
+    expect(f.close).toHaveBeenCalledTimes(1);
+    expect(f.store.lastStartedChat()).toEqual(A);
+  });
+
+  it('exhausts the retry budget when reopened lanes fail before audio stabilizes', async () => {
+    const f = fixture();
+    await f.store.start(A);
+    const fail = () => f.audioStates[0]({ phase: 'reconnect-required', issue: 'missing-frames' });
+    f.reconnect.mockImplementation(async () => f.audioStates[0]({ phase: 'active' }));
+    for (const delay of [500, 1000, 2000]) {
+      fail();
+      await vi.advanceTimersByTimeAsync(delay);
+      expect(f.store.audioState().phase).toBe('active');
+      await vi.advanceTimersByTimeAsync(10_000);
+    }
+    fail();
+    expect(f.store.audioState().phase).toBe('reconnect-required');
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(f.reconnect).toHaveBeenCalledTimes(3);
+
+    await f.store.reconnectAudio();
+    await vi.advanceTimersByTimeAsync(15_000);
+    fail();
+    expect(f.store.audioState().phase).toBe('reconnecting');
+    await vi.advanceTimersByTimeAsync(500);
+    expect(f.reconnect).toHaveBeenCalledTimes(5);
+  });
+
+  it('ends the provider session when its first audio admission exhausts all retries', async () => {
+    const fault = { phase: 'reconnect-required', issue: 'device-denied' } as const;
+    const f = fixture({}, fault);
+    f.reconnect.mockImplementation(async () => f.audioStates[0](fault));
+    await f.store.start(A);
+    const active = f.store.active()?.session;
+    expect(f.store.audioState().phase).toBe('reconnecting');
+    await vi.advanceTimersByTimeAsync(3499);
+    expect(f.end).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(f.reconnect).toHaveBeenCalledTimes(3);
+    expect(f.end).toHaveBeenCalledExactlyOnceWith(
+      active,
+      expect.objectContaining({ reason: 'failure' }),
+      expect.anything(),
+    );
+    expect(f.store.active()).toBeUndefined();
+    expect(f.store.issue()).toBe('audioFailed');
+    expect(f.store.lastStartedChat()).toEqual(A);
   });
 
   it('keeps A active across local, remote and work views, then explicitly switches and resumes A', async () => {

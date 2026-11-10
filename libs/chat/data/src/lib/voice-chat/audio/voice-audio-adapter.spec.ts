@@ -290,9 +290,12 @@ describe('browser voice audio lifecycle', () => {
       generation: session.generation + 1,
     });
     fixture.connect.mockResolvedValueOnce(newWire.link);
-    await fixture.adapter.start(newWire.link.connection.session);
+    const next = fixture.adapter.start(newWire.link.connection.session);
+    await vi.waitFor(() => expect(fixture.connect).toHaveBeenCalledTimes(2));
+    expect(fixture.getUserMedia).toHaveBeenCalledTimes(1);
     pending.resolve(old.stream);
-    await vi.waitFor(() => expect(old.track.stop).toHaveBeenCalledTimes(1));
+    await next;
+    expect(old.track.stop).toHaveBeenCalledTimes(1);
     expect(fixture.contexts[0].close).toHaveBeenCalledTimes(1);
     expect(fixture.contexts[1].close).not.toHaveBeenCalled();
     expect(fixture.streams[0].track.stop).not.toHaveBeenCalled();
@@ -417,11 +420,10 @@ describe('browser voice audio lifecycle', () => {
     expect(replacement.link.requestInterruption).not.toHaveBeenCalled();
   });
 
-  it('does not treat silent frames as missing and attempts one same-session audio reconnect after a real gap', async () => {
+  it('reports a real microphone gap for session recovery after accepting silent frames', async () => {
     vi.useFakeTimers();
     const fixture = setup();
     await fixture.adapter.start(session);
-    fixture.connect.mockRejectedValueOnce(new Error('offline'));
     for (let n = 1; n <= 3; n++) {
       await vi.advanceTimersByTimeAsync(9000);
       fixture.nodes[0].block(block, n * block);
@@ -431,9 +433,46 @@ describe('browser voice audio lifecycle', () => {
     fixture.nodes[0].block(block, 4 * block);
     expect(fixture.connect).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(1);
-    expect(fixture.connect).toHaveBeenCalledTimes(2);
-    expect(fixture.connect.mock.calls[1][0]).toEqual(session);
-    expect(fixture.state).toHaveBeenLastCalledWith(expect.objectContaining({ phase: 'reconnect-required' }));
+    expect(fixture.connect).toHaveBeenCalledTimes(1);
+    expect(fixture.state).toHaveBeenLastCalledWith({ phase: 'reconnect-required', issue: 'missing-frames' });
+  });
+
+  it('stops microphone capture and playback independently and applies both mute choices to the next lane', async () => {
+    vi.useFakeTimers();
+    const fixture = setup();
+    await fixture.adapter.start(session);
+    fixture.nodes[0].block(block, block, 1);
+    fixture.adapter.setMicMuted(true);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(fixture.streams[0].track.stop).toHaveBeenCalledOnce();
+    expect(fixture.link.write).not.toHaveBeenCalled();
+    expect(fixture.connect).toHaveBeenCalledTimes(1);
+    fixture.playback(0, 0, 1440);
+    expect(fixture.sources).toHaveLength(1);
+
+    fixture.adapter.setPlaybackMuted(true);
+    expect(fixture.sources[0].stop).toHaveBeenCalledOnce();
+    fixture.playback(1, 1440, 1440);
+    expect(fixture.sources).toHaveLength(1);
+    fixture.close();
+    const replacement = transport('44444444-4444-4444-8444-444444444444');
+    fixture.connect.mockResolvedValueOnce(replacement.link);
+    await fixture.adapter.reconnect();
+    expect(fixture.getUserMedia).toHaveBeenCalledTimes(1);
+    replacement.playback(0, 0, 1440);
+    expect(fixture.sources).toHaveLength(1);
+
+    fixture.adapter.setMicMuted(false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fixture.getUserMedia).toHaveBeenCalledTimes(2);
+    fixture.nodes[1].block(block, block, 1);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(replacement.link.write.mock.calls.at(-1)?.[0][0]).toBeInstanceOf(Uint8Array);
+    replacement.playback(1, 1440, 1440);
+    expect(fixture.sources).toHaveLength(1);
+    fixture.adapter.setPlaybackMuted(false);
+    replacement.playback(2, 2880, 1440);
+    expect(fixture.sources).toHaveLength(2);
   });
 
   it('times out a pending device request without issuing a second microphone request', async () => {
@@ -453,6 +492,36 @@ describe('browser voice audio lifecycle', () => {
     expect(late.track.stop).toHaveBeenCalledTimes(1);
     expect(fixture.nodes).toHaveLength(0);
   });
+
+  it.each([false, true])(
+    'serializes native microphone requests across lanes (stop before settlement: %s)',
+    async (stop) => {
+      vi.useFakeTimers();
+      const fixture = setup();
+      const pending = hold<MediaStream>();
+      const late = microphone(48_000);
+      fixture.getUserMedia.mockReturnValueOnce(pending.promise);
+      const starting = fixture.adapter.start(session);
+      await vi.advanceTimersByTimeAsync(10_000);
+      await starting;
+      const replacement = transport('44444444-4444-4444-8444-444444444444');
+      fixture.connect.mockResolvedValueOnce(replacement.link);
+      const retry = fixture.adapter.reconnect();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(fixture.connect).toHaveBeenCalledTimes(2);
+      expect(fixture.getUserMedia).toHaveBeenCalledTimes(1);
+      if (stop) {
+        fixture.adapter.close();
+        await retry;
+      }
+      pending.resolve(late.stream);
+      await retry;
+      await vi.advanceTimersByTimeAsync(0);
+      expect(late.track.stop).toHaveBeenCalledOnce();
+      expect(fixture.getUserMedia).toHaveBeenCalledTimes(stop ? 1 : 2);
+      expect(fixture.nodes).toHaveLength(stop ? 0 : 1);
+    },
+  );
 
   it('discards a final remainder and stops the scheduled output when the owner revokes admission', async () => {
     const fixture = setup();

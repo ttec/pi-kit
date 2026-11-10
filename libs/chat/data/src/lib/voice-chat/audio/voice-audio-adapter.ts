@@ -68,9 +68,9 @@ interface Attempt {
   outputChanging?: boolean;
   outputAgain?: boolean;
   deviceIssue?: AudioIssue;
+  ready?: boolean;
   ending: boolean;
   faulted: boolean;
-  automatic: boolean;
   retry?: Promise<void>;
 }
 
@@ -99,6 +99,9 @@ export class BrowserVoiceAudio {
   private session: SessionRef | undefined;
   private attempt: Attempt | undefined;
   private lastConnectionId: string | undefined;
+  private micMuted = false;
+  private playbackMuted = false;
+  private openingCapture: Promise<BrowserVoiceCapture> | undefined;
   private counters = { droppedFrames: 0, underruns: 0, overflows: 0, abortMeasurement: false };
   private overflowTimes: number[] = [];
 
@@ -118,6 +121,30 @@ export class BrowserVoiceAudio {
     if (!session || (attempt && !attempt.faulted)) return Promise.resolve();
     if (!attempt) return this.open(session, 'reconnecting');
     return (attempt.retry ??= this.retryAfterRetirement(attempt, session));
+  }
+
+  setMicMuted(muted: boolean): void {
+    if (this.micMuted === muted) return;
+    this.micMuted = muted;
+    const attempt = this.attempt;
+    if (!attempt || !this.current(attempt) || attempt.ending) return;
+    if (muted) {
+      this.dropCapture(attempt);
+      attempt.link?.discardQueuedCapture();
+      if (attempt.ready) {
+        clearTimeout(attempt.watchdog);
+        attempt.deviceIssue = undefined;
+        this.publish(attempt, attempt.switching ? 'switching' : 'active');
+      }
+    } else if (attempt.ready && attempt.link?.captureEpoch !== undefined) {
+      if (attempt.switching) this.watch(attempt, false, 'device-unavailable');
+      else this.switchCapture(attempt);
+    }
+  }
+
+  setPlaybackMuted(muted: boolean): void {
+    this.playbackMuted = muted;
+    if (muted) this.attempt?.playback?.clear();
   }
 
   interruptPlayback(): Promise<void> {
@@ -164,7 +191,7 @@ export class BrowserVoiceAudio {
     await this.open(session, 'reconnecting');
   }
 
-  private async open(session: SessionRef, phase: 'starting' | 'reconnecting', automatic = false): Promise<void> {
+  private async open(session: SessionRef, phase: 'starting' | 'reconnecting'): Promise<void> {
     const claim = this.options.capturePort.acquire('liveVoice');
     if (!claim) {
       this.options.state({ phase: 'reconnect-required', issue: 'capture-busy' });
@@ -178,7 +205,6 @@ export class BrowserVoiceAudio {
       switchAgain: false,
       ending: false,
       faulted: false,
-      automatic,
     };
     this.attempt = attempt;
     this.options.state({ phase });
@@ -231,7 +257,7 @@ export class BrowserVoiceAudio {
       const counters = this.counters;
       const link = (attempt.link = new VoiceAudioLink(transport, connection, {
         playback: (pcm) => {
-          if (attempt.ending) {
+          if (attempt.ending || this.playbackMuted) {
             counters.droppedFrames++;
             return true;
           }
@@ -263,7 +289,8 @@ export class BrowserVoiceAudio {
         await this.openCapture(attempt);
       }
       if (!this.current(attempt) || attempt.ending) return;
-      if (link.captureEpoch === undefined) clearTimeout(attempt.watchdog);
+      attempt.ready = true;
+      if (link.captureEpoch === undefined || this.micMuted) clearTimeout(attempt.watchdog);
       else this.watch(attempt, true);
       const devices = navigator.mediaDevices;
       const changed = () => this.devicesChanged(attempt);
@@ -282,12 +309,12 @@ export class BrowserVoiceAudio {
 
   private async openCapture(attempt: Attempt): Promise<void> {
     const { link, context } = attempt;
-    if (!link || !context || attempt.ending) return;
+    if (!link || !context || attempt.ending || this.micMuted) return;
     const epoch = link.captureEpoch;
     if (epoch === undefined) return;
     const slot: CaptureSlot = { epoch, controller: new AbortController() };
     attempt.capture = slot;
-    const source = await BrowserVoiceCapture.open(context, link.connection.negotiation.format, slot.controller.signal, {
+    const source = await this.acquireCapture(context, link.connection.negotiation.format, slot.controller.signal, {
       message: (message, hasLiveInput) => this.captureMessage(attempt, slot, message, hasLiveInput),
       deviceLost: () => {
         if (this.current(attempt) && attempt.capture === slot && !attempt.ending) {
@@ -298,9 +325,34 @@ export class BrowserVoiceAudio {
       processorError: () => {
         if (this.current(attempt) && attempt.capture === slot) this.requireReconnect(attempt, 'device-unavailable');
       },
+    }).catch((error: unknown) => {
+      if (!slot.controller.signal.aborted) throw error;
+      return undefined;
     });
-    if (!this.current(attempt) || attempt.capture !== slot || attempt.ending) source.dispose();
-    else slot.source = source;
+    if (!this.current(attempt) || attempt.ending) source?.dispose();
+    else if (attempt.capture !== slot) {
+      source?.dispose();
+      // A mute/unmute can supersede a pending native request. Wait for it to
+      // return before opening another microphone in this attempt.
+      if (!this.micMuted) await this.openCapture(attempt);
+    } else slot.source = source;
+  }
+
+  private async acquireCapture(...params: Parameters<typeof BrowserVoiceCapture.open>): Promise<BrowserVoiceCapture> {
+    const signal = params[2];
+    // A retired lane can still have a native microphone request awaiting a
+    // decision. Its open call disposes any late stream before another starts.
+    signal.throwIfAborted();
+    while (this.openingCapture) {
+      await this.openingCapture.catch(() => undefined);
+      signal.throwIfAborted();
+    }
+    const opening = (this.openingCapture = BrowserVoiceCapture.open(...params));
+    try {
+      return await opening;
+    } finally {
+      this.openingCapture = undefined;
+    }
   }
 
   private captureMessage(
@@ -309,14 +361,13 @@ export class BrowserVoiceAudio {
     message: BrowserCaptureMessage,
     hasLiveInput: boolean,
   ): void {
-    if (!this.current(attempt) || attempt.capture !== slot) return;
+    if (!this.current(attempt) || attempt.capture !== slot || this.micMuted) return;
     if (message.kind === 'overflow') {
       this.counters.droppedFrames++;
       attempt.link?.overflow('capture');
       return;
     }
     if (message.kind === 'block' && hasLiveInput && !attempt.ending) {
-      attempt.automatic = false;
       this.watch(attempt, true);
     }
     if (message.samples) {
@@ -336,20 +387,18 @@ export class BrowserVoiceAudio {
   private watch(attempt: Attempt, expected: boolean, startupIssue: AudioIssue = 'connection-lost'): void {
     clearTimeout(attempt.watchdog);
     attempt.watchdog = setTimeout(() => {
-      const session = this.session;
-      if (!session || !this.current(attempt) || attempt.ending) return;
-      if (!expected || attempt.automatic) {
-        this.requireReconnect(attempt, expected ? 'missing-frames' : startupIssue);
-        return;
-      }
-      this.retire();
-      void this.open(session, 'reconnecting', true);
+      if (!this.current(attempt) || attempt.ending || (expected && this.micMuted)) return;
+      this.requireReconnect(attempt, expected ? 'missing-frames' : startupIssue);
     }, missingFramesMs);
   }
 
   private devicesChanged(attempt: Attempt): void {
     if (!this.current(attempt) || attempt.ending) return;
     this.switchOutput(attempt);
+    if (!this.micMuted) this.switchCapture(attempt);
+  }
+
+  private switchCapture(attempt: Attempt): void {
     if (attempt.switching) {
       attempt.switchAgain = true;
       return;
@@ -363,14 +412,17 @@ export class BrowserVoiceAudio {
     try {
       if (!this.current(attempt) || attempt.ending) return;
       const { link } = attempt;
-      if (link && link.captureEpoch !== undefined) {
+      if (link && link.captureEpoch !== undefined && !this.micMuted) {
+        this.watch(attempt, false, 'device-unavailable');
         await this.finishCapture(attempt);
+        await link.drainCapture();
         if (!this.current(attempt) || attempt.ending) return;
         await link.advanceCapture();
         if (!this.current(attempt) || attempt.ending) return;
         try {
           await this.openCapture(attempt);
           attempt.deviceIssue = undefined;
+          if (!this.micMuted && this.current(attempt)) this.watch(attempt, true);
         } catch (error) {
           if (this.current(attempt)) attempt.deviceIssue = deviceIssue(error);
         }
@@ -444,7 +496,10 @@ export class BrowserVoiceAudio {
         timer = setTimeout(() => reject(new Error('The capture worklet did not drain.')), workletFinishMs);
       });
       const drained = finished.then(async (completed) => {
-        if (!completed) throw new Error('The capture worklet stopped.');
+        if (!completed) {
+          if (attempt.capture === slot) throw new Error('The capture worklet stopped.');
+          return;
+        }
         source.dispose();
         await attempt.link?.drainCapture();
       });

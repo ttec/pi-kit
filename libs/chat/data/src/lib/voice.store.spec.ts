@@ -266,6 +266,8 @@ describe('VoiceStore', () => {
       return {
         start: async () => publish({ phase: 'active' }),
         reconnect: async () => undefined,
+        setMicMuted: () => undefined,
+        setPlaybackMuted: () => undefined,
         flushCapture: async () => true,
         close: () => claim?.release(),
       };

@@ -195,6 +195,8 @@ function mount() {
       close: () => loan?.release(),
       flushCapture: async () => true,
       reconnect,
+      setMicMuted: () => undefined,
+      setPlaybackMuted: () => undefined,
     };
   });
   const routing = signal<VoiceWorkActivity>({
@@ -383,7 +385,7 @@ describe('voice conversation view', () => {
     expect(f.get('voice-input-status').textContent).toContain('saved');
   });
 
-  it('explains a local mode conflict and reconnects only by an explicit action', async () => {
+  it('explains a local mode conflict and offers manual reconnect after automatic attempts fail', async () => {
     const f = mount();
     await f.open();
     const dictation = f.capture.acquire('dictation');
@@ -394,13 +396,21 @@ describe('voice conversation view', () => {
     expect(f.capture.acquire('dictation')).toBeUndefined();
     dictation?.release();
     await f.click('voice-start');
-    f.audio({ phase: 'reconnect-required' });
-    await f.render();
+    vi.useFakeTimers({ toFake: ['Date', 'performance', 'setTimeout', 'clearTimeout'] });
+    const fault = { phase: 'reconnect-required' } as const;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      f.reconnect.mockImplementationOnce(async () => f.audio(fault));
+    }
+    f.audio(fault);
+    await f.tick(3499);
+    expect(f.root.querySelector('[data-testid="voice-reconnect"]')).toBeNull();
+    await f.tick(1);
     expect(f.get('voice-audio-recovery')).toBeTruthy();
     expect(f.root.querySelector('[data-testid="voice-inactivity"]')).toBeNull();
-    expect(f.reconnect).not.toHaveBeenCalled();
+    expect(f.reconnect).toHaveBeenCalledTimes(3);
+    vi.useRealTimers();
     await f.click('voice-reconnect');
-    expect(f.reconnect).toHaveBeenCalledOnce();
+    expect(f.reconnect).toHaveBeenCalledTimes(4);
     expect(f.start).toHaveBeenCalledOnce();
     expect(f.end).not.toHaveBeenCalled();
   });

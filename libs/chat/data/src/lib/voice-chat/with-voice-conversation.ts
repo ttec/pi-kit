@@ -79,6 +79,9 @@ interface ConversationState {
   phase: 'idle' | 'starting' | 'takeover' | 'connected' | 'ending';
   pendingChat: VoiceChatRef | undefined;
   active: ActiveConversation | undefined;
+  lastStartedChat: VoiceChatRef | undefined;
+  micMuted: boolean;
+  playbackMuted: boolean;
   issue: Issue | undefined;
   takeoverExpiresAt: number | undefined;
   audioState: BrowserVoiceAudioState;
@@ -107,6 +110,11 @@ interface Conversation {
   audio?: Audio;
   audioCapture?: VoiceAudioCaptureScope;
   audioWasActive: boolean;
+  audioFailures: number;
+  audioHealthySince?: number;
+  audioFault?: BrowserVoiceAudioState;
+  audioRetry?: ReturnType<typeof setTimeout>;
+  audioReconnect?: Promise<void>;
   unsubscribe?: () => void;
   heartbeatSeq: number;
   lastEventSeq: number;
@@ -121,6 +129,10 @@ interface Conversation {
 }
 
 const flushMs = 2000;
+const audioRetryDelays = [500, 1000, 2000] as const;
+// Admission precedes the adapter's missing-frames watchdog. Briefly reopening
+// the lane should not replenish the retry budget.
+const stableAudioMs = 15_000;
 
 export function withVoiceConversation<_>() {
   return signalStoreFeature(
@@ -129,6 +141,9 @@ export function withVoiceConversation<_>() {
       phase: 'idle',
       pendingChat: undefined,
       active: undefined,
+      lastStartedChat: undefined,
+      micMuted: false,
+      playbackMuted: false,
       issue: undefined,
       takeoverExpiresAt: undefined,
       audioState: { phase: 'idle' },
@@ -198,6 +213,7 @@ export function withVoiceConversation<_>() {
         live = undefined;
         clearTimeout(run.heartbeat);
         clearTimeout(run.inactivity);
+        clearTimeout(run.audioRetry);
         run.lifetime.abort();
         run.history?.abort();
         run.unsubscribe?.();
@@ -241,11 +257,65 @@ export function withVoiceConversation<_>() {
         updateInactivity(run);
       }
 
+      function scheduleAudioRetry(run: Conversation): void {
+        if (live !== run || store.phase() !== 'connected' || !run.audioFault || run.audioReconnect) return;
+        const delay = audioRetryDelays[run.audioFailures];
+        if (delay === undefined) {
+          if (run.audioWasActive) patchState(store, { audioState: run.audioFault });
+          else void finish(run, 'failure', 'audioFailed');
+          return;
+        }
+        patchState(store, { audioState: { ...run.audioFault, phase: 'reconnecting' } });
+        run.audioRetry ??= setTimeout(() => {
+          run.audioRetry = undefined;
+          run.audioFailures++;
+          void reconnectAudio(run);
+        }, delay);
+      }
+
+      function reconnectAudio(run: Conversation): Promise<void> | undefined {
+        const adapter = run.audio;
+        if (live !== run || store.phase() !== 'connected' || !adapter || !run.audioFault) return;
+        run.audioReconnect ??= Promise.resolve()
+          .then(() => {
+            if (live === run && store.phase() === 'connected') return adapter.reconnect();
+            return undefined;
+          })
+          .catch(() => {
+            if (live === run && store.phase() === 'connected') {
+              takeAudioState(run, { phase: 'reconnect-required', issue: 'connection-lost' });
+            }
+          })
+          .finally(() => {
+            run.audioReconnect = undefined;
+            scheduleAudioRetry(run);
+          });
+        patchState(store, { audioState: { phase: 'reconnecting' } });
+        return run.audioReconnect;
+      }
+
       function takeAudioState(run: Conversation, state: BrowserVoiceAudioState): void {
-        if (live !== run || run.ending) return;
-        patchState(store, { audioState: state });
+        if (live !== run || store.phase() !== 'connected') return;
         const now = performance.now();
-        if (state.phase === 'active' && state.issue === undefined) {
+        const healthy = state.phase === 'active' && state.issue === undefined;
+        if (healthy) {
+          run.audioHealthySince ??= now;
+          clearTimeout(run.audioRetry);
+          run.audioRetry = undefined;
+          run.audioFault = undefined;
+        } else {
+          if (run.audioHealthySince !== undefined && now - run.audioHealthySince >= stableAudioMs) {
+            run.audioFailures = 0;
+          }
+          run.audioHealthySince = undefined;
+        }
+        if (state.phase === 'reconnect-required') {
+          run.audioFault = state;
+          scheduleAudioRetry(run);
+        } else {
+          patchState(store, { audioState: state });
+        }
+        if (healthy) {
           run.audioWasActive = true;
           run.activityAt ??= now;
           if (run.pausedAt !== undefined) run.activityAt += now - run.pausedAt;
@@ -253,11 +323,7 @@ export function withVoiceConversation<_>() {
         } else if (run.activityAt !== undefined) {
           run.pausedAt ??= now;
         }
-        if (state.phase === 'reconnect-required' && !run.audioWasActive) {
-          void finish(run, 'failure', 'audioFailed');
-        } else {
-          updateInactivity(run);
-        }
+        updateInactivity(run);
       }
 
       async function refreshActive(run: Conversation): Promise<void> {
@@ -362,11 +428,17 @@ export function withVoiceConversation<_>() {
       function finish(run: Conversation, reason: End['reason'], issue?: Issue): Promise<boolean> {
         if (live !== run) return Promise.resolve(false);
         if (run.ending) return run.ending;
+        const audioPhase = store.audioState().phase;
         patchState(store, { phase: 'ending', countdownSeconds: undefined });
         clearTimeout(run.heartbeat);
         clearTimeout(run.inactivity);
+        clearTimeout(run.audioRetry);
         run.history?.abort();
         run.audioCapture?.release();
+        if (audioPhase === 'starting' || audioPhase === 'reconnecting' || audioPhase === 'reconnect-required') {
+          run.audio?.close();
+          run.audio = undefined;
+        }
         const params = { endId: crypto.randomUUID(), reason };
         run.ending = Promise.resolve().then(async () => {
           const adapter = run.audio;
@@ -487,6 +559,7 @@ export function withVoiceConversation<_>() {
           acceptedInputs: new Set(),
           lastEventSeq: 0,
           audioWasActive: false,
+          audioFailures: 0,
         };
         pending = undefined;
         live = run;
@@ -509,12 +582,18 @@ export function withVoiceConversation<_>() {
             ready = takeStatus(run, latest);
           }
           if (live !== run || run.ending) return;
-          patchState(store, { phase: 'connected', audioState: { phase: 'starting' } });
+          patchState(store, {
+            phase: 'connected',
+            lastStartedChat: run.session.voiceChatRef,
+            audioState: { phase: 'starting' },
+          });
           scheduleHeartbeat(run);
           const capture = reservation?.prepareAudio();
           if (!capture) throw new Error('The current conversation has no capture scope.');
           run.audioCapture = capture;
           run.audio = audio.create(capture, (state) => takeAudioState(run, state));
+          run.audio.setMicMuted(store.micMuted());
+          run.audio.setPlaybackMuted(store.playbackMuted());
           const unsubscribe = control.observe(run.session, (event) => takeObservation(run, event), view.history);
           if (live !== run || run.ending) {
             unsubscribe();
@@ -712,7 +791,16 @@ export function withVoiceConversation<_>() {
           return live ? finish(live, 'hangup') : Promise.resolve(false);
         },
         reconnectAudio() {
-          return live && !live.ending ? live.audio?.reconnect() : undefined;
+          if (live && store.audioState().phase === 'reconnect-required') return reconnectAudio(live);
+          return undefined;
+        },
+        setMicMuted(muted: boolean) {
+          patchState(store, { micMuted: muted });
+          if (store.phase() === 'connected') live?.audio?.setMicMuted(muted);
+        },
+        setPlaybackMuted(muted: boolean) {
+          patchState(store, { playbackMuted: muted });
+          if (store.phase() === 'connected') live?.audio?.setPlaybackMuted(muted);
         },
         continueConversation() {
           if (live && store.countdownSeconds() !== undefined) noteActivity(live);

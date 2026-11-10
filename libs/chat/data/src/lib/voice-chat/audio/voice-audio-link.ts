@@ -135,6 +135,12 @@ export class VoiceAudioLink {
     if (!this.active) throw new Error('The audio connection stopped.');
   }
 
+  discardQueuedCapture(): void {
+    this.events.dropped(this.queued.length);
+    for (const block of this.queued) this.heldSamples -= block.samples.length;
+    this.queued = [];
+  }
+
   async advanceCapture(): Promise<void> {
     const current = this.capture;
     if (!this.active || !current) throw new Error('No current capture epoch.');
@@ -197,14 +203,14 @@ export class VoiceAudioLink {
     this.pendingInterruptionEpoch = undefined;
     this.unlisten?.();
     this.unlisten = undefined;
-    this.dropQueued();
+    this.discardQueuedCapture();
     this.transport.close();
   }
 
   private fail(issue: AudioLinkIssue, report?: VoiceAudioStreamControl): void {
     if (!this.active) return;
     this.failed = true;
-    this.dropQueued();
+    this.discardQueuedCapture();
     if (report) this.reporting = this.reportAndClose(report);
     else this.close();
     this.events.failed(issue);
@@ -219,11 +225,6 @@ export class VoiceAudioLink {
     } finally {
       this.close();
     }
-  }
-
-  private dropQueued(): void {
-    this.events.dropped(this.queued.length);
-    this.queued = [];
   }
 
   private async sendCapture(): Promise<void> {

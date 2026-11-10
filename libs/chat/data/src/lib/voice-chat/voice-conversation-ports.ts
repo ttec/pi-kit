@@ -67,5 +67,5 @@ export abstract class VoiceConversationAudio {
   abstract create(
     capture: VoiceSurfaceCapturePort,
     state: (state: BrowserVoiceAudioState) => void,
-  ): Pick<BrowserVoiceAudio, 'start' | 'close' | 'flushCapture' | 'reconnect'>;
+  ): Pick<BrowserVoiceAudio, 'start' | 'close' | 'flushCapture' | 'reconnect' | 'setMicMuted' | 'setPlaybackMuted'>;
 }
