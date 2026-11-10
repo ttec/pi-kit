@@ -286,8 +286,11 @@ export class App {
   }
 
   protected closeVoicePanel(): void {
+    const panel = this.bus.panel();
     this.bus.closePanel();
-    this.panelSwitcher()?.focusMenu();
+    if (panel) {
+      afterNextRender(() => this.panelSwitcher()?.focusPanelAction(panel), { injector: this.injector });
+    }
   }
 
   protected startPanelResize(event: PointerEvent): void {

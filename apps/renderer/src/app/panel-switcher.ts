@@ -2,7 +2,7 @@ import { Language, TranslocoPipe } from '@pi-kit/i18n';
 import { isLocalExecution, WORKBENCH } from '@pi-kit/api';
 import { CdkMenu, CdkMenuItemCheckbox, CdkMenuTrigger } from '@angular/cdk/menu';
 import { ChangeDetectionStrategy, Component, computed, ElementRef, inject, input, viewChild } from '@angular/core';
-import { UiStore } from '@pi-kit/data-access';
+import { UiStore, type SidePanel } from '@pi-kit/data-access';
 import { PkIcon, PkTip, PkSafeOverlay } from '@pi-kit/design-system';
 import { ThreadsStore } from '@pi-kit/threads/api';
 import { ShellStore } from './shell.store';
@@ -18,11 +18,17 @@ import { ShellStore } from './shell.store';
   host: { '[class.voice-panels]': 'voice()' },
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="panel-buttons pk-seg pk-seg-icons" role="group" [attr.aria-label]="'shell.app.sidePanel' | transloco">
+    <div
+      #panelButtons
+      class="panel-buttons pk-seg pk-seg-icons"
+      role="group"
+      [attr.aria-label]="'shell.app.sidePanel' | transloco"
+    >
       @for (action of actions(); track action.id) {
         <span [pkTip]="action.disabled ? action.unavailable : null">
           <button
             type="button"
+            [attr.data-panel-action]="action.id"
             [pkTip]="action.tip"
             [attr.aria-label]="action.label"
             [attr.aria-pressed]="bus.panel() === action.id"
@@ -73,17 +79,19 @@ import { ShellStore } from './shell.store';
     .panel-pocket {
       display: none;
     }
-    :host(.voice-panels) .panel-buttons {
-      display: none;
-    }
-    :host(.voice-panels) .panel-pocket {
-      display: inline-flex;
-    }
     @container chat-header (max-width: 720px) {
-      .panel-buttons {
+      :host(:not(.voice-panels)) .panel-buttons {
         display: none;
       }
-      .panel-pocket {
+      :host(:not(.voice-panels)) .panel-pocket {
+        display: inline-flex;
+      }
+    }
+    @container chat-header (max-width: 440px) {
+      :host(.voice-panels) .panel-buttons {
+        display: none;
+      }
+      :host(.voice-panels) .panel-pocket {
         display: inline-flex;
       }
     }
@@ -129,7 +137,15 @@ export class PanelSwitcher {
   readonly voice = input(false);
   private readonly menuButton = viewChild<ElementRef<HTMLButtonElement>>('menuButton');
 
-  focusMenu(): void {
+  private readonly panelButtons = viewChild<ElementRef<HTMLElement>>('panelButtons');
+
+  focusPanelAction(panel: SidePanel): void {
+    const group = this.panelButtons()?.nativeElement;
+    const action = group?.querySelector<HTMLButtonElement>('[data-panel-action="' + panel + '"]');
+    if (group && action && getComputedStyle(group).display !== 'none') {
+      action.focus();
+      if (action.ownerDocument.activeElement === action) return;
+    }
     this.menuButton()?.nativeElement.focus();
   }
 
@@ -145,7 +161,7 @@ export class PanelSwitcher {
       ? [
           {
             id: 'voice-profile' as const,
-            icon: 'settings-voice' as const,
+            icon: 'settings' as const,
             label: this.i18n.t('chat.voiceConversationView.controls.profile'),
             tip: this.i18n.t('chat.voiceConversationView.controls.profile'),
             disabled: false,
@@ -153,7 +169,7 @@ export class PanelSwitcher {
           },
           {
             id: 'voice-work' as const,
-            icon: 'prompt' as const,
+            icon: 'conversations' as const,
             label: this.i18n.t('threads.voiceSidebar.workThreads'),
             tip: this.i18n.t('threads.voiceSidebar.workThreads'),
             disabled: false,

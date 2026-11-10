@@ -85,16 +85,36 @@ describe('PanelSwitcher', () => {
     expect(panel()).toBeUndefined();
   });
 
-  it('offers the selected voice thread panels and no work view panels', async () => {
-    const { fixture, open } = await draw();
+  it('opens and closes the two voice panels from the icon strip and restores focus to their action', async () => {
+    const { fixture, root, trigger, open } = await draw();
     fixture.componentRef.setInput('voice', true);
     await fixture.whenStable();
+    const strip = root.querySelector<HTMLElement>('.panel-buttons')!;
+    expect(getComputedStyle(strip).display).not.toBe('none');
+    const actions = [...strip.querySelectorAll<HTMLButtonElement>('button')];
+    expect(actions.map((button) => button.getAttribute('aria-label'))).toEqual([
+      'Profile and Settings',
+      'Work Threads',
+    ]);
+    actions[1].click();
+    await fixture.whenStable();
+    expect(panel()).toBe('voice-work');
+    expect(actions[1].getAttribute('aria-pressed')).toBe('true');
+    actions[1].click();
+    await fixture.whenStable();
+    expect(panel()).toBeUndefined();
+    fixture.componentInstance.focusPanelAction('voice-work');
+    expect(document.activeElement).toBe(actions[1]);
+
     const menu = await open();
     const items = [...menu.querySelectorAll<HTMLButtonElement>('button')];
     expect(items.map((item) => item.textContent?.trim())).toEqual(['Profile and Settings', 'Work Threads']);
-    items[1].click();
+    items[0].click();
     await fixture.whenStable();
-    expect(panel()).toBe('voice-work');
+    expect(panel()).toBe('voice-profile');
+    strip.style.display = 'none';
+    fixture.componentInstance.focusPanelAction('voice-profile');
+    expect(document.activeElement).toBe(trigger);
   });
 
   it('updates the open menu and its accessible trigger when the language changes', async () => {

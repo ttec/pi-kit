@@ -21,6 +21,7 @@ export const PK_ICON_NAMES = [
   'close',
   'code',
   'comment',
+  'conversations',
   'extension',
   'eye',
   'file',
