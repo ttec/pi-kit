@@ -158,27 +158,25 @@ function render(root: HTMLElement, init: Init) {
 
   return {
     collect(): Candidate {
-      const secretChanges: Candidate['secretChanges'] = {};
+      const secretChanges: Candidate['secretChanges'] = { [modularProvider]: { action: 'keep' } };
       if (keyAction.value === 'replace' && password.value)
         secretChanges[modularProvider] = { action: 'replace', value: password.value };
       if (keyAction.value === 'clear') secretChanges[modularProvider] = { action: 'clear' };
-      const mutableConfig = { language: language.value, voice: voice.value };
-      return {
-        config: phases
+      const fixedConfig = isSavedChat
+        ? init.values.fixedConfig
+        : phases
           ? {
-              profileId: 'modular',
-              fixedConfig: {
-                stt: { model: phases.stt.value },
-                llm: { model: phases.llm.value },
-                tts: { model: phases.tts.value },
-              },
-              mutableConfig,
+              stt: { model: phases.stt.value },
+              llm: { model: phases.llm.value },
+              tts: { model: phases.tts.value },
             }
-          : {
-              profileId: liveProfileId,
-              fixedConfig: { backendModel: backendModel?.value ?? liveBackendModels[0] },
-              mutableConfig,
-            },
+          : { backendModel: backendModel?.value ?? liveBackendModels[0] };
+      return {
+        config: {
+          profileId: live ? liveProfileId : 'modular',
+          fixedConfig,
+          mutableConfig: { language: language.value, voice: voice.value },
+        },
         secretChanges,
       };
     },

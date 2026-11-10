@@ -24,11 +24,13 @@ export class VoiceSettingsAssets {
   }
 }
 
-/** Hash the exact inline bytes. Nothing else, including images, forms or child frames, may leave this document. */
+/** Hash the exact parsed inline content. The CSP confines network access and child documents. */
 export function voiceSettingsDocument(runtime: string, asset: VoiceSettingsAsset): { html: string; csp: string } {
-  const scripts = [runtime, asset.script].map((source) => source.replace(/<\/script/gi, '<\\/script'));
+  // The HTML parser folds both CRLF and lone CR to LF before checking inline CSP hashes.
+  const normalize = (source: string) => source.replace(/\r\n?/g, '\n');
+  const scripts = [runtime, asset.script].map((source) => normalize(source).replace(/<\/script/gi, '<\\/script'));
   // A style cannot terminate its raw-text element. Bundled styles do not require literal markup.
-  const style = asset.style.replaceAll('<', '\\3c ');
+  const style = normalize(asset.style).replaceAll('<', '\\3c ');
   const hash = (source: string) => `'sha256-${createHash('sha256').update(source).digest('base64')}'`;
   const csp = [
     "default-src 'none'",

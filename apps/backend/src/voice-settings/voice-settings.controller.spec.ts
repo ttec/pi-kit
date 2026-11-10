@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { VoiceSettingsAssets, voiceSettingsDocument } from './voice-settings-assets';
 import { VoiceSettingsController } from './voice-settings.controller';
@@ -25,14 +26,22 @@ describe('voice settings bootstrap', () => {
     expect(() => controller.frame('missing', response as never)).toThrow();
   });
 
-  it('hashes the exact scripts and escapes document end tags without widening CSP', () => {
-    const document = voiceSettingsDocument('window.runtime = true;', {
+  it('hashes the normalized inline scripts and styles while escaping document end tags', () => {
+    const document = voiceSettingsDocument('window.runtime = true;\r\nwindow.initialized = true;', {
       resourceId: 'test',
-      script: 'window.text = "</script><img src=https://outside.test>";',
-      style: '',
+      script: 'window.fixture = true;\rwindow.text = "</script><img src=https://outside.test>";',
+      style: 'body {\r\n  color: black;\r  --marker: "</style>";\r\n}',
     });
-    expect(document.html.match(/<script>/g)).toHaveLength(2);
-    expect(document.html).not.toContain('</script><img');
+    const scripts = [...document.html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(([, script]) => script);
+    const style = document.html.match(/<style>([\s\S]*?)<\/style>/)?.[1];
+    expect(scripts).toEqual([
+      'window.runtime = true;\nwindow.initialized = true;',
+      'window.fixture = true;\nwindow.text = "<\\/script><img src=https://outside.test>";',
+    ]);
+    expect(style).toBe('body {\n  color: black;\n  --marker: "\\3c /style>";\n}');
+    const hash = (source: string) => `'sha256-${createHash('sha256').update(source).digest('base64')}'`;
+    expect(document.csp).toContain(`script-src ${scripts.map(hash).join(' ')};`);
+    expect(document.csp).toContain(`style-src ${hash(style!)};`);
     expect(document.csp).toContain("default-src 'none'");
     expect(document.csp).toContain('sandbox allow-scripts');
     expect(document.csp).not.toContain('https:');
