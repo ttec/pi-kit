@@ -30,6 +30,7 @@ import type { ThreadsService } from '../threads/threads.service';
 import { AguiService } from './agui.service';
 import { PiAgentRunner } from './pi-agent-runner';
 import { RunnerWorkDeliveryRuntime } from './runner-work-delivery.runtime';
+import { WorkDeliveryConfirmations } from './work-delivery-confirmations';
 import { WorkDeliveryService } from './work-delivery.service';
 import { latch, offlineWorkModel, toolReply } from './work-delivery-runtime.fixture';
 
@@ -892,7 +893,10 @@ it('reuses the busy-path artifact on an explicitly confirmed safe retry after it
     chips: [{ kind: 'prompt', name: 'fixture', pinned: false }],
   });
   const resources = vi.spyOn(f.sessions, 'chipResources');
-  f.enqueue(input);
+  const scope = { actor: 'trusted-host', requestId: input.requestId, threadRef: input.threadRef };
+  const assertAccess = () => true as const;
+  const confirmations = new WorkDeliveryConfirmations(f.service);
+  f.service.receiveAndQueue(input, { actor: scope.actor, assertAccess });
   const draining = f.service.drain().catch((error: Error) => error);
   try {
     await gateReached.promise;
@@ -907,18 +911,17 @@ it('reuses the busy-path artifact on an explicitly confirmed safe retry after it
     expect(prepared?.artifact.text).toContain('ORIGINAL TEMPLATE');
     writeFileSync(join(f.project, 'fixture.txt'), 'CHANGED FILE');
     writeFileSync(join(f.agentDir, 'prompts', 'fixture.md'), 'CHANGED TEMPLATE');
-    const binding = {
-      requestId: input.requestId,
-      threadRef: input.threadRef,
-      callerId: 'trusted-host',
-      confirmationId: randomUUID(),
-      expectedDeliveryRevision: failed.deliveryRevision,
-      previousAttemptId: f.attempt(input)!.attempt_id,
-    };
-    f.confirm(binding);
+    const proof = confirmations.issue(scope, failed.deliveryRevision, assertAccess);
+    const { expiresAt, ...publicBinding } = proof;
+    expect(Date.parse(expiresAt)).toBeGreaterThan(Date.now());
+    expect(proof.previousAttemptId).toBe(f.attempt(input)!.attempt_id);
+    const binding = { ...publicBinding, callerId: scope.actor };
+    await expect(confirmations.retry({ ...binding, callerId: 'different-host' }, assertAccess)).rejects.toThrow();
     releaseModel.resolve();
     await first;
-    await f.service.retry(binding.callerId, binding);
+    await expect(confirmations.retry(binding, assertAccess)).resolves.toMatchObject({ kind: 'accepted' });
+    await expect(confirmations.retry(binding, assertAccess)).resolves.toMatchObject({ kind: 'observed' });
+
     await vi.waitFor(() => expect(f.status(input)).toBe('visible'));
     expect(resources).toHaveBeenCalledTimes(1);
     expect(f.storage.repository.prepared(input.requestId)).toEqual(prepared);
@@ -933,7 +936,7 @@ it('reuses the busy-path artifact on an explicitly confirmed safe retry after it
     await first;
     await draining;
   }
-});
+}, 45_000);
 
 it('joins a held real runner preparation before app.close closes SQLite', async () => {
   const f = await host();

@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
+import { ForbiddenException, Injectable, Optional, UnauthorizedException } from '@nestjs/common';
 import {
   CreateWorkChatCallSchema,
   CreateWorkChatReplySchema,
@@ -21,16 +21,24 @@ import {
   SetCurrentChatReplySchema,
   VOICE_ROUTING_LIMITS,
   VoiceContextFreeErrorSchema,
+  VoiceWorkAssignmentSchema,
+  compareVoiceDateTimes,
+  redactText,
   type ProjectRef,
   type VoiceChatRef,
   type ThreadRef,
   type VoiceWorkAssignment,
 } from '@pi-kit/protocol';
 import { z } from 'zod';
+import { WorkDeliveryHost } from '../agui/work-delivery-host';
+import { WorkDeliveryService } from '../agui/work-delivery.service';
 import { HistoryMetadataRepository } from '../db/history-metadata.repository';
 import { InstanceRepository } from '../db/instance.repository';
 import { MetaRepository } from '../db/meta.repository';
 import { PeersRepository } from '../db/peers.repository';
+import { RedactionService } from '../db/redaction.service';
+import { VoiceHistoryRepository } from '../db/voice-history.repository';
+import { WorkDeliveryRejected } from '../db/work-deliveries.schema';
 import type { VoicePluginAuthority } from '../db/voice-session.repository';
 import { VoiceSessionRepository } from '../db/voice-session.repository';
 import { VoiceWriteRejected } from '../db/voice-session-write-guard';
@@ -127,6 +135,10 @@ export class WorkRoutingService {
     private readonly sessions: VoiceSessionRepository,
     private readonly assignments: VoiceWorkAssignmentsRepository,
     private readonly cursorMetadata: HistoryMetadataRepository,
+    @Optional() private readonly history?: VoiceHistoryRepository,
+    @Optional() private readonly redaction?: RedactionService,
+    @Optional() private readonly delivery?: WorkDeliveryService,
+    @Optional() private readonly deliveryHost?: WorkDeliveryHost,
   ) {}
 
   async execute(value: unknown, context: WorkRoutingContext): Promise<RoutingReply> {
@@ -303,7 +315,7 @@ export class WorkRoutingService {
       throw new RoutingError('ACCESS_DENIED', 'Open the saved voice chat to read its work assignments.');
     const current = Date.now();
     const items: VoiceWorkAssignment[] = [];
-    for (const saved of this.assignments.list(source)) {
+    for (const saved of await this.assignmentActivity(source, context)) {
       const { chatRef } = saved.chat;
       let status: WorkChat['status'] | undefined;
       if (chatRef.instanceId === this.instance.instanceId) {
@@ -344,6 +356,56 @@ export class WorkRoutingService {
       return false;
     });
     return this.page(call, context, source.instanceId, visible, (item) => item.chat.chatRef, undefined, source);
+  }
+
+  private async assignmentActivity(source: VoiceChatRef, context: WorkRoutingContext): Promise<VoiceWorkAssignment[]> {
+    const saved = this.assignments.list(source);
+    const capability = this.deliveryHost?.capability();
+    if (!this.history || !this.redaction || !this.delivery || capability?.state !== 'ready') return saved;
+
+    const key = ({ instanceId, threadId }: ThreadRef) => JSON.stringify([instanceId, threadId]);
+    const activity = new Map(saved.map((assignment) => [key(assignment.chat.chatRef), assignment]));
+    const delegated = new Set<string>();
+    for (const item of this.history.handoffs(source)) {
+      this.assertAccess(context);
+      if (!item.handoff || !item.timestamp) continue;
+      const { threadRef, requestId } = item.handoff;
+      const target = key(threadRef);
+      if (delegated.has(target)) continue;
+      try {
+        const receipt = this.delivery.senderStatus(requestId, threadRef);
+        const at =
+          receipt.status === 'visible'
+            ? (receipt.queueAcceptedAt ?? receipt.visibleAt)
+            : 'queueAcceptedAt' in receipt
+              ? receipt.queueAcceptedAt
+              : undefined;
+        if (!at) continue;
+        delegated.add(target);
+        const assignment = activity.get(target);
+        const chat = assignment?.chat ?? (await this.resolveWorkChat(threadRef, context));
+        const lastSuccessfulAction =
+          assignment && compareVoiceDateTimes(assignment.lastSuccessfulAction.at, at) >= 0
+            ? assignment.lastSuccessfulAction
+            : { kind: 'handoff' as const, at };
+        const result = VoiceWorkAssignmentSchema.safeParse({
+          chat,
+          use: 'delegated',
+          isCurrent: assignment?.isCurrent ?? false,
+          lastSuccessfulAction,
+          lastHandoff: { requestId, text: redactText(item.text, this.redaction.extraPatterns()).text, at },
+        });
+        if (result.success) activity.set(target, result.data);
+      } catch (error) {
+        if (
+          !(error instanceof WorkDeliveryRejected) &&
+          (!(error instanceof RoutingError) ||
+            !['INSTANCE_UNAVAILABLE', 'NOT_FOUND', 'ACCESS_DENIED'].includes(error.code))
+        )
+          throw error;
+      }
+    }
+    return [...activity.values()];
   }
 
   private async resolveWorkChat(target: ThreadRef, context: WorkRoutingContext): Promise<WorkChat> {

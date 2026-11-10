@@ -464,6 +464,65 @@ export type DeleteSkill = {
     mtime: number;
 };
 
+export type DeliveryResult = {
+    requestId: WorkRequestId;
+    threadRef: VoiceThreadRef;
+    deliveryRevision: number;
+    receipt: 'confirmed';
+    receiptAt: VoiceDateTimeOutput;
+    status: 'unknown';
+    reason: 'AWAITING_DISPATCH';
+    retry: 'notNeeded';
+} | {
+    requestId: WorkRequestId;
+    threadRef: VoiceThreadRef;
+    deliveryRevision: number;
+    receipt: 'confirmed';
+    receiptAt: VoiceDateTimeOutput;
+    status: 'queued';
+    queueAcceptedAt: VoiceDateTimeOutput;
+    retry: 'notNeeded';
+} | {
+    requestId: WorkRequestId;
+    threadRef: VoiceThreadRef;
+    deliveryRevision: number;
+    receipt: 'confirmed';
+    receiptAt: VoiceDateTimeOutput;
+    status: 'visible';
+    queueAcceptedAt?: VoiceDateTimeOutput;
+    messageId: VoiceId;
+    visibleAt: VoiceDateTimeOutput;
+    retry: 'notNeeded';
+} | {
+    requestId: WorkRequestId;
+    threadRef: VoiceThreadRef;
+    deliveryRevision: number;
+    receipt: 'confirmed';
+    receiptAt: VoiceDateTimeOutput;
+    status: 'failed';
+    queueAcceptedAt?: VoiceDateTimeOutput;
+    reason: 'CANCELLED_BEFORE_DELIVERY' | 'SUPERSEDED' | 'REJECTED' | 'TARGET_UNAVAILABLE';
+    retry: 'sameIdAfterConfirmation' | 'notNeeded';
+} | {
+    requestId: WorkRequestId;
+    threadRef: VoiceThreadRef;
+    deliveryRevision: number;
+    receipt: 'confirmed';
+    receiptAt: VoiceDateTimeOutput;
+    status: 'unknown';
+    queueAcceptedAt?: VoiceDateTimeOutput;
+    reason: 'REPLY_LOST' | 'ATTEMPT_UNRESOLVED';
+    retry: 'blockedUnknown';
+} | {
+    requestId: WorkRequestId;
+    threadRef: VoiceThreadRef;
+    deliveryRevision: number;
+    receipt: 'notConfirmed';
+    status: 'unknown';
+    reason: 'REPLY_LOST';
+    retry: 'blockedUnknown';
+};
+
 export type DeliveryStatus = 'queued' | 'visible' | 'failed' | 'unknown';
 
 export type Diagnostics = {
@@ -743,6 +802,39 @@ export type GetChatStatusResult = {
 } | {
     chatRef: SavedVoiceChatRef;
     status: VoiceSavedChatStatus;
+};
+
+export type GetDeliveryStatusCall = {
+    v: 1;
+    callId: string;
+    op: 'getDeliveryStatus';
+    params: GetDeliveryStatusParams;
+};
+
+export type GetDeliveryStatusParams = {
+    requestId: WorkRequestId;
+    threadRef: VoiceThreadRef;
+};
+
+export type GetDeliveryStatusReply = {
+    v: 1;
+    callId: string;
+    ok: true;
+    result: GetDeliveryStatusResult;
+} | {
+    v: 1;
+    callId: string;
+    ok: false;
+    error: VoiceContextFreeError;
+};
+
+export type GetDeliveryStatusResult = {
+    found: true;
+    delivery: DeliveryResult;
+} | {
+    found: false;
+    requestId: WorkRequestId;
+    threadRef: VoiceThreadRef;
 };
 
 export type GetHistoryParams = {
@@ -2257,6 +2349,11 @@ export type Restarting = {
     restarting: true;
 };
 
+export type RetryConfirmation = {
+    confirmationId: string;
+    expectedDeliveryRevision: number;
+};
+
 export type RevertRequest = {
     file: string;
     source: 'thread' | 'worktree';
@@ -2381,6 +2478,33 @@ export type SecretsStatus = {
     cliInstallDir?: string;
     cliNeeded: boolean;
     unattended?: boolean;
+};
+
+export type SendChatMessageCall = {
+    v: 1;
+    callId: string;
+    op: 'sendChatMessage';
+    params: SendChatMessageParams;
+};
+
+export type SendChatMessageParams = {
+    target: 'current' | VoiceThreadRef;
+    requestId: WorkRequestId;
+    text: string;
+    delivery?: 'steer' | 'followUp';
+    retryConfirmation?: RetryConfirmation;
+};
+
+export type SendChatMessageReply = {
+    v: 1;
+    callId: string;
+    ok: true;
+    result: DeliveryResult;
+} | {
+    v: 1;
+    callId: string;
+    ok: false;
+    error: VoiceContextFreeError;
 };
 
 export type SessionContext = {
@@ -3826,6 +3950,21 @@ export type VoiceWorkChatStatus = {
     lastRun?: 'finished' | 'error' | 'aborted';
 };
 
+export type VoiceWorkDeliverySavedStatus = {
+    source: VoiceChatRef;
+    call: GetDeliveryStatusCall;
+};
+
+export type VoiceWorkDeliverySend = {
+    session: SessionRef;
+    call: SendChatMessageCall;
+};
+
+export type VoiceWorkDeliveryStatus = {
+    session: SessionRef;
+    call: GetDeliveryStatusCall;
+};
+
 export type VoiceWorkModelRef = {
     provider: VoiceId;
     id: VoiceId;
@@ -3843,10 +3982,141 @@ export type WatchEvent = {
     type: 'ping';
 };
 
+export type WorkAttemptId = string;
+
 export type WorkChatRef = {
     instanceId: string;
     threadId: VoiceId;
     type: 'work';
+};
+
+export type WorkDeliveryCapability = {
+    state: 'ready';
+    version: 1;
+    sha256: string;
+    operations: Array<'run' | 'status' | 'peer' | 'confirmation' | 'voice'>;
+} | {
+    state: 'blocked';
+} | {
+    state: 'unsupported';
+    reason: 'notConfigured' | 'runtimeUnsupported';
+};
+
+export type WorkDeliveryConfirmation = {
+    requestId: WorkRequestId;
+    threadRef: VoiceThreadRef;
+    confirmationId: string;
+    expectedDeliveryRevision: number;
+    previousAttemptId: WorkAttemptId | null;
+    expiresAt: VoiceDateTimeOutput;
+};
+
+export type WorkDeliveryConfirmRequest = {
+    requestId: WorkRequestId;
+    threadRef: VoiceThreadRef;
+    expectedDeliveryRevision: number;
+};
+
+export type WorkDeliveryEnvironment = {
+    instanceId: string;
+    name: string;
+    protocolVersion: 1;
+    workDelivery?: WorkDeliveryCapability;
+};
+
+export type WorkDeliveryIntake = {
+    requestId: WorkRequestId;
+    threadRef: VoiceThreadRef;
+    text: string;
+    images: Array<{
+        data: string;
+        mimeType: string;
+    }>;
+    fileRefs: Array<string>;
+    chips: Array<{
+        kind: 'skill' | 'prompt';
+        name: string;
+        pinned?: boolean;
+        scope?: string;
+    }>;
+    review?: {
+        comments: Array<{
+            id: string;
+            file: string;
+            side: 'old' | 'new';
+            line: number;
+            endLine?: number;
+            snippet: string;
+            text: string;
+        }>;
+    };
+    options: {
+        delivery: 'steer' | 'followUp';
+    };
+};
+
+export type WorkDeliveryPeerReply = {
+    v: 1;
+    callId: string;
+    owner: string;
+    result: {
+        op: 'capability';
+        capability: WorkDeliveryCapability;
+    } | {
+        op: 'target';
+        threadRef: VoiceThreadRef;
+    } | {
+        op: 'status';
+        status: GetDeliveryStatusResult;
+    } | {
+        op: 'send';
+        delivery: DeliveryResult;
+    };
+};
+
+export type WorkDeliveryPeerRequest = {
+    v: 1;
+    callId: string;
+    deadline: number;
+    command: {
+        op: 'capability';
+    } | {
+        op: 'target';
+        threadRef: VoiceThreadRef;
+    } | {
+        op: 'status';
+        actor: string;
+        requestId: WorkRequestId;
+        threadRef: VoiceThreadRef;
+    } | {
+        op: 'send';
+        actor: string;
+        requestId: WorkRequestId;
+        threadRef: VoiceThreadRef;
+        text: string;
+        delivery: 'steer' | 'followUp';
+    };
+};
+
+export type WorkDeliveryRetry = {
+    requestId: WorkRequestId;
+    threadRef: VoiceThreadRef;
+    confirmationId: string;
+    expectedDeliveryRevision: number;
+    previousAttemptId: WorkAttemptId | null;
+};
+
+export type WorkDeliveryRun = {
+    runId: string;
+    intake: WorkDeliveryIntake;
+    presentation?: {
+        a2uiCatalogAvailable: boolean;
+    };
+};
+
+export type WorkDeliveryStreamEvent = {
+    type: string;
+    [key: string]: unknown;
 };
 
 export type WorkRequestId = string;
@@ -4154,6 +4424,43 @@ export type VoiceSurfaceOpenWritable = {
 
 export type VoiceTakeoverChallengeTokenWritable = VoiceCursor;
 
+export type VoiceWorkDeliverySendWritable = {
+    handle: string;
+    session: SessionRef;
+    call: SendChatMessageCall;
+};
+
+export type VoiceWorkDeliveryStatusWritable = {
+    handle: string;
+    session: SessionRef;
+    call: GetDeliveryStatusCall;
+};
+
+export type WorkDeliveryPeerRequestWritable = {
+    v: 1;
+    callId: string;
+    deadline: number;
+    command: {
+        op: 'capability';
+    } | {
+        op: 'target';
+        threadRef: VoiceThreadRef;
+    } | {
+        op: 'status';
+        actor: string;
+        requestId: WorkRequestId;
+        threadRef: VoiceThreadRef;
+    } | {
+        op: 'send';
+        actor: string;
+        requestId: WorkRequestId;
+        threadRef: VoiceThreadRef;
+        text: string;
+        delivery: 'steer' | 'followUp';
+    };
+    proof: string;
+};
+
 export type HealthHealthData = {
     body?: never;
     path?: never;
@@ -4199,7 +4506,7 @@ export type InstanceIdentityResponses = {
     /**
      * OK
      */
-    200: Environment;
+    200: WorkDeliveryEnvironment;
 };
 
 export type InstanceIdentityResponse = InstanceIdentityResponses[keyof InstanceIdentityResponses];
@@ -7230,6 +7537,227 @@ export type GenUiSandboxFrameResponses = {
 };
 
 export type GenUiSandboxFrameResponse = GenUiSandboxFrameResponses[keyof GenUiSandboxFrameResponses];
+
+export type WorkDeliveryRunData = {
+    body: WorkDeliveryRun;
+    path?: never;
+    query?: never;
+    url: '/api/work-delivery/run';
+};
+
+export type WorkDeliveryRunErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * The caller does not have work delivery access.
+     */
+    403: Problem;
+    /**
+     * The thread is unavailable.
+     */
+    404: Problem;
+    /**
+     * Read the original request status.
+     */
+    409: Problem;
+    /**
+     * Work delivery is unavailable.
+     */
+    503: Problem;
+};
+
+export type WorkDeliveryRunError = WorkDeliveryRunErrors[keyof WorkDeliveryRunErrors];
+
+export type WorkDeliveryRunResponses = {
+    /**
+     * One `WorkDeliveryStreamEvent` per event.
+     */
+    200: string;
+};
+
+export type WorkDeliveryRunResponse = WorkDeliveryRunResponses[keyof WorkDeliveryRunResponses];
+
+export type WorkDeliveryStatusData = {
+    body: GetDeliveryStatusParams;
+    path?: never;
+    query?: never;
+    url: '/api/work-delivery/status';
+};
+
+export type WorkDeliveryStatusErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * The caller does not have work delivery access.
+     */
+    403: Problem;
+    /**
+     * The thread is unavailable.
+     */
+    404: Problem;
+    /**
+     * The work delivery status cannot be proved.
+     */
+    503: Problem;
+};
+
+export type WorkDeliveryStatusError = WorkDeliveryStatusErrors[keyof WorkDeliveryStatusErrors];
+
+export type WorkDeliveryStatusResponses = {
+    /**
+     * OK
+     */
+    200: GetDeliveryStatusResult;
+};
+
+export type WorkDeliveryStatusResponse = WorkDeliveryStatusResponses[keyof WorkDeliveryStatusResponses];
+
+export type WorkDeliveryConfirmData = {
+    body: WorkDeliveryConfirmRequest;
+    path?: never;
+    query?: never;
+    url: '/api/work-delivery/confirmation';
+};
+
+export type WorkDeliveryConfirmErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Work delivery access denied.
+     */
+    403: Problem;
+    /**
+     * The thread is unavailable.
+     */
+    404: Problem;
+    /**
+     * Retry is no longer supported by this receipt.
+     */
+    409: Problem;
+    /**
+     * Work delivery is unavailable.
+     */
+    503: Problem;
+};
+
+export type WorkDeliveryConfirmError = WorkDeliveryConfirmErrors[keyof WorkDeliveryConfirmErrors];
+
+export type WorkDeliveryConfirmResponses = {
+    /**
+     * OK
+     */
+    200: WorkDeliveryConfirmation;
+};
+
+export type WorkDeliveryConfirmResponse = WorkDeliveryConfirmResponses[keyof WorkDeliveryConfirmResponses];
+
+export type WorkDeliveryRetryData = {
+    body: WorkDeliveryRetry;
+    path?: never;
+    query?: never;
+    url: '/api/work-delivery/retry';
+};
+
+export type WorkDeliveryRetryErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Work delivery access denied.
+     */
+    403: Problem;
+    /**
+     * The thread is unavailable.
+     */
+    404: Problem;
+    /**
+     * The confirmation is no longer usable.
+     */
+    409: Problem;
+    /**
+     * Work delivery is unavailable.
+     */
+    503: Problem;
+};
+
+export type WorkDeliveryRetryError = WorkDeliveryRetryErrors[keyof WorkDeliveryRetryErrors];
+
+export type WorkDeliveryRetryResponses = {
+    /**
+     * OK
+     */
+    200: DeliveryResult;
+};
+
+export type WorkDeliveryRetryResponse = WorkDeliveryRetryResponses[keyof WorkDeliveryRetryResponses];
+
+export type WorkDeliveryPeerData = {
+    body: WorkDeliveryPeerRequestWritable;
+    path?: never;
+    query?: never;
+    url: '/api/work-delivery/peer';
+};
+
+export type WorkDeliveryPeerErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Host work permission denied.
+     */
+    403: Problem;
+    /**
+     * The work target is unavailable.
+     */
+    404: Problem;
+    /**
+     * Work identity conflict.
+     */
+    409: Problem;
+    /**
+     * The original outcome is unverified.
+     */
+    503: Problem;
+};
+
+export type WorkDeliveryPeerError = WorkDeliveryPeerErrors[keyof WorkDeliveryPeerErrors];
+
+export type WorkDeliveryPeerResponses = {
+    /**
+     * OK
+     */
+    200: WorkDeliveryPeerReply;
+};
+
+export type WorkDeliveryPeerResponse = WorkDeliveryPeerResponses[keyof WorkDeliveryPeerResponses];
 
 export type McpOverviewData = {
     body?: never;
@@ -11381,6 +11909,109 @@ export type VoiceRoutingPeerReadResponses = {
 };
 
 export type VoiceRoutingPeerReadResponse = VoiceRoutingPeerReadResponses[keyof VoiceRoutingPeerReadResponses];
+
+export type VoiceWorkDeliverySendData = {
+    body: VoiceWorkDeliverySendWritable;
+    path?: never;
+    query?: never;
+    url: '/api/voice-work-delivery/send';
+};
+
+export type VoiceWorkDeliverySendErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * The owning voice surface is unavailable.
+     */
+    403: Problem;
+    /**
+     * The voice session is unavailable.
+     */
+    503: Problem;
+};
+
+export type VoiceWorkDeliverySendError = VoiceWorkDeliverySendErrors[keyof VoiceWorkDeliverySendErrors];
+
+export type VoiceWorkDeliverySendResponses = {
+    /**
+     * OK
+     */
+    200: SendChatMessageReply;
+};
+
+export type VoiceWorkDeliverySendResponse = VoiceWorkDeliverySendResponses[keyof VoiceWorkDeliverySendResponses];
+
+export type VoiceWorkDeliverySavedStatusData = {
+    body: VoiceWorkDeliverySavedStatus;
+    path?: never;
+    query?: never;
+    url: '/api/voice-work-delivery/saved-status';
+};
+
+export type VoiceWorkDeliverySavedStatusErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type VoiceWorkDeliverySavedStatusError = VoiceWorkDeliverySavedStatusErrors[keyof VoiceWorkDeliverySavedStatusErrors];
+
+export type VoiceWorkDeliverySavedStatusResponses = {
+    /**
+     * OK
+     */
+    200: GetDeliveryStatusReply;
+};
+
+export type VoiceWorkDeliverySavedStatusResponse = VoiceWorkDeliverySavedStatusResponses[keyof VoiceWorkDeliverySavedStatusResponses];
+
+export type VoiceWorkDeliveryStatusData = {
+    body: VoiceWorkDeliveryStatusWritable;
+    path?: never;
+    query?: never;
+    url: '/api/voice-work-delivery/status';
+};
+
+export type VoiceWorkDeliveryStatusErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * The owning voice surface is unavailable.
+     */
+    403: Problem;
+    /**
+     * The voice session is unavailable.
+     */
+    503: Problem;
+};
+
+export type VoiceWorkDeliveryStatusError = VoiceWorkDeliveryStatusErrors[keyof VoiceWorkDeliveryStatusErrors];
+
+export type VoiceWorkDeliveryStatusResponses = {
+    /**
+     * OK
+     */
+    200: GetDeliveryStatusReply;
+};
+
+export type VoiceWorkDeliveryStatusResponse = VoiceWorkDeliveryStatusResponses[keyof VoiceWorkDeliveryStatusResponses];
 
 export type AttendantStatusData = {
     body?: never;

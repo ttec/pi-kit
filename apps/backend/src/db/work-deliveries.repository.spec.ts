@@ -192,6 +192,28 @@ describe('durable work register', () => {
     ).toThrow('ID_CONFLICT');
   });
 
+  it('reads a retained sender only through its saved chat and original target after ending the voice session', () => {
+    const f = fixture();
+    const voice = f.voice();
+    const other = f.voice();
+    const { requestId, threadRef } = f.envelope;
+    const { authority, original } = voice.sender;
+    f.repository.receive(f.envelope, voice.sender);
+    const endId = randomUUID();
+    voice.sessions.end(authority.session, authority.surfaceId, { endId, reason: 'hangup' });
+    voice.sessions.recover();
+    expect(voice.sessions.status(voice.ref)).toMatchObject({ state: 'failed' });
+    expect(f.repository.readVoiceSender(other.ref, requestId, () => true)).toBeUndefined();
+    expect(
+      f.repository.readVoiceSender(voice.ref, requestId, ({ threadRef: exact }) => {
+        expect(exact).toEqual(threadRef);
+        return true;
+      }),
+    ).toBe(original.callerId);
+    expect(() => f.repository.readVoiceSender(voice.ref, requestId, () => false)).toThrow();
+    expect(f.history.handoffs(voice.ref)).toMatchObject([{ handoff: { requestId, threadRef } }]);
+  });
+
   it('stores a remote sender observation separately from receiver intake and accepts authoritative revision zero once', () => {
     const f = fixture();
     const voice = f.voice();

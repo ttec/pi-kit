@@ -297,6 +297,27 @@ export class VoiceHistoryRepository {
     );
   }
 
+  handoffs(ref: VoiceChatRef) {
+    this.assertLocalChat(ref);
+    const rows = this.database.db
+      .prepare(
+        `SELECT v.item_json FROM voice_handoff_history h
+         JOIN voice_history v ON v.chat_id = h.chat_id AND v.history_seq = h.history_seq
+         WHERE h.chat_id = ? AND v.state = 'final' ORDER BY h.history_seq DESC`,
+      )
+      .iterate(ref.voiceChatId) as Iterable<{ item_json: string }>;
+    return Array.from(rows, ({ item_json }) => HistoryItemSchema.parse(JSON.parse(item_json)));
+  }
+
+  hasHandoff(ref: VoiceChatRef, requestId: string): boolean {
+    this.assertLocalChat(ref);
+    return Boolean(
+      this.database.db
+        .prepare('SELECT 1 FROM voice_handoff_history WHERE chat_id = ? AND request_id = ?')
+        .get(ref.voiceChatId, requestId),
+    );
+  }
+
   /** T17 calls on its intake transaction. Safe presentation only; operational payload remains in its ledger. */
   appendHandoff(connection: Database.Database, authority: VoicePluginAuthority, input: unknown) {
     const accepted = handoffSchema.parse(input);

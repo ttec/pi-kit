@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AguiModule } from '../agui/agui.module';
 import { DbModule } from '../db/db.module';
 import { VoiceWorkAssignmentsRepository } from '../db/voice-work-assignments.repository';
 import { PeersModule } from '../peers/peers.module';
@@ -25,11 +26,13 @@ import { VoiceCatalogController } from './voice-catalog.controller';
 import { VoiceCatalogService } from './voice-catalog.service';
 import { VoiceCurrentWorkHistory } from './voice-current-work-history';
 import { VoiceRoutingController } from './voice-routing.controller';
+import { VoiceWorkDelivery } from './voice-work-delivery';
+import { VoiceWorkDeliveryController } from './voice-work-delivery.controller';
 import { WorkRoutingService } from './work-routing.service';
 import { PipecatSettingsRegistration } from './pipecat-settings-registration';
 
 @Module({
-  imports: [DbModule, SecretsModule, VoiceSettingsModule, ThreadsModule, PeersModule],
+  imports: [AguiModule, DbModule, SecretsModule, VoiceSettingsModule, ThreadsModule, PeersModule],
   controllers: [
     VoiceConfigController,
     VoiceLiveController,
@@ -37,6 +40,7 @@ import { PipecatSettingsRegistration } from './pipecat-settings-registration';
     AudioSessionController,
     VoiceCatalogController,
     VoiceRoutingController,
+    VoiceWorkDeliveryController,
   ],
   providers: [
     VoicePluginRegistry,
@@ -53,6 +57,7 @@ import { PipecatSettingsRegistration } from './pipecat-settings-registration';
     VoiceCatalogService,
     VoiceWorkAssignmentsRepository,
     VoiceCurrentWorkHistory,
+    VoiceWorkDelivery,
     WorkRoutingService,
     PipecatSettingsRegistration,
     { provide: HISTORY_APPLICATION_READER, useExisting: VoiceHistoryReaderService },

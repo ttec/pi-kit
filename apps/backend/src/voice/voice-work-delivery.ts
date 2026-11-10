@@ -1,0 +1,352 @@
+import {
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+  ServiceUnavailableException,
+  type OnModuleDestroy,
+} from '@nestjs/common';
+import {
+  GetDeliveryStatusReplySchema,
+  SendChatMessageReplySchema,
+  VOICE_CONTRACT_HASHES,
+  type DeliveryResult,
+  type GetDeliveryStatusCallSchema,
+  type GetDeliveryStatusResult,
+  type SendChatMessageCallSchema,
+  type ThreadRef,
+  type VoiceContextFreeError,
+  type VoiceChatRef,
+  type WorkIntakeEnvelope,
+} from '@pi-kit/protocol';
+import type { z } from 'zod';
+import { WorkDeliveryHost } from '../agui/work-delivery-host';
+import { sameWorkTarget, WorkPeerDelivery } from '../agui/work-peer-delivery';
+import { WorkDeliveryService } from '../agui/work-delivery.service';
+import {
+  type ReceiverScope,
+  WorkDeliveryRejected,
+  workHash,
+  workJson,
+  type WorkGuard,
+} from '../db/work-deliveries.schema';
+import { type WorkSender } from '../db/work-deliveries.repository';
+import { VoiceSessionRepository, type VoicePluginAuthority } from '../db/voice-session.repository';
+import { VoiceWriteRejected } from '../db/voice-session-write-guard';
+import { VoiceWorkAssignmentsRepository } from '../db/voice-work-assignments.repository';
+import type { VoiceRuntimeLease } from './voice-live.service';
+
+type Send = z.output<typeof SendChatMessageCallSchema>;
+type Status = z.output<typeof GetDeliveryStatusCallSchema>;
+type GetDeliveryStatusReply = z.output<typeof GetDeliveryStatusReplySchema>;
+type SendChatMessageReply = z.output<typeof SendChatMessageReplySchema>;
+type ReceiptAccess = {
+  sourceInstanceId: string;
+  actor: string;
+  signal: AbortSignal;
+  assertCurrent(): void;
+};
+type VoiceDeliveryAccess = ReceiptAccess & { authority: VoicePluginAuthority };
+const digest = VOICE_CONTRACT_HASHES.find(({ name }) => name === 'C-D')?.sha256;
+
+@Injectable()
+export class VoiceWorkDelivery implements OnModuleDestroy {
+  private readonly shutdown = new AbortController();
+  private readonly outbound = new Set<Promise<unknown>>();
+
+  constructor(
+    private readonly host: WorkDeliveryHost,
+    private readonly delivery: WorkDeliveryService,
+    private readonly peers: WorkPeerDelivery,
+    private readonly assignments: VoiceWorkAssignmentsRepository,
+    private readonly sessions: VoiceSessionRepository,
+  ) {}
+
+  async send(lease: VoiceRuntimeLease, signal: AbortSignal, call: Send): Promise<SendChatMessageReply> {
+    try {
+      this.host.assertAvailable();
+      const access = this.authorize(lease, signal);
+      const { requestId, target: selectedTarget, text, delivery, retryConfirmation } = call.params;
+      if (retryConfirmation) return this.sendFailure(call, 'UNSUPPORTED_OPTION', 'Use a workbench-confirmed retry.');
+      const original = this.delivery.readOriginalSender(requestId, access.actor, this.retainedGuard(access, requestId));
+      if (original) {
+        if (
+          workJson(original.original.selectedTarget) !== workJson(selectedTarget) ||
+          original.intake.text !== text ||
+          original.intake.options.delivery !== delivery
+        )
+          throw new ConflictException('Work request identity is already in use.');
+        const status = await this.readStatus(access, requestId, original.intake.threadRef);
+        if (!status.found) throw new ServiceUnavailableException('The original work receipt is unverified.');
+        return SendChatMessageReplySchema.parse({ v: 1, callId: call.callId, ok: true, result: status.delivery });
+      }
+
+      const source = access.authority.session.voiceChatRef;
+      const target = selectedTarget === 'current' ? this.assignments.current(source)?.chat.chatRef : selectedTarget;
+      if (!target) throw new NotFoundException('Select a work chat first.');
+      const threadRef = { instanceId: target.instanceId, threadId: target.threadId };
+      const assertSelected = () => {
+        if (selectedTarget === 'current') {
+          const current = this.assignments.current(source)?.chat.chatRef;
+          if (!current || !sameWorkTarget(threadRef, current))
+            throw new ForbiddenException('The current work target changed.');
+        }
+      };
+      const sender: WorkSender = { original: { callerId: access.actor, selectedTarget }, authority: access.authority };
+      const intake = { requestId, threadRef, text, options: { delivery }, images: [], fileRefs: [], chips: [] };
+      let result: DeliveryResult;
+      if (threadRef.instanceId === source.instanceId) {
+        const admitted = this.delivery.receiveAndQueue(intake, {
+          actor: access.actor,
+          sender,
+          assertAccess: this.targetGuard(access, requestId, threadRef, assertSelected),
+        });
+        if (admitted.kind === 'accepted') this.host.wake();
+        result = admitted.delivery;
+      } else {
+        result = await this.sendRemote(access, sender, intake, assertSelected);
+      }
+      return SendChatMessageReplySchema.parse({ v: 1, callId: call.callId, ok: true, result });
+    } catch (error) {
+      const { code, message } = this.failure(error);
+      return this.sendFailure(call, code, message);
+    }
+  }
+
+  async status(lease: VoiceRuntimeLease, signal: AbortSignal, call: Status): Promise<GetDeliveryStatusReply> {
+    try {
+      this.host.assertAvailable();
+      const access = this.authorize(lease, signal);
+      const { requestId, threadRef } = call.params;
+      const original = this.delivery.readOriginalSender(requestId, access.actor, this.retainedGuard(access, requestId));
+      if (!original || !sameWorkTarget(original.intake.threadRef, threadRef))
+        throw new ServiceUnavailableException('The original work receipt is unverified.');
+      const result = await this.readStatus(access, requestId, threadRef);
+      return GetDeliveryStatusReplySchema.parse({ v: 1, callId: call.callId, ok: true, result });
+    } catch (error) {
+      return GetDeliveryStatusReplySchema.parse({ v: 1, callId: call.callId, ok: false, error: this.failure(error) });
+    }
+  }
+
+  async savedStatus(
+    source: VoiceChatRef,
+    signal: AbortSignal,
+    assertOwner: () => void,
+    call: Status,
+  ): Promise<GetDeliveryStatusReply> {
+    try {
+      const { requestId, threadRef } = call.params;
+      const assertCurrent = () => {
+        signal.throwIfAborted();
+        this.shutdown.signal.throwIfAborted();
+        assertOwner();
+      };
+      assertCurrent();
+      this.host.assertAvailable();
+      const actor = this.delivery.readVoiceSender(source, requestId, (scope) => {
+        assertCurrent();
+        if (scope.requestId !== requestId || !sameWorkTarget(scope.threadRef, threadRef))
+          throw new ForbiddenException();
+        return true;
+      });
+      if (!actor) throw new ServiceUnavailableException('The original work receipt is unverified.');
+      const result = await this.readStatus(
+        { sourceInstanceId: source.instanceId, actor, signal, assertCurrent },
+        requestId,
+        threadRef,
+      );
+      return GetDeliveryStatusReplySchema.parse({ v: 1, callId: call.callId, ok: true, result });
+    } catch (error) {
+      return GetDeliveryStatusReplySchema.parse({ v: 1, callId: call.callId, ok: false, error: this.failure(error) });
+    }
+  }
+
+  async onModuleDestroy(): Promise<void> {
+    this.shutdown.abort();
+    await Promise.allSettled([...this.outbound]);
+  }
+
+  private authorize(lease: VoiceRuntimeLease, signal: AbortSignal): VoiceDeliveryAccess {
+    const assertCurrent = () => {
+      signal.throwIfAborted();
+      this.shutdown.signal.throwIfAborted();
+      lease.assertCurrent();
+    };
+    assertCurrent();
+    const authority = this.sessions.binding(lease.session);
+    if (authority.surfaceId !== lease.surfaceId) throw new VoiceWriteRejected('stale');
+    const actor = workHash(workJson(['pi-kit:voice-work-actor:v1', lease.principalId, authority]));
+    return { authority, sourceInstanceId: authority.session.voiceChatRef.instanceId, actor, signal, assertCurrent };
+  }
+
+  private assertLocalTarget(target: ThreadRef): void {
+    if (!this.host.ownsWorkTarget(target)) throw new NotFoundException('The work chat is unavailable.');
+  }
+
+  private retainedGuard(access: ReceiptAccess, requestId: string): WorkGuard<ReceiverScope> {
+    return (scope) => {
+      access.assertCurrent();
+      if (scope.actor !== access.actor || scope.requestId !== requestId) throw new ForbiddenException();
+      if (scope.threadRef.instanceId === access.sourceInstanceId) this.assertLocalTarget(scope.threadRef);
+      return true;
+    };
+  }
+
+  private targetGuard(
+    access: ReceiptAccess,
+    requestId: string,
+    threadRef: ThreadRef,
+    extra?: () => void,
+  ): WorkGuard<ReceiverScope> {
+    const retained = this.retainedGuard(access, requestId);
+    return (scope) => {
+      retained(scope);
+      extra?.();
+      if (!sameWorkTarget(threadRef, scope.threadRef)) throw new ForbiddenException();
+      return true;
+    };
+  }
+
+  private async sendRemote(
+    access: VoiceDeliveryAccess,
+    sender: WorkSender,
+    intake: WorkIntakeEnvelope,
+    assertSelected: () => void,
+  ): Promise<DeliveryResult> {
+    const {
+      requestId,
+      threadRef,
+      text,
+      options: { delivery },
+    } = intake;
+    const owner = threadRef.instanceId;
+    const pinned = this.peers.pin(owner);
+    const preflight = () => {
+      access.assertCurrent();
+      assertSelected();
+      pinned();
+    };
+    const signal = AbortSignal.any([access.signal, this.shutdown.signal, AbortSignal.timeout(6000)]);
+    const cap = await this.peers.call(owner, { op: 'capability' }, preflight, signal);
+    if (
+      cap.op !== 'capability' ||
+      cap.capability.state !== 'ready' ||
+      cap.capability.sha256 !== digest ||
+      !cap.capability.operations.includes('peer')
+    )
+      throw new ServiceUnavailableException('The paired owner has no verified delivery capability.');
+    const target = await this.peers.call(owner, { op: 'target', threadRef }, preflight, signal);
+    if (target.op !== 'target' || !sameWorkTarget(target.threadRef, threadRef)) throw new ForbiddenException();
+    preflight();
+    this.host.assertAvailable();
+    const accepted = this.delivery.prepareSenderOnce(
+      intake,
+      sender,
+      this.targetGuard(access, requestId, threadRef, preflight),
+    );
+    if (accepted.kind === 'observed') {
+      const status = await this.readStatus(access, requestId, threadRef);
+      return status.found ? status.delivery : accepted.delivery;
+    }
+
+    // Durable acceptance transfers the outbound work to this host, independently of the voice or HTTP lifetime.
+    const dispatch = this.dispatchRemote(owner, { requestId, threadRef, text, delivery, actor: access.actor }, pinned);
+    this.outbound.add(dispatch);
+    try {
+      return (await dispatch) ?? accepted.delivery;
+    } finally {
+      this.outbound.delete(dispatch);
+    }
+  }
+
+  private async dispatchRemote(
+    owner: string,
+    command: { requestId: string; threadRef: ThreadRef; text: string; delivery: 'steer' | 'followUp'; actor: string },
+    pinned: () => void,
+  ): Promise<DeliveryResult | undefined> {
+    try {
+      const current = () => {
+        this.shutdown.signal.throwIfAborted();
+        pinned();
+      };
+      const result = await this.peers.call(
+        owner,
+        { op: 'send', ...command },
+        current,
+        AbortSignal.any([this.shutdown.signal, AbortSignal.timeout(6000)]),
+      );
+      if (
+        result.op !== 'send' ||
+        result.delivery.requestId !== command.requestId ||
+        !sameWorkTarget(result.delivery.threadRef, command.threadRef)
+      )
+        return undefined;
+      current();
+      return this.delivery.observeSender(result.delivery);
+    } catch {
+      return undefined;
+    }
+  }
+
+  private async readStatus(
+    access: ReceiptAccess,
+    requestId: string,
+    threadRef: ThreadRef,
+  ): Promise<GetDeliveryStatusResult> {
+    if (threadRef.instanceId === access.sourceInstanceId) {
+      return this.delivery.statusForCaller(
+        { actor: access.actor, requestId, threadRef },
+        this.targetGuard(access, requestId, threadRef),
+      );
+    }
+    const pinned = this.peers.pin(threadRef.instanceId);
+    const current = () => {
+      access.assertCurrent();
+      pinned();
+    };
+    const reply = await this.peers.call(
+      threadRef.instanceId,
+      { op: 'status', requestId, threadRef, actor: access.actor },
+      current,
+      AbortSignal.any([access.signal, this.shutdown.signal, AbortSignal.timeout(6000)]),
+    );
+    current();
+    if (
+      reply.op !== 'status' ||
+      !reply.status.found ||
+      reply.status.delivery.requestId !== requestId ||
+      !sameWorkTarget(reply.status.delivery.threadRef, threadRef)
+    )
+      throw new ServiceUnavailableException('The original work receipt is unverified.');
+    return { found: true, delivery: this.delivery.observeSender(reply.status.delivery) };
+  }
+
+  private sendFailure(call: Send, code: VoiceContextFreeError['code'], message: string): SendChatMessageReply {
+    return SendChatMessageReplySchema.parse({
+      v: 1,
+      callId: call.callId,
+      ok: false,
+      error: { code, message, recovery: 'none' },
+    });
+  }
+
+  private failure(error: unknown): VoiceContextFreeError {
+    if (error instanceof VoiceWriteRejected)
+      return { code: 'SESSION_STALE', message: 'The voice session changed.', recovery: 'refreshSession' };
+    if (error instanceof ForbiddenException)
+      return { code: 'ACCESS_DENIED', message: 'The work action is not authorized.', recovery: 'none' };
+    if (error instanceof NotFoundException)
+      return { code: 'NOT_FOUND', message: 'Select an accessible work chat.', recovery: 'none' };
+    if (error instanceof ConflictException || (error instanceof WorkDeliveryRejected && error.code === 'ID_CONFLICT'))
+      return {
+        code: 'ID_CONFLICT',
+        message: 'This work request already has a different binding.',
+        recovery: 'checkDelivery',
+      };
+    return {
+      code: 'INSTANCE_UNAVAILABLE',
+      message: 'The original work outcome could not be confirmed.',
+      recovery: 'checkDelivery',
+    };
+  }
+}

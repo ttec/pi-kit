@@ -12,6 +12,8 @@ import {
   WorkspaceSchema,
   CHAT_HISTORY_LIMITS,
   VOICE_ROUTING_LIMITS,
+  WORK_DELIVERY_LIMITS,
+  type WorkDeliveryPeerRequest,
   type Workspace,
 } from '@pi-kit/protocol';
 import { z } from 'zod';
@@ -50,7 +52,12 @@ export class PeerProxy {
   }
 
   private static authenticatedPath(path: string): boolean {
-    return path.startsWith('/api/chat-history/') || path.startsWith('/api/voice-routing/peer-');
+    const route = path.split('?')[0];
+    return (
+      route.startsWith('/api/chat-history/') ||
+      route.startsWith('/api/voice-routing/peer-') ||
+      /^\/api\/work-delivery\/(?:run|status|confirmation|retry|peer)\/?$/i.test(route)
+    );
   }
 
   private static body(req: Request): Buffer | undefined {
@@ -250,6 +257,24 @@ export class PeerProxy {
     );
   }
 
+  workDelivery(
+    peerId: string,
+    value: WorkDeliveryPeerRequest,
+    assertCurrent: () => void,
+    signal?: AbortSignal,
+  ): Promise<{ status: number; value: unknown }> {
+    return this.boundedRead(
+      '/api/work-delivery/peer',
+      WORK_DELIVERY_LIMITS.controlBytes,
+      peerId,
+      undefined,
+      value,
+      assertCurrent,
+      signal,
+      value.command.op !== 'send',
+    );
+  }
+
   private async boundedRead(
     path: string,
     limit: number,
@@ -258,6 +283,7 @@ export class PeerProxy {
     value: unknown,
     assertCurrent: () => void,
     signal?: AbortSignal,
+    replayable = true,
   ): Promise<{ status: number; value: unknown }> {
     PeerProxy.checked(path, 'POST');
     assertCurrent();
@@ -271,7 +297,7 @@ export class PeerProxy {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: Buffer.from(JSON.stringify(value)),
-        replayable: true,
+        replayable,
         signal: signal ? AbortSignal.any([signal, controller.signal]) : controller.signal,
       });
       assertCurrent();

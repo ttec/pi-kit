@@ -11,7 +11,7 @@ tags: []
 paths:
   /api/health:
     get:
-      description: Answers that the backend is up, with the id of this process and when it started, and whether this backend runs background agents (a second backend on the same data folder does not). A client that sees the boot id change knows the backend restarted.
+      description: Answers that the backend is up, with the id of this process and when it started, and whether this backend runs background agents. A second backend using the same data directory is refused at startup. A client that sees the boot id change knows the backend restarted.
       operationId: Health_health
       parameters: []
       responses:
@@ -42,7 +42,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Environment'
+                $ref: '#/components/schemas/WorkDeliveryEnvironment'
         '401':
           description: The bearer token is missing or wrong.
           content:
@@ -3452,6 +3452,288 @@ paths:
       tags:
         - agui
       security: []
+  /api/work-delivery/run:
+    post:
+      operationId: WorkDelivery_run
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WorkDeliveryRun'
+      responses:
+        '200':
+          description: The ordinary CopilotKit AG-UI run stream.
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                description: One `WorkDeliveryStreamEvent` per event.
+                x-line-schema:
+                  $ref: '#/components/schemas/WorkDeliveryStreamEvent'
+        '400':
+          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: The bearer token is missing or wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: The caller does not have work delivery access.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The thread is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Read the original request status.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Work delivery is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: Submit a durable work composer message and observe the existing run stream
+      tags:
+        - work delivery
+      x-remote: true
+  /api/work-delivery/status:
+    post:
+      operationId: WorkDelivery_status
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GetDeliveryStatusParams'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GetDeliveryStatusResult'
+        '400':
+          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: The bearer token is missing or wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: The caller does not have work delivery access.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The thread is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: The work delivery status cannot be proved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: Read the exact original work delivery status
+      tags:
+        - work delivery
+      x-remote: true
+  /api/work-delivery/confirmation:
+    post:
+      operationId: WorkDelivery_confirm
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WorkDeliveryConfirmRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkDeliveryConfirmation'
+        '400':
+          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: The bearer token is missing or wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Work delivery access denied.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The thread is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Retry is no longer supported by this receipt.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Work delivery is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: Confirm one explicitly requested retry after proven non-delivery
+      tags:
+        - work delivery
+      x-remote: true
+  /api/work-delivery/retry:
+    post:
+      operationId: WorkDelivery_retry
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WorkDeliveryRetry'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveryResult'
+        '400':
+          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: The bearer token is missing or wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Work delivery access denied.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The thread is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: The confirmation is no longer usable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Work delivery is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: Apply one workbench-confirmed retry to the original request
+      tags:
+        - work delivery
+      x-remote: true
+  /api/work-delivery/peer:
+    post:
+      operationId: WorkDelivery_peer
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WorkDeliveryPeerRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkDeliveryPeerReply'
+        '400':
+          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: The bearer token is missing or wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Host work permission denied.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The work target is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Work identity conflict.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: The original outcome is unverified.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: Execute a bounded and signed work operation from an authorized reciprocal host
+      tags:
+        - work delivery
+      x-remote: true
   /api/mcp:
     get:
       description: Lists the MCP servers of pi's configuration and, with `thread`, their connection state in that thread's session.
@@ -8191,6 +8473,126 @@ paths:
       tags:
         - voice routing
       x-remote: true
+  /api/voice-work-delivery/send:
+    post:
+      operationId: VoiceWorkDelivery_send
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VoiceWorkDeliverySend'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SendChatMessageReply'
+        '400':
+          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: The bearer token is missing or wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: The owning voice surface is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: The voice session is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: Send a work message explicitly authorized by the current desktop voice user
+      tags:
+        - voice work delivery
+  /api/voice-work-delivery/saved-status:
+    post:
+      operationId: VoiceWorkDelivery_savedStatus
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VoiceWorkDeliverySavedStatus'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GetDeliveryStatusReply'
+        '400':
+          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: The bearer token is missing or wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: Read an original work receipt from its saved local voice chat
+      tags:
+        - voice work delivery
+  /api/voice-work-delivery/status:
+    post:
+      operationId: VoiceWorkDelivery_status
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VoiceWorkDeliveryStatus'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GetDeliveryStatusReply'
+        '400':
+          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: The bearer token is missing or wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: The owning voice surface is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: The voice session is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: Read an explicit work request from the voice surface that authorized it
+      tags:
+        - voice work delivery
   /api/attendant:
     get:
       description: Returns the attendant's settings, what it did (newest first, with cost), today's spending and whether the cap is reached.
@@ -12141,6 +12543,243 @@ components:
       required:
         - mtime
       additionalProperties: false
+    DeliveryResult:
+      anyOf:
+        - type: object
+          properties:
+            requestId:
+              $ref: '#/components/schemas/WorkRequestId'
+            threadRef:
+              $ref: '#/components/schemas/VoiceThreadRef'
+            deliveryRevision:
+              type: integer
+              minimum: 0
+              maximum: 9007199254740991
+            receipt:
+              type: string
+              enum:
+                - confirmed
+            receiptAt:
+              $ref: '#/components/schemas/VoiceDateTimeOutput'
+            status:
+              type: string
+              enum:
+                - unknown
+            reason:
+              type: string
+              enum:
+                - AWAITING_DISPATCH
+            retry:
+              type: string
+              enum:
+                - notNeeded
+          required:
+            - requestId
+            - threadRef
+            - deliveryRevision
+            - receipt
+            - receiptAt
+            - status
+            - reason
+            - retry
+          additionalProperties: false
+        - type: object
+          properties:
+            requestId:
+              $ref: '#/components/schemas/WorkRequestId'
+            threadRef:
+              $ref: '#/components/schemas/VoiceThreadRef'
+            deliveryRevision:
+              type: integer
+              minimum: 0
+              maximum: 9007199254740991
+            receipt:
+              type: string
+              enum:
+                - confirmed
+            receiptAt:
+              $ref: '#/components/schemas/VoiceDateTimeOutput'
+            status:
+              type: string
+              enum:
+                - queued
+            queueAcceptedAt:
+              $ref: '#/components/schemas/VoiceDateTimeOutput'
+            retry:
+              type: string
+              enum:
+                - notNeeded
+          required:
+            - requestId
+            - threadRef
+            - deliveryRevision
+            - receipt
+            - receiptAt
+            - status
+            - queueAcceptedAt
+            - retry
+          additionalProperties: false
+        - type: object
+          properties:
+            requestId:
+              $ref: '#/components/schemas/WorkRequestId'
+            threadRef:
+              $ref: '#/components/schemas/VoiceThreadRef'
+            deliveryRevision:
+              type: integer
+              minimum: 0
+              maximum: 9007199254740991
+            receipt:
+              type: string
+              enum:
+                - confirmed
+            receiptAt:
+              $ref: '#/components/schemas/VoiceDateTimeOutput'
+            status:
+              type: string
+              enum:
+                - visible
+            queueAcceptedAt:
+              $ref: '#/components/schemas/VoiceDateTimeOutput'
+            messageId:
+              $ref: '#/components/schemas/VoiceId'
+            visibleAt:
+              $ref: '#/components/schemas/VoiceDateTimeOutput'
+            retry:
+              type: string
+              enum:
+                - notNeeded
+          required:
+            - requestId
+            - threadRef
+            - deliveryRevision
+            - receipt
+            - receiptAt
+            - status
+            - messageId
+            - visibleAt
+            - retry
+          additionalProperties: false
+        - type: object
+          properties:
+            requestId:
+              $ref: '#/components/schemas/WorkRequestId'
+            threadRef:
+              $ref: '#/components/schemas/VoiceThreadRef'
+            deliveryRevision:
+              type: integer
+              minimum: 0
+              maximum: 9007199254740991
+            receipt:
+              type: string
+              enum:
+                - confirmed
+            receiptAt:
+              $ref: '#/components/schemas/VoiceDateTimeOutput'
+            status:
+              type: string
+              enum:
+                - failed
+            queueAcceptedAt:
+              $ref: '#/components/schemas/VoiceDateTimeOutput'
+            reason:
+              type: string
+              enum:
+                - CANCELLED_BEFORE_DELIVERY
+                - SUPERSEDED
+                - REJECTED
+                - TARGET_UNAVAILABLE
+            retry:
+              type: string
+              enum:
+                - sameIdAfterConfirmation
+                - notNeeded
+          required:
+            - requestId
+            - threadRef
+            - deliveryRevision
+            - receipt
+            - receiptAt
+            - status
+            - reason
+            - retry
+          additionalProperties: false
+        - type: object
+          properties:
+            requestId:
+              $ref: '#/components/schemas/WorkRequestId'
+            threadRef:
+              $ref: '#/components/schemas/VoiceThreadRef'
+            deliveryRevision:
+              type: integer
+              minimum: 0
+              maximum: 9007199254740991
+            receipt:
+              type: string
+              enum:
+                - confirmed
+            receiptAt:
+              $ref: '#/components/schemas/VoiceDateTimeOutput'
+            status:
+              type: string
+              enum:
+                - unknown
+            queueAcceptedAt:
+              $ref: '#/components/schemas/VoiceDateTimeOutput'
+            reason:
+              type: string
+              enum:
+                - REPLY_LOST
+                - ATTEMPT_UNRESOLVED
+            retry:
+              type: string
+              enum:
+                - blockedUnknown
+          required:
+            - requestId
+            - threadRef
+            - deliveryRevision
+            - receipt
+            - receiptAt
+            - status
+            - reason
+            - retry
+          additionalProperties: false
+        - type: object
+          properties:
+            requestId:
+              $ref: '#/components/schemas/WorkRequestId'
+            threadRef:
+              $ref: '#/components/schemas/VoiceThreadRef'
+            deliveryRevision:
+              type: integer
+              minimum: 0
+              maximum: 9007199254740991
+            receipt:
+              type: string
+              enum:
+                - notConfirmed
+            status:
+              type: string
+              enum:
+                - unknown
+            reason:
+              type: string
+              enum:
+                - REPLY_LOST
+            retry:
+              type: string
+              enum:
+                - blockedUnknown
+          required:
+            - requestId
+            - threadRef
+            - deliveryRevision
+            - receipt
+            - status
+            - reason
+            - retry
+          additionalProperties: false
     DeliveryStatus:
       type: string
       enum:
@@ -13057,6 +13696,115 @@ components:
           required:
             - chatRef
             - status
+          additionalProperties: false
+    GetDeliveryStatusCall:
+      type: object
+      properties:
+        v:
+          type: number
+          enum:
+            - 1
+        callId:
+          type: string
+          format: uuid
+          pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+        op:
+          type: string
+          enum:
+            - getDeliveryStatus
+        params:
+          $ref: '#/components/schemas/GetDeliveryStatusParams'
+      required:
+        - v
+        - callId
+        - op
+        - params
+      additionalProperties: false
+    GetDeliveryStatusParams:
+      type: object
+      properties:
+        requestId:
+          $ref: '#/components/schemas/WorkRequestId'
+        threadRef:
+          $ref: '#/components/schemas/VoiceThreadRef'
+      required:
+        - requestId
+        - threadRef
+      additionalProperties: false
+    GetDeliveryStatusReply:
+      oneOf:
+        - type: object
+          properties:
+            v:
+              type: number
+              enum:
+                - 1
+            callId:
+              type: string
+              format: uuid
+              pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+            ok:
+              type: boolean
+              enum:
+                - true
+            result:
+              $ref: '#/components/schemas/GetDeliveryStatusResult'
+          required:
+            - v
+            - callId
+            - ok
+            - result
+          additionalProperties: false
+        - type: object
+          properties:
+            v:
+              type: number
+              enum:
+                - 1
+            callId:
+              type: string
+              format: uuid
+              pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+            ok:
+              type: boolean
+              enum:
+                - false
+            error:
+              $ref: '#/components/schemas/VoiceContextFreeError'
+          required:
+            - v
+            - callId
+            - ok
+            - error
+          additionalProperties: false
+    GetDeliveryStatusResult:
+      oneOf:
+        - type: object
+          properties:
+            found:
+              type: boolean
+              enum:
+                - true
+            delivery:
+              $ref: '#/components/schemas/DeliveryResult'
+          required:
+            - found
+            - delivery
+          additionalProperties: false
+        - type: object
+          properties:
+            found:
+              type: boolean
+              enum:
+                - false
+            requestId:
+              $ref: '#/components/schemas/WorkRequestId'
+            threadRef:
+              $ref: '#/components/schemas/VoiceThreadRef'
+          required:
+            - found
+            - requestId
+            - threadRef
           additionalProperties: false
     GetHistoryParams:
       type: object
@@ -17926,6 +18674,21 @@ components:
       required:
         - restarting
       additionalProperties: false
+    RetryConfirmation:
+      type: object
+      properties:
+        confirmationId:
+          type: string
+          format: uuid
+          pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+        expectedDeliveryRevision:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+      required:
+        - confirmationId
+        - expectedDeliveryRevision
+      additionalProperties: false
     RevertRequest:
       type: object
       properties:
@@ -18317,6 +19080,103 @@ components:
         - cliOnPath
         - cliNeeded
       additionalProperties: false
+    SendChatMessageCall:
+      type: object
+      properties:
+        v:
+          type: number
+          enum:
+            - 1
+        callId:
+          type: string
+          format: uuid
+          pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+        op:
+          type: string
+          enum:
+            - sendChatMessage
+        params:
+          $ref: '#/components/schemas/SendChatMessageParams'
+      required:
+        - v
+        - callId
+        - op
+        - params
+      additionalProperties: false
+    SendChatMessageParams:
+      type: object
+      properties:
+        target:
+          anyOf:
+            - type: string
+              enum:
+                - current
+            - $ref: '#/components/schemas/VoiceThreadRef'
+        requestId:
+          $ref: '#/components/schemas/WorkRequestId'
+        text:
+          type: string
+          minLength: 1
+          maxLength: 65536
+        delivery:
+          default: steer
+          type: string
+          enum:
+            - steer
+            - followUp
+        retryConfirmation:
+          $ref: '#/components/schemas/RetryConfirmation'
+      required:
+        - target
+        - requestId
+        - text
+      additionalProperties: false
+    SendChatMessageReply:
+      oneOf:
+        - type: object
+          properties:
+            v:
+              type: number
+              enum:
+                - 1
+            callId:
+              type: string
+              format: uuid
+              pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+            ok:
+              type: boolean
+              enum:
+                - true
+            result:
+              $ref: '#/components/schemas/DeliveryResult'
+          required:
+            - v
+            - callId
+            - ok
+            - result
+          additionalProperties: false
+        - type: object
+          properties:
+            v:
+              type: number
+              enum:
+                - 1
+            callId:
+              type: string
+              format: uuid
+              pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+            ok:
+              type: boolean
+              enum:
+                - false
+            error:
+              $ref: '#/components/schemas/VoiceContextFreeError'
+          required:
+            - v
+            - callId
+            - ok
+            - error
+          additionalProperties: false
     SessionContext:
       type: object
       properties:
@@ -23283,6 +24143,51 @@ components:
         - runActive
         - queuedCount
       additionalProperties: false
+    VoiceWorkDeliverySavedStatus:
+      type: object
+      properties:
+        source:
+          $ref: '#/components/schemas/VoiceChatRef'
+        call:
+          $ref: '#/components/schemas/GetDeliveryStatusCall'
+      required:
+        - source
+        - call
+      additionalProperties: false
+    VoiceWorkDeliverySend:
+      type: object
+      properties:
+        handle:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+          x-secret: true
+          writeOnly: true
+        session:
+          $ref: '#/components/schemas/SessionRef'
+        call:
+          $ref: '#/components/schemas/SendChatMessageCall'
+      required:
+        - handle
+        - session
+        - call
+      additionalProperties: false
+    VoiceWorkDeliveryStatus:
+      type: object
+      properties:
+        handle:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+          x-secret: true
+          writeOnly: true
+        session:
+          $ref: '#/components/schemas/SessionRef'
+        call:
+          $ref: '#/components/schemas/GetDeliveryStatusCall'
+      required:
+        - handle
+        - session
+        - call
+      additionalProperties: false
     VoiceWorkModelRef:
       type: object
       properties:
@@ -23334,6 +24239,10 @@ components:
           required:
             - type
           additionalProperties: false
+    WorkAttemptId:
+      type: string
+      format: uuid
+      pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
     WorkChatRef:
       type: object
       properties:
@@ -23352,6 +24261,470 @@ components:
         - threadId
         - type
       additionalProperties: false
+    WorkDeliveryCapability:
+      oneOf:
+        - type: object
+          properties:
+            state:
+              type: string
+              enum:
+                - ready
+            version:
+              type: number
+              enum:
+                - 1
+            sha256:
+              type: string
+              pattern: ^[0-9a-f]{64}$
+            operations:
+              minItems: 1
+              maxItems: 5
+              type: array
+              items:
+                type: string
+                enum:
+                  - run
+                  - status
+                  - peer
+                  - confirmation
+                  - voice
+          required:
+            - state
+            - version
+            - sha256
+            - operations
+          additionalProperties: false
+        - type: object
+          properties:
+            state:
+              type: string
+              enum:
+                - blocked
+          required:
+            - state
+          additionalProperties: false
+        - type: object
+          properties:
+            state:
+              type: string
+              enum:
+                - unsupported
+            reason:
+              type: string
+              enum:
+                - notConfigured
+                - runtimeUnsupported
+          required:
+            - state
+            - reason
+          additionalProperties: false
+    WorkDeliveryConfirmation:
+      type: object
+      properties:
+        requestId:
+          $ref: '#/components/schemas/WorkRequestId'
+        threadRef:
+          $ref: '#/components/schemas/VoiceThreadRef'
+        confirmationId:
+          type: string
+          format: uuid
+          pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+        expectedDeliveryRevision:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        previousAttemptId:
+          anyOf:
+            - $ref: '#/components/schemas/WorkAttemptId'
+            - type: 'null'
+        expiresAt:
+          $ref: '#/components/schemas/VoiceDateTimeOutput'
+      required:
+        - requestId
+        - threadRef
+        - confirmationId
+        - expectedDeliveryRevision
+        - previousAttemptId
+        - expiresAt
+      additionalProperties: false
+    WorkDeliveryConfirmRequest:
+      type: object
+      properties:
+        requestId:
+          $ref: '#/components/schemas/WorkRequestId'
+        threadRef:
+          $ref: '#/components/schemas/VoiceThreadRef'
+        expectedDeliveryRevision:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+      required:
+        - requestId
+        - threadRef
+        - expectedDeliveryRevision
+      additionalProperties: false
+    WorkDeliveryEnvironment:
+      type: object
+      properties:
+        instanceId:
+          type: string
+          format: uuid
+          pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+          pattern: ^[^\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+$
+        protocolVersion:
+          type: number
+          enum:
+            - 1
+        workDelivery:
+          $ref: '#/components/schemas/WorkDeliveryCapability'
+      required:
+        - instanceId
+        - name
+        - protocolVersion
+      additionalProperties: false
+    WorkDeliveryIntake:
+      type: object
+      properties:
+        requestId:
+          $ref: '#/components/schemas/WorkRequestId'
+        threadRef:
+          $ref: '#/components/schemas/VoiceThreadRef'
+        text:
+          type: string
+        images:
+          type: array
+          items:
+            type: object
+            properties:
+              data:
+                type: string
+              mimeType:
+                type: string
+            required:
+              - data
+              - mimeType
+            additionalProperties: false
+        fileRefs:
+          type: array
+          items:
+            type: string
+        chips:
+          type: array
+          items:
+            type: object
+            properties:
+              kind:
+                type: string
+                enum:
+                  - skill
+                  - prompt
+              name:
+                type: string
+                minLength: 1
+                maxLength: 200
+              pinned:
+                default: false
+                type: boolean
+              scope:
+                type: string
+                maxLength: 100
+            required:
+              - kind
+              - name
+            additionalProperties: false
+        review:
+          type: object
+          properties:
+            comments:
+              minItems: 1
+              maxItems: 200
+              type: array
+              items:
+                type: object
+                properties:
+                  id:
+                    type: string
+                    minLength: 1
+                  file:
+                    type: string
+                    minLength: 1
+                  side:
+                    type: string
+                    enum:
+                      - old
+                      - new
+                  line:
+                    type: integer
+                    minimum: 0
+                    maximum: 9007199254740991
+                  endLine:
+                    type: integer
+                    minimum: 0
+                    maximum: 9007199254740991
+                  snippet:
+                    type: string
+                  text:
+                    type: string
+                    minLength: 1
+                required:
+                  - id
+                  - file
+                  - side
+                  - line
+                  - snippet
+                  - text
+                additionalProperties: false
+          required:
+            - comments
+          additionalProperties: false
+        options:
+          type: object
+          properties:
+            delivery:
+              type: string
+              enum:
+                - steer
+                - followUp
+          required:
+            - delivery
+          additionalProperties: false
+      required:
+        - requestId
+        - threadRef
+        - text
+        - images
+        - fileRefs
+        - chips
+        - options
+      additionalProperties: false
+    WorkDeliveryPeerReply:
+      type: object
+      properties:
+        v:
+          type: number
+          enum:
+            - 1
+        callId:
+          type: string
+          format: uuid
+          pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+        owner:
+          type: string
+          format: uuid
+          pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+        result:
+          oneOf:
+            - type: object
+              properties:
+                op:
+                  type: string
+                  enum:
+                    - capability
+                capability:
+                  $ref: '#/components/schemas/WorkDeliveryCapability'
+              required:
+                - op
+                - capability
+              additionalProperties: false
+            - type: object
+              properties:
+                op:
+                  type: string
+                  enum:
+                    - target
+                threadRef:
+                  $ref: '#/components/schemas/VoiceThreadRef'
+              required:
+                - op
+                - threadRef
+              additionalProperties: false
+            - type: object
+              properties:
+                op:
+                  type: string
+                  enum:
+                    - status
+                status:
+                  $ref: '#/components/schemas/GetDeliveryStatusResult'
+              required:
+                - op
+                - status
+              additionalProperties: false
+            - type: object
+              properties:
+                op:
+                  type: string
+                  enum:
+                    - send
+                delivery:
+                  $ref: '#/components/schemas/DeliveryResult'
+              required:
+                - op
+                - delivery
+              additionalProperties: false
+      required:
+        - v
+        - callId
+        - owner
+        - result
+      additionalProperties: false
+    WorkDeliveryPeerRequest:
+      type: object
+      properties:
+        v:
+          type: number
+          enum:
+            - 1
+        callId:
+          type: string
+          format: uuid
+          pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+        deadline:
+          type: integer
+          exclusiveMinimum: 0
+          maximum: 9007199254740991
+        command:
+          oneOf:
+            - type: object
+              properties:
+                op:
+                  type: string
+                  enum:
+                    - capability
+              required:
+                - op
+              additionalProperties: false
+            - type: object
+              properties:
+                op:
+                  type: string
+                  enum:
+                    - target
+                threadRef:
+                  $ref: '#/components/schemas/VoiceThreadRef'
+              required:
+                - op
+                - threadRef
+              additionalProperties: false
+            - type: object
+              properties:
+                op:
+                  type: string
+                  enum:
+                    - status
+                actor:
+                  type: string
+                  pattern: ^[0-9a-f]{64}$
+                requestId:
+                  $ref: '#/components/schemas/WorkRequestId'
+                threadRef:
+                  $ref: '#/components/schemas/VoiceThreadRef'
+              required:
+                - op
+                - actor
+                - requestId
+                - threadRef
+              additionalProperties: false
+            - type: object
+              properties:
+                op:
+                  type: string
+                  enum:
+                    - send
+                actor:
+                  type: string
+                  pattern: ^[0-9a-f]{64}$
+                requestId:
+                  $ref: '#/components/schemas/WorkRequestId'
+                threadRef:
+                  $ref: '#/components/schemas/VoiceThreadRef'
+                text:
+                  type: string
+                delivery:
+                  type: string
+                  enum:
+                    - steer
+                    - followUp
+              required:
+                - op
+                - actor
+                - requestId
+                - threadRef
+                - text
+                - delivery
+              additionalProperties: false
+        proof:
+          type: string
+          minLength: 32
+          maxLength: 16384
+          x-secret: true
+          writeOnly: true
+      required:
+        - v
+        - callId
+        - deadline
+        - command
+        - proof
+      additionalProperties: false
+    WorkDeliveryRetry:
+      type: object
+      properties:
+        requestId:
+          $ref: '#/components/schemas/WorkRequestId'
+        threadRef:
+          $ref: '#/components/schemas/VoiceThreadRef'
+        confirmationId:
+          type: string
+          format: uuid
+          pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+        expectedDeliveryRevision:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        previousAttemptId:
+          anyOf:
+            - $ref: '#/components/schemas/WorkAttemptId'
+            - type: 'null'
+      required:
+        - requestId
+        - threadRef
+        - confirmationId
+        - expectedDeliveryRevision
+        - previousAttemptId
+      additionalProperties: false
+    WorkDeliveryRun:
+      type: object
+      properties:
+        runId:
+          type: string
+          format: uuid
+          pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+        intake:
+          $ref: '#/components/schemas/WorkDeliveryIntake'
+        presentation:
+          type: object
+          properties:
+            a2uiCatalogAvailable:
+              type: boolean
+          required:
+            - a2uiCatalogAvailable
+          additionalProperties: false
+      required:
+        - runId
+        - intake
+      additionalProperties: false
+    WorkDeliveryStreamEvent:
+      type: object
+      properties:
+        type:
+          type: string
+      required:
+        - type
+      additionalProperties: {}
     WorkRequestId:
       type: string
       format: uuid

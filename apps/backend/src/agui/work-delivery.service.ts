@@ -6,6 +6,7 @@ import {
   type PreparedWorkIntent,
   type WorkIntakeEnvelope,
   type WorkRetryBinding,
+  type VoiceChatRef,
 } from '@pi-kit/protocol';
 import {
   WorkDeliveriesRepository,
@@ -102,6 +103,11 @@ export class WorkDeliveryService implements OnModuleDestroy {
   readOriginalSender(requestId: string, actor: string, assertAccess: WorkGuard<ReceiverScope>) {
     this.admit();
     return this.repository.readOriginalSender(requestId, actor, assertAccess);
+  }
+
+  readVoiceSender(source: VoiceChatRef, requestId: string, assertAccess: WorkGuard<ReceiverScope>) {
+    this.admit();
+    return this.repository.readVoiceSender(source, requestId, assertAccess);
   }
 
   statusForCaller(scope: ReceiverScope, assertAccess: WorkGuard<ReceiverScope>, absence?: VerifiedOriginal) {

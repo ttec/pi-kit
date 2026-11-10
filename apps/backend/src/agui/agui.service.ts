@@ -32,7 +32,15 @@ export class AguiService {
 
   readonly handle: (request: Request) => Promise<Response>;
   private readonly agent: PiAgent;
-  private readonly observers = new Map<string, { runId: string; agent: AbstractAgent; events: Subject<BaseEvent> }>();
+  private readonly observers = new Map<
+    string,
+    {
+      runId: string;
+      agent: AbstractAgent;
+      events: Subject<BaseEvent>;
+      presentation?: WorkDeliveryRun['presentation'];
+    }
+  >();
 
   constructor(
     sessions: PiSessionService,
@@ -114,8 +122,9 @@ export class AguiService {
     agent: AbstractAgent,
     events: Subject<BaseEvent>,
     signal: AbortSignal,
+    presentation?: WorkDeliveryRun['presentation'],
   ): void {
-    const observer = { runId, agent, events };
+    const observer = { runId, agent, events, presentation };
     this.observers.set(requestId, observer);
     const forget = () => {
       if (this.observers.get(requestId) === observer) this.observers.delete(requestId);
@@ -164,7 +173,7 @@ export class AguiService {
     const { intake, signal } = work;
     const { threadId } = intake.threadRef;
     const observed = this.observers.get(intake.requestId);
-    const input = this.trackedInput(intake, observed?.runId ?? randomUUID());
+    const input = this.trackedInput(intake, observed?.runId ?? randomUUID(), observed?.presentation);
     let resolveHandoff!: () => void;
     let rejectHandoff!: (error: unknown) => void;
     const handoff = new Promise<void>((resolve, reject) => {

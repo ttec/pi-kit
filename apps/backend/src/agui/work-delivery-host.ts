@@ -2,6 +2,7 @@ import { lstatSync } from 'node:fs';
 import { Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
 import { VOICE_CONTRACT_HASHES, type ThreadRef, type WorkDeliveryCapability } from '@pi-kit/protocol';
 import { DatabaseService } from '../db/database.service';
+import { MetaRepository } from '../db/meta.repository';
 import { InstanceRepository } from '../db/instance.repository';
 import { ThreadsRepository } from '../db/threads.repository';
 import { WorkDeliveriesRepository } from '../db/work-deliveries.repository';
@@ -27,6 +28,7 @@ export class WorkDeliveryHost implements OnApplicationBootstrap, OnModuleDestroy
     private readonly database: DatabaseService,
     private readonly instances: InstanceRepository,
     private readonly rows: ThreadsRepository,
+    private readonly meta: MetaRepository,
     private readonly threads: ThreadsService,
     private readonly register: WorkDeliveriesRepository,
     private readonly continuity: WorkDeliveryContinuityService,
@@ -69,7 +71,7 @@ export class WorkDeliveryHost implements OnApplicationBootstrap, OnModuleDestroy
         state: 'ready',
         version: deliveryContract.version,
         sha256: deliveryContract.sha256,
-        operations: ['run', 'status'],
+        operations: ['run', 'status', 'confirmation', 'peer', 'voice'],
       };
       this.wake();
     } catch {
@@ -97,6 +99,12 @@ export class WorkDeliveryHost implements OnApplicationBootstrap, OnModuleDestroy
 
   ownsTarget(target: Readonly<ThreadRef>): boolean {
     return target.instanceId === this.instances.instanceId && this.rows.get(target.threadId) !== undefined;
+  }
+
+  ownsWorkTarget(target: Readonly<ThreadRef>): boolean {
+    if (target.instanceId !== this.instances.instanceId) return false;
+    const row = this.rows.get(target.threadId);
+    return !!row && this.meta.listWorkspaces().some(({ cwd }) => cwd === row.cwd);
   }
 
   wake(): void {

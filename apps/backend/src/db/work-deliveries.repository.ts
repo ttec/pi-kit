@@ -207,6 +207,20 @@ export class WorkDeliveriesRepository {
     });
   }
 
+  readVoiceSender(source: VoiceChatRef, requestId: string, assertAccess: WorkGuard<ReceiverScope>) {
+    WorkRequestIdSchema.parse(requestId);
+    return this.transaction(() => {
+      const row = this.sender(requestId);
+      if (!row || row.voice_chat_ref_json !== workJson(source) || !this.history.hasHandoff(source, requestId))
+        return undefined;
+      const stored = workSenderSchema.parse(JSON.parse(row.original_json));
+      const actor = stored.original.callerId;
+      const retained = this.retainedSender(requestId, actor, row);
+      assertWorkGuard(assertAccess, this.scopeFor(retained.intake, actor));
+      return actor;
+    });
+  }
+
   statusForCaller(
     input: ReceiverScope,
     assertAccess: WorkGuard<ReceiverScope>,

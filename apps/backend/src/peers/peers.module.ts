@@ -25,6 +25,6 @@ import {
     OutgoingPeerProxyController,
     IncomingPeerProxyController,
   ],
-  exports: [PeersService, PeerSessions, PeerProxy, HistoryAccessService],
+  exports: [PeersService, PeerSessions, PeerProxy, PeerProofs, HistoryAccessService],
 })
 export class PeersModule {}
