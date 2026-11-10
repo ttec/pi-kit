@@ -57,6 +57,33 @@
     }
   },
   "shell": {
+    "voiceSetup": {
+      "title": "Voice chats",
+      "sidecar": "Pipecat connection",
+      "paired": "Pipecat is connected.",
+      "instructions": "In the plugins/pipecat folder, start the voice service and paste the one-time JSON it prints.",
+      "pairingBundle": "One-time pairing JSON",
+      "pair": "Connect Pipecat",
+      "pairFailed": "Could not connect Pipecat. Check that it is running and the pairing code is still valid.",
+      "create": "New voice chat",
+      "catalogUnavailable": "Saved voice chats and profiles could not be loaded.",
+      "refresh": "Refresh",
+      "noProfiles": "No voice profile is installed.",
+      "chatTitle": "Chat title",
+      "project": "Project",
+      "selectProject": "Choose a project",
+      "profile": "Voice profile",
+      "useDefaults": "Use profile defaults",
+      "editDefaults": "Edit profile defaults",
+      "defaultsFailed": "Could not open the profile defaults editor.",
+      "configure": "Configure voice chat",
+      "createFailed": "Could not open the voice chat editor.",
+      "close": "Close",
+      "modular": "Pipecat Modular",
+      "gptLive": "Pipecat GPT-Live",
+      "artifactUnavailable": "The native browser preview is unavailable in this separate workbench.",
+      "ownerChange": "End or cancel the voice session before switching workbenches."
+    },
     "app": {
       "threads": "Threads",
       "chat": "‹ Chat",
@@ -1086,6 +1113,7 @@
     },
     "voiceConversationView": {
       "view": {
+        "startUnavailable": "Check the installed voice profile and the Pipecat connection in Voice chats.",
         "activeElsewhere": "Active session on this device: {{ title }}",
         "detailsUnavailable": "Conversation details are unavailable.",
         "activeHere": "Active session on this device",
@@ -1184,6 +1212,8 @@
         "saving": "Setting work target…",
         "confirmed": "Work target updated.",
         "oneOff": "One-off destination",
+        "startToSetTarget": "Start this voice chat to change its persistent work target.",
+        "deliveryUnavailable": "Automatic work handoff and retry are currently unavailable.",
         "oneOffHelp": "Choose a destination for one work request. Sending requires a separate action.",
         "choose": "Select a work chat",
         "clear": "No one-off destination",

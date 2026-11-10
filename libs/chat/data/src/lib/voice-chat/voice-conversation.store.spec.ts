@@ -193,6 +193,23 @@ describe('shell voice conversation', () => {
     expect(f.store.active()?.history?.items[0].text).toEqual(A.voiceChatId);
   });
 
+  it('updates the visible transcript from confirmed history while keeping the live session', async () => {
+    const f = fixture();
+    await f.store.start(A);
+    await f.store.openVoiceChat(A);
+    const active = f.store.active()?.session;
+    expect(active).toBeDefined();
+    if (!active) return;
+    f.read.mockClear();
+    f.read.mockResolvedValueOnce({ history: page(A, 'New confirmed transcript') });
+    f.events.get(active.sessionId)?.({ type: 'historyChanged', session: active, transcriptAdded: true });
+    expect(f.store.savedView()?.status).toBe('ready');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.read).toHaveBeenCalledTimes(1);
+    expect(f.store.savedView()?.history?.items[0].text).toBe('New confirmed transcript');
+    expect(f.store.active()?.session).toEqual(active);
+  });
+
   it('cleans up a late assignment after cancellation without touching the next attempt', async () => {
     const f = fixture();
     const late = deferred<Awaited<ReturnType<VoiceConversationControl['start']>>>();

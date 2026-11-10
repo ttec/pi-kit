@@ -1,5 +1,6 @@
 import { computed, effect, inject, InjectionToken } from '@angular/core';
 import { patchState, signalStore, withComputed, withHooks, withMethods, withState } from '@ngrx/signals';
+import { WORKBENCH } from '@pi-kit/api';
 import { Language, isLanguage, type LanguageCode } from '@pi-kit/i18n';
 import { resolveShortcuts } from '@pi-kit/ui';
 import {
@@ -299,7 +300,9 @@ export const ViewPrefs = signalStore(
   withHooks({
     onInit(store) {
       const language = inject(Language);
+      const workbench = inject(WORKBENCH);
       effect(() => {
+        if (workbench.fixedOwner) return;
         void window.piKit
           ?.setBrowserLocalCertificates?.(store.browserAllowInvalidLocalCertificates())
           .catch(() => undefined);

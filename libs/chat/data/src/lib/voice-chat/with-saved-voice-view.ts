@@ -29,6 +29,8 @@ export function withSavedVoiceView() {
           patchState(store, { savedView: { ref, status: 'ready', history: page } });
         } catch {
           if (request === reading) patchState(store, { savedView: { ref, status: 'unavailable' } });
+        } finally {
+          if (request === reading) request = undefined;
         }
       }
 
@@ -42,6 +44,11 @@ export function withSavedVoiceView() {
         closeVoiceView() {
           destroy();
           patchState(store, { savedView: undefined });
+        },
+        _acceptSavedVoiceHistory(ref: VoiceChatRef, page: HistoryPage) {
+          const selected = store.savedView()?.ref;
+          if (!request && selected && sameVoiceChat(ref, selected))
+            patchState(store, { savedView: { ref, status: 'ready', history: page } });
         },
         _refreshSavedVoiceView(ref: VoiceChatRef) {
           const selected = store.savedView()?.ref;

@@ -1,10 +1,22 @@
 import { Language } from '@pi-kit/i18n';
 import { TranslocoPipe } from '@pi-kit/i18n';
-import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, untracked } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  ElementRef,
+  computed,
+  effect,
+  inject,
+  signal,
+  untracked,
+  viewChild,
+} from '@angular/core';
+import { WORKBENCH } from '@pi-kit/api';
 import { AgentsPanel } from '@pi-kit/agents/feature-agents';
 import { ArtifactsPanel } from '@pi-kit/artifacts/feature-artifacts';
 import { ChatStore, CommandRegistry } from '@pi-kit/chat/api';
 import { ChatPage } from '@pi-kit/chat/feature-chat';
+import { ActiveVoiceReturn, VoiceConversationView } from '@pi-kit/chat/feature-voice';
 import { Palette } from '@pi-kit/chat/feature-composer';
 import { DialogHost } from '@pi-kit/chat/feature-composer/dialogs';
 import {
@@ -29,6 +41,7 @@ import {
 import { FilesPanel } from '@pi-kit/files/feature-files';
 import { OnboardingLaunch } from '@pi-kit/onboarding/data';
 import { OnboardingStrip, OnboardingWindow } from '@pi-kit/onboarding/feature-onboarding';
+import type { VoiceChatRef } from '@pi-kit/protocol';
 import { ChangesStore } from '@pi-kit/review/api';
 import { ChangesPanel, ReviewToolbar, ReviewTray, ReviewView } from '@pi-kit/review/feature-review';
 import { SessionPanel } from '@pi-kit/session-tree/feature-tree';
@@ -42,6 +55,8 @@ import { formatCombo } from '@pi-kit/ui';
 import { ToastHost } from './core/toast-host';
 import { PanelSwitcher } from './panel-switcher';
 import { ShellStore } from './shell.store';
+import { VoiceChatManager } from './voice-chat-manager';
+import { VoiceShell } from './voice-shell';
 
 /**
  * The window: the thread sidebar, the header with the panel switcher, the chat page or the review view, the resizable side panel
@@ -51,6 +66,7 @@ import { ShellStore } from './shell.store';
 @Component({
   selector: 'pk-root',
   imports: [
+    ActiveVoiceReturn,
     AgentsPanel,
     ArtifactsPanel,
     ChangesPanel,
@@ -78,12 +94,23 @@ import { ShellStore } from './shell.store';
     PkLightbox,
     TrustDialog,
     WorktreeDialog,
+    VoiceChatManager,
+    VoiceConversationView,
     TranslocoPipe,
     PkEmptyState,
     PkIcon,
     PkPixelField,
   ],
   templateUrl: './app.html',
+  styles: `
+    .pk-main-tools {
+      grid-row: 2;
+      grid-column: 1;
+    }
+    .pk-main > pk-chat {
+      grid-row: 3 / 5;
+    }
+  `,
   host: {
     '(window:pointermove)': 'movePanelResize($event)',
     '(window:pointerup)': 'finishPanelResize($event)',
@@ -96,12 +123,22 @@ export class App {
   protected readonly i18n = inject(Language);
   private readonly isMac = inject(IS_MAC);
   protected readonly shell = inject(ShellStore);
+  protected readonly voice = inject(VoiceShell, { optional: true });
+  protected readonly voiceSelected = computed(() => this.voice?.selectedVoiceChat());
+  protected readonly voiceManager = signal(false);
+  private readonly workbench = inject(WORKBENCH);
+  protected readonly browserIsolated = !!this.workbench.fixedOwner;
   protected readonly threads = inject(ThreadsStore);
+  protected readonly workFocus = viewChild<ElementRef<HTMLElement>>('workFocus');
+  protected readonly workViewKey = computed(() =>
+    JSON.stringify([this.threads.workspace(), this.threads.selectedId()]),
+  );
   protected readonly session = inject(ChatStore);
   protected readonly bus = inject(UiStore);
   protected readonly review = inject(ChangesStore);
   protected readonly changes = computed(
     () =>
+      !this.voiceSelected() &&
       this.review.mode() === 'chat' &&
       !!this.threads.selectedId() &&
       !this.threads.selected()?.learning &&
@@ -119,6 +156,8 @@ export class App {
   protected readonly browserSuspended = computed(
     () =>
       !!(
+        this.voiceSelected() ||
+        this.voiceManager() ||
         this.bus.settings() ||
         this.bus.palette() ||
         this.bus.onboarding() ||
@@ -151,13 +190,23 @@ export class App {
   // The theme applies as soon as the shell exists (data-theme on <html>).
   private readonly theme = inject(ThemeStore);
   /** No canvas or pointer listener once a conversation starts, including replay and optimistic sends. */
-  protected readonly showPixelField = computed(() => this.theme.theme() === 'pi-omarchy' && this.shell.emptyChat());
+  protected readonly showPixelField = computed(
+    () => this.theme.theme() === 'pi-omarchy' && !this.voiceSelected() && this.shell.emptyChat(),
+  );
   // List refreshes replace summaries; only changing the source may resume a learning workspace.
   private readonly learningSource = computed(() => this.threads.selected()?.learning?.sourceThreadId);
 
   constructor() {
     this.shell.start();
     this.review.showSummary(true);
+    if (this.voice) {
+      let previous: string | undefined;
+      effect(() => {
+        const work = this.workViewKey();
+        if (previous !== undefined && previous !== work) untracked(() => this.voice?.closeVoiceView());
+        previous = work;
+      });
+    }
     effect(() => {
       const source = this.learningSource();
       const editing = this.learn.editing();
@@ -172,7 +221,13 @@ export class App {
 
   /** A thread picked in the sidebar: it opens, and on a phone the drawer that held the list closes. */
   protected open(threadId: string, drawer: HTMLInputElement): void {
-    this.shell.openThread(threadId);
+    if (this.voice) this.voice.openWorkChat(threadId);
+    else this.shell.openThread(threadId);
+    drawer.checked = false;
+  }
+
+  protected openVoice(ref: VoiceChatRef, drawer: HTMLInputElement): void {
+    this.voice?.openVoiceChat(ref);
     drawer.checked = false;
   }
 

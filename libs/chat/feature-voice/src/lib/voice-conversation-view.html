@@ -58,6 +58,7 @@
             type="button"
             class="btn btn-sm btn-primary"
             data-testid="voice-start"
+            [disabled]="details.canStart === false"
             (click)="start(saved.ref, details.hasPriorSession)"
           >
             {{
@@ -67,6 +68,9 @@
               ) | transloco
             }}
           </button>
+        }
+        @if (details?.canStart === false && saved.status === 'ready' && !viewingActive()) {
+          <p class="text-sm" role="status">{{ 'chat.voiceConversationView.view.startUnavailable' | transloco }}</p>
         }
         @if (!details && saved.status === 'ready') {
           <p class="text-sm" role="status">{{ 'chat.voiceConversationView.view.detailsUnavailable' | transloco }}</p>

@@ -1,4 +1,4 @@
-import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core';
+import { DestroyRef, Injectable, InjectionToken, computed, inject, signal } from '@angular/core';
 import {
   EntryApiClient,
   WORKBENCH,
@@ -24,6 +24,9 @@ export interface EnvironmentProjects {
   loading: boolean;
   error?: string;
 }
+/** A shell can retain its authenticated surface by refusing a document-reloading navigation. */
+export const WORKBENCH_LEAVE_GUARD = new InjectionToken<() => boolean>('WORKBENCH_LEAVE_GUARD');
+
 /** Entry-owned directory. Remote discovery/reads never hold up the local project list or change execution context. */
 @Injectable({ providedIn: 'root' })
 export class EnvironmentsStore {
@@ -37,6 +40,7 @@ export class EnvironmentsStore {
     window.history.replaceState(null, '', url.href);
   }
 
+  private readonly canLeave = inject(WORKBENCH_LEAVE_GUARD, { optional: true });
   readonly api = inject(EntryApiClient);
   readonly context = inject(WORKBENCH);
   readonly manager = signal<PeerManager | undefined>(undefined);
@@ -161,6 +165,7 @@ export class EnvironmentsStore {
   }
   /** Full workbench recreation captures route/auth/owner together and detaches, rather than aborting, existing work. */
   async navigate(value: WorkbenchSelection): Promise<void> {
+    if (this.canLeave && !this.canLeave()) return;
     const target = WorkbenchSelectionSchema.parse(value);
     if (this.context.fixedOwner) throw new Error('This workbench has a fixed owner.');
     const leaving = new CustomEvent('pk-workbench-leave', { cancelable: true, detail: { target } });

@@ -57,6 +57,33 @@
     }
   },
   "shell": {
+    "voiceSetup": {
+      "title": "Sprachchats",
+      "sidecar": "Pipecat-Verbindung",
+      "paired": "Pipecat ist verbunden.",
+      "instructions": "Starte den Sprachdienst im Ordner plugins/pipecat und füge die einmalig ausgegebenen JSON-Daten ein.",
+      "pairingBundle": "Einmalige Kopplungsdaten (JSON)",
+      "pair": "Pipecat verbinden",
+      "pairFailed": "Pipecat konnte nicht verbunden werden. Prüfe, ob der Dienst läuft und der Kopplungscode noch gültig ist.",
+      "create": "Neuer Sprachchat",
+      "catalogUnavailable": "Gespeicherte Sprachchats und Profile konnten nicht geladen werden.",
+      "refresh": "Aktualisieren",
+      "noProfiles": "Es ist kein Sprachprofil installiert.",
+      "chatTitle": "Chat-Titel",
+      "project": "Projekt",
+      "selectProject": "Projekt auswählen",
+      "profile": "Sprachprofil",
+      "useDefaults": "Profilvorgaben verwenden",
+      "editDefaults": "Profilvorgaben bearbeiten",
+      "defaultsFailed": "Die Profilvorgaben konnten nicht geöffnet werden.",
+      "configure": "Sprachchat einrichten",
+      "createFailed": "Die Sprachchat-Einstellungen konnten nicht geöffnet werden.",
+      "close": "Schließen",
+      "modular": "Pipecat Modular",
+      "gptLive": "Pipecat GPT-Live",
+      "artifactUnavailable": "Die native Browser-Vorschau ist in diesem separaten Arbeitsfenster nicht verfügbar.",
+      "ownerChange": "Beende die Sprachsitzung oder brich den Start ab, bevor du die Arbeitsumgebung wechselst."
+    },
     "app": {
       "threads": "Chats",
       "chat": "‹ Chat",
@@ -1086,6 +1113,7 @@
     },
     "voiceConversationView": {
       "view": {
+        "startUnavailable": "Prüfe unter Sprachchats das installierte Sprachprofil und die Pipecat-Verbindung.",
         "activeElsewhere": "Aktive Sitzung auf diesem Gerät: {{ title }}",
         "detailsUnavailable": "Die Gesprächsdaten sind nicht verfügbar.",
         "activeHere": "Aktive Sitzung auf diesem Gerät",
@@ -1184,6 +1212,8 @@
         "saving": "Das Arbeitsziel wird festgelegt…",
         "confirmed": "Das Arbeitsziel wurde aktualisiert.",
         "oneOff": "Einmaliges Ziel",
+        "startToSetTarget": "Starte diesen Sprachchat, um sein dauerhaftes Arbeitsziel zu ändern.",
+        "deliveryUnavailable": "Die automatische Auftragsübergabe und erneute Zustellung sind derzeit nicht verfügbar.",
         "oneOffHelp": "Wähle ein Ziel für einen einzelnen Arbeitsauftrag. Zum Senden ist eine eigene Aktion nötig.",
         "choose": "Arbeitschat auswählen",
         "clear": "Kein einmaliges Ziel",

@@ -176,6 +176,7 @@ export class ThreadSidebar {
 
   /** Emits the id of the thread the user chose or created. */
   readonly opened = output<string>();
+  readonly voiceOpened = output<void>();
 
   protected readonly query = signal('');
   protected readonly showInactiveVoice = signal(false);
@@ -363,8 +364,10 @@ export class ThreadSidebar {
             current.voiceChatRef.instanceId === ref.instanceId &&
             current.voiceChatRef.voiceChatId === ref.voiceChatId,
         )
-    )
+    ) {
       this.voiceCatalog.openVoiceChat(ref);
+      this.voiceOpened.emit();
+    }
   }
 
   /** The threads waiting for the person across the projects the sidebar lists. */

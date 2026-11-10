@@ -5,6 +5,7 @@ export interface VoiceConversationDetails {
   readonly title: string;
   readonly profile: string;
   readonly hasPriorSession: boolean;
+  readonly canStart?: boolean;
   /** Already authorized, display-safe fields. Configuration payloads belong in the isolated dialog. */
   readonly fixedFields: readonly { label: string; value: string }[];
   readonly nextSessionPolicy?: VoicePluginPolicy;
@@ -40,6 +41,8 @@ export interface VoiceWorkActivity {
   /** The adapter applies the configured inactivity policy. Current or busy assignments remain visible. */
   readonly inactiveAssignments?: readonly VoiceWorkAssignment[];
   readonly receipts: readonly VoiceWorkReceipt[];
+  readonly canSetTarget?: boolean;
+  readonly canDelegate?: boolean;
 }
 
 /** T34 binds the authorized routing projection. Choosing a destination never sends a work request. */

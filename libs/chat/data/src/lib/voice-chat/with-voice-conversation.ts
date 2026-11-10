@@ -276,7 +276,7 @@ export function withVoiceConversation<_>() {
             sameVoiceChat(view.history.chatRef, ref)
           ) {
             patchState(store, { active: { ...active, history: view.history, target: view.target } });
-            store._refreshSavedVoiceView(ref);
+            store._acceptSavedVoiceHistory(ref, view.history);
           }
         } catch {
           // Retain the last confirmed view on a failed refresh.
@@ -294,6 +294,11 @@ export function withVoiceConversation<_>() {
         if (live !== run || run.ending || !sameSession(run.session, event.session)) return;
         if (event.type === 'activity') {
           noteActivity(run);
+          return;
+        }
+        if (event.type === 'historyChanged') {
+          if (event.transcriptAdded) noteActivity(run);
+          void refreshActive(run);
           return;
         }
         if (event.seq <= run.lastEventSeq) return;
@@ -510,7 +515,7 @@ export function withVoiceConversation<_>() {
           if (!capture) throw new Error('The current conversation has no capture scope.');
           run.audioCapture = capture;
           run.audio = audio.create(capture, (state) => takeAudioState(run, state));
-          const unsubscribe = control.observe(run.session, (event) => takeObservation(run, event));
+          const unsubscribe = control.observe(run.session, (event) => takeObservation(run, event), view.history);
           if (live !== run || run.ending) {
             unsubscribe();
             return;

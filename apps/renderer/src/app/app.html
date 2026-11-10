@@ -7,7 +7,7 @@
     }
   }
   <!-- Sidebar: the only left column (layout). Projects, their threads, the backend status. -->
-  <pk-thread-sidebar (opened)="open($event, drawer)" />
+  <pk-thread-sidebar (opened)="open($event, drawer)" (voiceOpened)="drawer.checked = false" />
   <pk-environment-project-picker />
 
   <!-- Main -->
@@ -16,6 +16,7 @@
       <pk-onboarding-strip />
     }
     <header
+      #workHeader
       class="pk-header"
       role="group"
       tabindex="0"
@@ -41,11 +42,15 @@
       >
         <pk-icon name="sidebar" size="16" />
       </button>
-      @if (review.mode() === 'review' && !threads.selected()?.learning) {
+      @if (voiceSelected(); as ref) {
+        <h1 class="font-medium truncate">{{ voice?.details(ref)?.title || ('shell.voiceSetup.title' | transloco) }}</h1>
+      } @else if (review.mode() === 'review' && !threads.selected()?.learning) {
         <button type="button" class="btn btn-ghost btn-sm" (click)="review.exit()">
           {{ 'shell.app.chat' | transloco }}
         </button>
-        <h1 class="font-medium shrink-0">{{ 'shell.app.reviewChanges' | transloco }}</h1>
+        @for (work of [workViewKey()]; track work) {
+          <h1 #workFocus tabindex="-1" class="font-medium shrink-0">{{ 'shell.app.reviewChanges' | transloco }}</h1>
+        }
         <pk-diff-totals
           class="pk-review-totals t-xs pk-hide-sm"
           [title]="review.summary()"
@@ -53,7 +58,9 @@
           [removed]="review.totals().removed"
         />
       } @else {
-        <h1 class="font-medium truncate">{{ shell.title() }}</h1>
+        @for (work of [workViewKey()]; track work) {
+          <h1 #workFocus tabindex="-1" class="font-medium truncate">{{ shell.title() }}</h1>
+        }
       }
       <div class="pk-header-actions ml-auto flex items-center gap-2">
         @if (changes()) {
@@ -66,13 +73,44 @@
           />
         }
         <!-- One control for every side panel (doc/docs/design-system.md, "Layout"). -->
-        <pk-panel-switcher />
+        @if (voice) {
+          <button
+            type="button"
+            class="btn btn-ghost btn-sm"
+            data-testid="voice-manager"
+            (click)="voiceManager.set(true)"
+          >
+            {{ 'shell.voiceSetup.title' | transloco }}
+          </button>
+        }
+        @if (!voiceSelected()) {
+          <pk-panel-switcher />
+        }
       </div>
     </header>
-    @if (review.mode() === 'review' && !threads.selected()?.learning) {
-      <pk-review-toolbar />
+    @if (!voiceSelected()) {
+      <div class="pk-main-tools">
+        @if (voice) {
+          <pk-active-voice-return
+            [workFocusFallback]="workFocus()?.nativeElement ?? workHeader"
+            (openVoice)="openVoice($event, drawer)"
+          />
+        }
+        @if (review.mode() === 'review' && !threads.selected()?.learning) {
+          <pk-review-toolbar />
+        }
+      </div>
     }
-    @if (threads.selected()?.learning) {
+    @if (voiceSelected()) {
+      @defer (on immediate) {
+        <pk-voice-conversation-view
+          class="row-start-3 row-span-2"
+          [openSettings]="voice?.openSettings"
+          (returnToVoice)="openVoice($event, drawer)"
+          (settingsSaved)="voice?.refresh()"
+        />
+      }
+    } @else if (threads.selected()?.learning) {
       @if (!learn.editing()) {
         @defer (on immediate) {
           <pk-skill-review-dialog [embedded]="true" />
@@ -168,8 +206,17 @@
       }
     }
     @case ('artifacts') {
-      @defer (on immediate) {
-        <pk-artifacts-panel [suspended]="browserSuspended()" [resizing]="panelResizing()" />
+      @if (browserIsolated) {
+        <aside class="pk-panel p-3">
+          <p role="status">{{ 'shell.voiceSetup.artifactUnavailable' | transloco }}</p>
+          <button class="btn btn-sm self-start" type="button" (click)="bus.closePanel()">
+            {{ 'shell.voiceSetup.close' | transloco }}
+          </button>
+        </aside>
+      } @else {
+        @defer (on immediate) {
+          <pk-artifacts-panel [suspended]="browserSuspended()" [resizing]="panelResizing()" />
+        }
       }
     }
     @case ('agents') {
@@ -180,7 +227,7 @@
   }
 
   <footer class="pk-status">
-    @if (shell.sessionLabel()) {
+    @if (!voiceSelected() && shell.sessionLabel()) {
       <span>{{ shell.sessionLabel() }}</span>
       <span>{{ shell.runState() }}</span>
       @if (session.stats()?.autoCompaction) {
@@ -196,8 +243,10 @@
         {{ shell.totals() }}
       </button>
     }
-    @for (entry of shell.statusEntries(); track entry[0]) {
-      <span class="truncate" [title]="entry[0]"><pk-ansi-text [text]="entry[1]" /></span>
+    @if (!voiceSelected()) {
+      @for (entry of shell.statusEntries(); track entry[0]) {
+        <span class="truncate" [title]="entry[0]"><pk-ansi-text [text]="entry[1]" /></span>
+      }
     }
     <span class="ml-auto">{{ shell.backendLabel() }}</span>
   </footer>
@@ -208,6 +257,11 @@
   <pk-dialog-host />
 }
 <pk-settings-dialog />
+@defer (when voiceManager()) {
+  @if (voiceManager()) {
+    <pk-voice-chat-manager (closed)="voiceManager.set(false)" />
+  }
+}
 @defer (when bus.onboarding(); prefetch on idle) {
   <pk-onboarding />
 }

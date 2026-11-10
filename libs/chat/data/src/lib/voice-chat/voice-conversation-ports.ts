@@ -22,7 +22,9 @@ type End = z.infer<typeof VoiceEndSessionParamsSchema>;
 type Text = z.infer<typeof VoiceSubmitTextParamsSchema>;
 
 export type VoiceConversationObservation =
-  VoiceHostSessionEvent | { type: 'activity'; session: SessionRef; activity: 'speech' | 'assistantOutput' };
+  | VoiceHostSessionEvent
+  | { type: 'activity'; session: SessionRef; activity: 'speech' | 'assistantOutput' }
+  | { type: 'historyChanged'; session: SessionRef; transcriptAdded: boolean };
 
 /** T34 binds these operations to an authenticated surface via the generated C-L REST operations.
  * The adapter owns the surface handle, call envelopes and transport validation.
@@ -41,8 +43,12 @@ export abstract class VoiceConversationControl {
     params: Text,
     signal: AbortSignal,
   ): Promise<z.infer<typeof VoiceSubmitTextReplySchema>>;
-  /** Optional live evidence needs a real session-scoped source at composition. T14 REST has no event subscription. */
-  abstract observe(session: SessionRef, receive: (event: VoiceConversationObservation) => void): () => void;
+  /** Optional live evidence needs a real session-scoped source at composition. */
+  abstract observe(
+    session: SessionRef,
+    receive: (event: VoiceConversationObservation) => void,
+    baseline?: HistoryPage,
+  ): () => void;
 }
 
 export interface SavedVoiceConversation {

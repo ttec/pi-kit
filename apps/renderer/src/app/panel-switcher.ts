@@ -1,5 +1,5 @@
 import { Language, TranslocoPipe } from '@pi-kit/i18n';
-import { isLocalExecution } from '@pi-kit/api';
+import { isLocalExecution, WORKBENCH } from '@pi-kit/api';
 import { CdkMenu, CdkMenuItemCheckbox, CdkMenuTrigger } from '@angular/cdk/menu';
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { UiStore } from '@pi-kit/data-access';
@@ -122,7 +122,9 @@ export class PanelSwitcher {
   protected readonly bus = inject(UiStore);
   private readonly shell = inject(ShellStore);
   private readonly threads = inject(ThreadsStore);
-  private readonly browserAvailable = !!window.piKit?.setBrowserViewport;
+  private readonly workbench = inject(WORKBENCH);
+  private readonly browserIsolated = !!this.workbench.fixedOwner;
+  private readonly browserAvailable = !!window.piKit?.setBrowserViewport && !this.browserIsolated;
   protected readonly actions = computed(() => [
     {
       id: 'tree' as const,
@@ -176,7 +178,11 @@ export class PanelSwitcher {
       disabled: !this.threads.selectedId() || !this.browserAvailable,
       unavailable: this.browserAvailable
         ? this.i18n.t('shell.app.openAChatToUseItsBrowser')
-        : this.i18n.t('shell.app.artifactsAvailableInTheDesktopApp'),
+        : this.i18n.t(
+            this.browserIsolated
+              ? 'shell.voiceSetup.artifactUnavailable'
+              : 'shell.app.artifactsAvailableInTheDesktopApp',
+          ),
     },
   ]);
 }

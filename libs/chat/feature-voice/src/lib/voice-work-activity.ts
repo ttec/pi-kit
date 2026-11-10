@@ -78,6 +78,9 @@ const lastActionLabels = {
                 {{ statusLabels[work.target.status] | transloco }}
               </p>
             }
+            @if (work.canSetTarget === false) {
+              <p class="text-sm opacity-80">{{ 'chat.voiceConversationView.routing.startToSetTarget' | transloco }}</p>
+            }
             <label class="block text-sm" for="voice-target-select">{{
               'chat.voiceConversationView.routing.change' | transloco
             }}</label>
@@ -117,7 +120,12 @@ const lastActionLabels = {
               {{ 'chat.voiceConversationView.routing.oneOff' | transloco }}
             </label>
             <p id="voice-one-off-help" class="text-sm opacity-80">
-              {{ 'chat.voiceConversationView.routing.oneOffHelp' | transloco }}
+              {{
+                (work.canDelegate === false
+                  ? 'chat.voiceConversationView.routing.deliveryUnavailable'
+                  : 'chat.voiceConversationView.routing.oneOffHelp'
+                ) | transloco
+              }}
             </p>
             <select
               id="voice-one-off-select"
@@ -125,6 +133,7 @@ const lastActionLabels = {
               data-testid="voice-one-off-select"
               aria-describedby="voice-one-off-help"
               [value]="oneOffChoice()"
+              [disabled]="work.canDelegate === false"
               (change)="chooseOneOff($event)"
             >
               <option value="">{{ 'chat.voiceConversationView.routing.clear' | transloco }}</option>
@@ -296,6 +305,7 @@ export class VoiceWorkActivityPanel {
     const result = this.targetResult();
     return (
       activity?.access !== 'ready' ||
+      activity.canSetTarget === false ||
       activity.target.status === 'unknown' ||
       result === 'saving' ||
       result === 'unknown'
@@ -328,7 +338,8 @@ export class VoiceWorkActivityPanel {
   }
 
   protected chooseOneOff(event: Event): void {
-    if (this.activity()?.access !== 'ready') return;
+    const activity = this.activity();
+    if (activity?.access !== 'ready' || activity.canDelegate === false) return;
     const choice = (event.target as HTMLSelectElement).value;
     const destination = this.candidate(choice)?.chatRef;
     if (choice && !destination) return;

@@ -1,7 +1,13 @@
 import { ApplicationConfig, inject, provideBrowserGlobalErrorListeners } from '@angular/core';
 import { provideCopilotKit, ɵCOPILOTKIT_INSPECTOR_DEVELOPMENT_MODE } from '@copilotkit/angular';
 import { provideMCPApps } from '@copilotkit/angular/mcp-apps';
-import { BACKEND_CONNECTION, ENTRY_CONNECTION, type BackendConnection } from '@pi-kit/api';
+import {
+  BACKEND_CONNECTION,
+  ENTRY_CONNECTION,
+  currentWorkbench,
+  isLocalExecution,
+  type BackendConnection,
+} from '@pi-kit/api';
 import {
   ChatConnectors,
   ChatTree,
@@ -11,17 +17,39 @@ import {
   TRANSCRIPT_VIEW,
   AGENT_INPUT_VIEW,
 } from '@pi-kit/chat/api';
+import {
+  VoiceConversationAudio,
+  VoiceConversationControl,
+  VoiceConversationHistory,
+  VoiceConversationStore,
+} from '@pi-kit/chat/data';
 import { Transcript } from '@pi-kit/chat/feature-chat';
+import { VoiceConversationPresentation, VoiceWorkRouting } from '@pi-kit/chat/feature-voice';
 import { AgentInputContainer } from '@pi-kit/chat/feature-composer';
 import { piKitA2uiCatalog, PkA2uiLoading, provideOpenUiSandbox } from '@pi-kit/chat/feature-genui';
-import { COPILOT_INSPECTOR_AT_START, readInspectorPreference, readStorage, ViewPrefs } from '@pi-kit/data-access';
+import {
+  COPILOT_INSPECTOR_AT_START,
+  readInspectorPreference,
+  readStorage,
+  ToastStore,
+  ViewPrefs,
+  WORKBENCH_LEAVE_GUARD,
+} from '@pi-kit/data-access';
 import { PK_THINKING_OPEN } from '@pi-kit/design-system';
 import { ChangesStore } from '@pi-kit/review/api';
 import { GraphStore } from '@pi-kit/session-tree/api';
 import { ConnectorsStore } from '@pi-kit/settings/api';
-import { ThreadShell, WorktreeReview } from '@pi-kit/threads/api';
-import { provideLanguage, readLanguagePreference } from '@pi-kit/i18n';
+import { OpenWorkbench, ThreadShell, VoiceSidebarCatalog, WorktreeReview } from '@pi-kit/threads/api';
+import { DesktopOpenWorkbench } from '@pi-kit/threads/feature-sidebar';
+import { Language, provideLanguage, readLanguagePreference } from '@pi-kit/i18n';
 import { ShellStore } from './shell.store';
+import {
+  DesktopVoiceConversationAudio,
+  DesktopVoiceConversationControl,
+  DesktopVoiceConversationHistory,
+} from './voice-conversation-adapters';
+import { VoiceShell } from './voice-shell';
+import { DesktopVoiceWorkRouting } from './voice-work-routing';
 
 export interface BackendEndpoint {
   /** e.g. `http://127.0.0.1:4300`; no trailing slash. */
@@ -40,6 +68,8 @@ export function buildAppConfig(
   entry?: BackendConnection,
 ): ApplicationConfig {
   const authorization: Record<string, string> = backend.token ? { Authorization: `Bearer ${backend.token}` } : {};
+  const desktop = typeof window !== 'undefined' && !!window.piKit;
+  const desktopVoice = desktop && isLocalExecution() && !currentWorkbench().fixedOwner;
   return {
     providers: [
       provideLanguage(() => readLanguagePreference(readStorage('pi-kit.look', 'controller'))),
@@ -93,6 +123,31 @@ export function buildAppConfig(
       // a library cannot import what imports it. `ThreadShell` is the shell store (it lives in the app); `WorktreeReview` is review mode's store, which imports
       // the threads; `ChatTree` and `ChatConnectors` are the session tree and the connectors, which import the chat.
       { provide: ThreadShell, useExisting: ShellStore },
+      ...(desktop ? [{ provide: OpenWorkbench, useClass: DesktopOpenWorkbench }] : []),
+      ...(desktopVoice
+        ? [
+            VoiceShell,
+            { provide: VoiceSidebarCatalog, useExisting: VoiceShell },
+            { provide: VoiceConversationPresentation, useExisting: VoiceShell },
+            { provide: VoiceConversationControl, useClass: DesktopVoiceConversationControl },
+            { provide: VoiceConversationHistory, useClass: DesktopVoiceConversationHistory },
+            { provide: VoiceConversationAudio, useClass: DesktopVoiceConversationAudio },
+            { provide: VoiceWorkRouting, useClass: DesktopVoiceWorkRouting },
+            {
+              provide: WORKBENCH_LEAVE_GUARD,
+              useFactory: () => {
+                const voice = inject(VoiceConversationStore);
+                const toasts = inject(ToastStore);
+                const language = inject(Language);
+                return () => {
+                  if (voice.phase() === 'idle' && !voice.reconcilingStart()) return true;
+                  toasts.show('error', language.t('shell.voiceSetup.ownerChange'));
+                  return false;
+                };
+              },
+            },
+          ]
+        : []),
       { provide: WorktreeReview, useExisting: ChangesStore },
       { provide: ChatTree, useExisting: GraphStore },
       { provide: ChatConnectors, useExisting: ConnectorsStore },

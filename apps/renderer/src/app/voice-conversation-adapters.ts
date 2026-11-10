@@ -1,0 +1,251 @@
+import { DestroyRef, Injectable, inject } from '@angular/core';
+import {
+  ApiClient,
+  historyRead,
+  unwrap,
+  voiceLiveEnd,
+  voiceLiveHeartbeat,
+  voiceLiveStart,
+  voiceLiveStatus,
+  voiceLiveSurface,
+  voiceLiveText,
+} from '@pi-kit/api';
+import {
+  BrowserVoiceAudio,
+  VoiceConversationAudio,
+  VoiceConversationControl,
+  VoiceConversationHistory,
+  createDesktopVoiceAudioConnector,
+  type BrowserVoiceAudioState,
+  type VoiceConversationObservation,
+} from '@pi-kit/chat/data';
+import {
+  CHAT_HISTORY_LIMITS,
+  GetChatHistoryReplySchema,
+  type HistoryPage,
+  VoiceEndSessionReplySchema,
+  VoiceLiveStatusSchema,
+  VoiceStartSessionReplySchema,
+  VoiceSubmitTextReplySchema,
+  VoiceSurfaceOpenedSchema,
+  type SessionRef,
+  type VoiceChatRef,
+  type VoiceSurfaceCapturePort,
+} from '@pi-kit/protocol';
+import { VoiceShellCatalog } from './voice-shell-catalog';
+
+@Injectable({ providedIn: 'root' })
+export class VoiceDesktopSurface {
+  private readonly api = inject(ApiClient);
+  private readonly lifetime = new AbortController();
+  private opening?: Promise<{ surfaceId: string; handle: string }>;
+  private current?: { surfaceId: string; handle: string; expiresAt: number; idleMs: number };
+
+  constructor() {
+    inject(DestroyRef).onDestroy(() => this.lifetime.abort());
+  }
+
+  async open(signal: AbortSignal): Promise<{ surfaceId: string; handle: string }> {
+    signal.throwIfAborted();
+    if (!window.piKit) throw new Error('Local desktop voice is unavailable.');
+    if (this.current && this.current.expiresAt > Date.now()) return this.current;
+    this.opening ??= (async () => {
+      const sentAt = Date.now();
+      const opened = VoiceSurfaceOpenedSchema.parse(
+        await unwrap(
+          voiceLiveSurface({
+            client: this.api.client,
+            body: {},
+            signal: AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(5000)]),
+          }),
+        ),
+      );
+      this.lifetime.signal.throwIfAborted();
+      return (this.current = { ...opened, idleMs: Math.max(0, opened.expiresAt - Date.now() - (Date.now() - sentAt)) });
+    })().finally(() => (this.opening = undefined));
+    const surface = await this.opening;
+    signal.throwIfAborted();
+    return surface;
+  }
+
+  handle(): string {
+    this.lifetime.signal.throwIfAborted();
+    if (!this.current) throw new Error('Voice surface is unavailable.');
+    return this.current.handle;
+  }
+
+  renew(handle: string, sentAt: number): void {
+    if (this.current?.handle === handle)
+      this.current.expiresAt = Math.max(this.current.expiresAt, sentAt + this.current.idleMs);
+  }
+}
+
+@Injectable()
+export class DesktopVoiceConversationControl extends VoiceConversationControl {
+  private readonly api = inject(ApiClient);
+  private readonly surface = inject(VoiceDesktopSurface);
+
+  override async start(params: Parameters<VoiceConversationControl['start']>[0], signal: AbortSignal) {
+    const { handle, surfaceId } = await this.surface.open(signal);
+    const sentAt = Date.now();
+    const call = {
+      v: 1 as const,
+      callId: crypto.randomUUID(),
+      op: 'startSession' as const,
+      params: { ...params, surfaceId },
+    };
+    const reply = VoiceStartSessionReplySchema.parse(
+      await unwrap(voiceLiveStart({ client: this.api.client, body: { handle, call }, signal })),
+    );
+    if (reply.callId !== call.callId) throw new Error('Unexpected voice start reply.');
+    this.surface.renew(handle, sentAt);
+    return reply;
+  }
+
+  override async status(voiceChatRef: VoiceChatRef, signal: AbortSignal) {
+    const handle = this.surface.handle();
+    const sentAt = Date.now();
+    const reply = VoiceLiveStatusSchema.parse(
+      await unwrap(voiceLiveStatus({ client: this.api.client, body: { handle, voiceChatRef }, signal })),
+    );
+    this.surface.renew(handle, sentAt);
+    return reply.status;
+  }
+
+  override async end(session: SessionRef, params: Parameters<VoiceConversationControl['end']>[1], signal: AbortSignal) {
+    const handle = this.surface.handle();
+    const sentAt = Date.now();
+    const call = { v: 1 as const, callId: crypto.randomUUID(), op: 'endSession' as const, params };
+    const reply = VoiceEndSessionReplySchema.parse(
+      await unwrap(voiceLiveEnd({ client: this.api.client, body: { handle, session, call }, signal })),
+    );
+    if (reply.callId !== call.callId) throw new Error('Unexpected voice end reply.');
+    this.surface.renew(handle, sentAt);
+    return reply;
+  }
+
+  override async heartbeat(session: SessionRef, seq: number, signal: AbortSignal) {
+    const handle = this.surface.handle();
+    const sentAt = Date.now();
+    const event = {
+      v: 1 as const,
+      eventId: crypto.randomUUID(),
+      type: 'heartbeat' as const,
+      session,
+      seq,
+      payload: {},
+    };
+    const reply = VoiceLiveStatusSchema.parse(
+      await unwrap(voiceLiveHeartbeat({ client: this.api.client, body: { handle, event }, signal })),
+    );
+    this.surface.renew(handle, sentAt);
+    return reply.status;
+  }
+
+  override async submit(
+    session: SessionRef,
+    params: Parameters<VoiceConversationControl['submit']>[1],
+    signal: AbortSignal,
+  ) {
+    const handle = this.surface.handle();
+    const sentAt = Date.now();
+    const call = { v: 1 as const, callId: crypto.randomUUID(), op: 'submitText' as const, params };
+    const reply = VoiceSubmitTextReplySchema.parse(
+      await unwrap(voiceLiveText({ client: this.api.client, body: { handle, session, call }, signal })),
+    );
+    if (reply.callId !== call.callId) throw new Error('Unexpected voice text reply.');
+    this.surface.renew(handle, sentAt);
+    return reply;
+  }
+
+  override observe(
+    session: SessionRef,
+    receive: (event: VoiceConversationObservation) => void,
+    baseline?: HistoryPage,
+  ): () => void {
+    const controller = new AbortController();
+    let tail = baseline?.items.at(-1);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const poll = async () => {
+      try {
+        const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(4000)]);
+        const page = await readHistory(this.api, session.voiceChatRef, 1, signal);
+        signal.throwIfAborted();
+        const next = page.items.at(-1);
+        if (JSON.stringify(next) !== JSON.stringify(tail)) {
+          const transcriptAdded = next?.id !== tail?.id && next?.type === 'message';
+          tail = next;
+          receive({ type: 'historyChanged', session, transcriptAdded });
+        }
+      } catch {
+        // A later poll retries the confirmed read. Heartbeats own session liveness.
+      } finally {
+        if (!controller.signal.aborted) timer = setTimeout(() => void poll(), 2500);
+      }
+    };
+    void poll();
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }
+}
+
+@Injectable()
+export class DesktopVoiceConversationAudio extends VoiceConversationAudio {
+  private readonly api = inject(ApiClient);
+  private readonly surface = inject(VoiceDesktopSurface);
+
+  override create(capturePort: VoiceSurfaceCapturePort, state: (state: BrowserVoiceAudioState) => void) {
+    const bridge = window.piKit;
+    if (!bridge) throw new Error('Local desktop audio is unavailable.');
+    return new BrowserVoiceAudio({
+      capturePort,
+      state,
+      connect: createDesktopVoiceAudioConnector({
+        client: this.api.client,
+        surfaceHandle: this.surface.handle(),
+        backendUrl: () => bridge.getBackendUrl(),
+      }),
+    });
+  }
+}
+
+@Injectable()
+export class DesktopVoiceConversationHistory extends VoiceConversationHistory {
+  private readonly api = inject(ApiClient);
+  private readonly catalog = inject(VoiceShellCatalog);
+
+  override async read(ref: VoiceChatRef, signal: AbortSignal) {
+    const history = await readHistory(this.api, ref, CHAT_HISTORY_LIMITS.pageItems, signal);
+    return { history, policy: this.catalog.details(ref)?.nextSessionPolicy };
+  }
+}
+
+async function readHistory(
+  api: ApiClient,
+  ref: VoiceChatRef,
+  count: number,
+  signal: AbortSignal,
+): Promise<HistoryPage> {
+  const callId = crypto.randomUUID();
+  const reply = GetChatHistoryReplySchema.parse(
+    await unwrap(
+      historyRead({
+        client: api.client,
+        body: {
+          v: 1,
+          callId,
+          op: 'getChatHistory',
+          params: { chatRef: { ...ref, type: 'voice' }, selection: { kind: 'latest', count } },
+        },
+        signal,
+      }),
+    ),
+  );
+  if (!reply.ok || reply.callId !== callId) throw new Error('Saved voice history is unavailable.');
+  const { chatRef } = reply.result;
+  if (chatRef.type !== 'voice' || chatRef.instanceId !== ref.instanceId || chatRef.voiceChatId !== ref.voiceChatId)
+    throw new Error('Unexpected saved voice history.');
+  return reply.result;
+}
