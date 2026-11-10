@@ -68,6 +68,8 @@ export class ChatHistoryService<Entry extends { id: string }> {
     let items = read.items;
     if (selection.kind === 'range') items = inHistoryRange(items, selection.range, read.budget);
     if (selection.kind === 'latest') items = items.slice(-selection.count);
+    if (selection.kind === 'backward' && selection.before !== undefined)
+      items = inHistoryRange(items, { kind: 'messages', to: selection.before }, read.budget);
     const result = fitPage(
       call.callId,
       read.offset,
@@ -76,7 +78,10 @@ export class ChatHistoryService<Entry extends { id: string }> {
       (end) => ({
         chatRef,
         snapshotId: read.snapshotId,
-        items: items.slice(read.offset, end),
+        items:
+          selection.kind === 'backward'
+            ? items.slice(items.length - end, items.length - read.offset)
+            : items.slice(read.offset, end),
       }),
       read.budget,
     );

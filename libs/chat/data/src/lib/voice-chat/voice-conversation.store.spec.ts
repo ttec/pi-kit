@@ -334,6 +334,36 @@ describe('shell voice conversation', () => {
     expect(f.store.active()?.session).toEqual(active);
   });
 
+  it('keeps the confirmed transcript while a disjoint live page is bridged across older reads', async () => {
+    const f = fixture();
+    await f.store.start(A);
+    const active = f.store.active()!.session;
+    const history = (ids: string[], nextCursor?: string): HistoryPage => {
+      const baseline = page(A);
+      return { ...baseline, items: ids.map((id) => ({ ...baseline.items[0], id, text: id })), nextCursor };
+    };
+    const bridge = deferred<Awaited<ReturnType<VoiceConversationHistory['read']>>>();
+    f.read.mockClear();
+    f.read
+      .mockResolvedValueOnce({ history: history(['2', '3'], 'before-2') })
+      .mockResolvedValueOnce({ history: history(['6', '7'], 'before-6') })
+      .mockReturnValueOnce(bridge.promise)
+      .mockResolvedValueOnce({ history: history(['1']) })
+      .mockResolvedValueOnce({ history: history(['3', '4'], 'before-3') });
+    await f.store.openVoiceChat(A);
+    f.events.get(active.sessionId)?.({ type: 'historyChanged', session: active, transcriptAdded: true });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.store.savedView()?.history?.items.map(({ id }) => id)).toEqual(['2', '3']);
+    expect(f.read.mock.calls[2][2]).toEqual({ cursor: 'before-6' });
+    await f.store.loadOlderVoiceHistory();
+    expect(f.store.savedView()?.history?.items.map(({ id }) => id)).toEqual(['1', '2', '3']);
+    bridge.resolve({ history: history(['5'], 'before-5') });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.read.mock.calls[4][2]).toEqual({ cursor: 'before-5' });
+    expect(f.store.savedView()?.history?.items.map(({ id }) => id)).toEqual(['1', '2', '3', '4', '5', '6', '7']);
+    expect(f.store.savedView()?.history?.nextCursor).toBeUndefined();
+  });
+
   it('cleans up a late assignment after cancellation without touching the next attempt', async () => {
     const f = fixture();
     const late = deferred<Awaited<ReturnType<VoiceConversationControl['start']>>>();
@@ -636,6 +666,42 @@ describe('shell voice conversation', () => {
     expect(f.store.savedView()).toBeUndefined();
     expect(f.start).not.toHaveBeenCalled();
     expect(f.create).not.toHaveBeenCalled();
+  });
+
+  it('prepends each older page until the beginning and drops outstanding pages on re-entry', async () => {
+    const f = fixture();
+    const history = (id: string, nextCursor?: string): HistoryPage => {
+      const latest = page(A, id);
+      return { ...latest, items: [{ ...latest.items[0], id }], nextCursor };
+    };
+    f.read
+      .mockResolvedValueOnce({ history: history('3', 'before-3') })
+      .mockRejectedValueOnce(new Error('Cursor expired'))
+      .mockResolvedValueOnce({ history: history('2', 'before-2') })
+      .mockResolvedValueOnce({ history: history('1') });
+    await f.store.openVoiceChat(A);
+    await f.store.loadOlderVoiceHistory();
+    await f.store.loadOlderVoiceHistory();
+    await f.store.loadOlderVoiceHistory();
+    expect(f.store.savedView()?.history?.items.map(({ id }) => id)).toEqual(['1', '2', '3']);
+    expect(f.read).toHaveBeenCalledTimes(4);
+    expect(f.read.mock.calls[1][2]?.cursor).toBe('before-3');
+    expect(f.read.mock.calls[2][2]).toEqual({ before: '3' });
+    expect(f.read.mock.calls[3][2]).toEqual({ before: '3', cursor: 'before-2' });
+
+    const stale = deferred<Awaited<ReturnType<VoiceConversationHistory['read']>>>();
+    f.read
+      .mockResolvedValueOnce({ history: history('3', 'before-3') })
+      .mockReturnValueOnce(stale.promise)
+      .mockResolvedValueOnce({ history: history('4') });
+    await f.store.openVoiceChat(A);
+    const loading = f.store.loadOlderVoiceHistory();
+    await vi.advanceTimersByTimeAsync(0);
+    await f.store.openVoiceChat(A);
+    stale.resolve({ history: history('2', 'before-2') });
+    await loading;
+    expect(f.read.mock.calls[5][1].aborted).toBe(true);
+    expect(f.store.savedView()?.history?.items.map(({ id }) => id)).toEqual(['4']);
   });
 
   it('uses saved policy and resets the deadline for assistant output, accepted text and Continue', async () => {

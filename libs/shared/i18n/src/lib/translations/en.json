@@ -1155,7 +1155,7 @@
         "unavailableHistory": "This transcript is unavailable.",
         "reloadHistory": "Reload transcript",
         "emptyHistory": "This conversation has no saved messages yet.",
-        "historyPage": "Showing a page of the saved transcript.",
+        "loadOlder": "Load older messages",
         "user": "You",
         "assistant": "Voice assistant",
         "note": "Conversation note",

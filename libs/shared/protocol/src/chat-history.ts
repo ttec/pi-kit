@@ -58,6 +58,7 @@ const messageRange = z
 /** Both ranges are [from, to). Message-bound existence/order belongs to the authorized selected source. */
 export const HistoryRangeSchema = z.discriminatedUnion('kind', [timeRange, messageRange]).meta({ id: 'HistoryRange' });
 export type HistoryRange = z.infer<typeof HistoryRangeSchema>;
+/** Backward pages progress toward the beginning, with chronological rows and an exclusive item ID bound. */
 export const HistorySelectionSchema = z
   .discriminatedUnion('kind', [
     z.object({ kind: z.literal('all') }).strict(),
@@ -65,6 +66,7 @@ export const HistorySelectionSchema = z
       .object({ kind: z.literal('latest'), count: z.number().int().min(1).max(CHAT_HISTORY_LIMITS.latestCount) })
       .strict(),
     z.object({ kind: z.literal('range'), range: HistoryRangeSchema }).strict(),
+    z.object({ kind: z.literal('backward'), before: VoiceIdSchema.optional() }).strict(),
   ])
   .meta({ id: 'HistorySelection' });
 export type HistorySelection = z.infer<typeof HistorySelectionSchema>;

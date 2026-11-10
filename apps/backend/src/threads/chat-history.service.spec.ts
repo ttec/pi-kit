@@ -53,6 +53,13 @@ function fixture(items: HistoryItem[], clock = { now: 0 }) {
       op: 'getChatHistory',
       params: { chatRef, selection: { kind: 'latest', count }, cursor },
     });
+  const backward = (cursor?: string, before?: string) =>
+    service.get(access, {
+      v: 1,
+      callId,
+      op: 'getChatHistory',
+      params: { chatRef, selection: { kind: 'backward', before }, cursor },
+    });
   const search = (query: string, options: Partial<Parameters<typeof service.search>[1]['params']> = {}) =>
     service.search(access, {
       v: 1,
@@ -65,6 +72,7 @@ function fixture(items: HistoryItem[], clock = { now: 0 }) {
     source,
     sourceState,
     get,
+    backward,
     search,
     makeService,
     deny: () => (denied = true),
@@ -106,6 +114,24 @@ describe('stable chat history', () => {
     const second = await get(73, first.nextCursor);
     expect(second).toEqual({ chatRef, snapshotId: first.snapshotId, items: messages(120).slice(97) });
     await expect(get(73, first.nextCursor)).resolves.toEqual(second);
+  });
+
+  it('pages from the latest edge with chronological rows, keeping an older cursor stable across appends', async () => {
+    const { backward, sourceState } = fixture(messages(120));
+    const latest = await backward();
+    expect(latest.items).toEqual(messages(120).slice(70));
+    expect(latest.nextCursor).toBeTruthy();
+    sourceState.items.push(item(121));
+    const older = await backward(latest.nextCursor);
+    expect(older.items).toEqual(messages(70).slice(20));
+    expect(older.nextCursor).toBeTruthy();
+    expect(await backward(older.nextCursor)).toEqual({
+      chatRef,
+      snapshotId: latest.snapshotId,
+      items: messages(20),
+    });
+    expect((await backward(undefined, '71')).items).toEqual(older.items);
+    expect((await backward(undefined, '1')).items).toEqual([]);
   });
 
   it('uses full Unicode folding, NFC, literal matching, range clipping and ordered deduplicated context', async () => {

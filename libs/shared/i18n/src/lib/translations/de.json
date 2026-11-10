@@ -1155,7 +1155,7 @@
         "unavailableHistory": "Dieser Gesprächsverlauf ist nicht verfügbar.",
         "reloadHistory": "Gesprächsverlauf neu laden",
         "emptyHistory": "Dieses Gespräch enthält noch keine gespeicherten Nachrichten.",
-        "historyPage": "Eine Seite des gespeicherten Gesprächsverlaufs wird angezeigt.",
+        "loadOlder": "Ältere Nachrichten laden",
         "user": "Du",
         "assistant": "Sprachassistent",
         "note": "Gesprächshinweis",

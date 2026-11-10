@@ -9,7 +9,7 @@
     {
       "file": "c-h.schemas.json",
       "name": "C-H",
-      "sha256": "8605fdd12bf3f82221fd0cb51805e5aabc2de10c1f3a3815f61c3c287e4708f3",
+      "sha256": "dff6f7044b889e801aca885425b6043a04dda3d5c9c3b682954cc763dad1d686",
       "version": 1
     },
     {
@@ -21,7 +21,7 @@
     {
       "file": "c-l.schemas.json",
       "name": "C-L",
-      "sha256": "574880d7d88c4b09df1f9da3a6905b168764fba3e6a55c6c1035c1419510a90c",
+      "sha256": "d38bae360472ed3353649b7c24bd2dc22cbca395dc5382cdf449591bc8d11c6a",
       "version": 1
     },
     {
@@ -47,8 +47,8 @@
     "c-0.schemas.json": "ae178391c3c006b283aa5f7f152c104c9a8b7e2ee713bf1c1637572fce0ce68f",
     "c-a.schemas.json": "e4f7aafbee81c426800f767b6a740aa73f65221e421e13271021d086674cd24c",
     "c-d.schemas.json": "f53afc2c0e3a4d081c12cf765527f2b3d96e266b7b940cf908cb5a9e44553dc6",
-    "c-h.schemas.json": "6159b98bf375f7923dbfdc1f30e0d5c99090862367fc06c70324664c824d0f21",
-    "c-l.schemas.json": "56b440b1d2da4ba92296441737dd27877f885daae41c950dc2dc29567f752708",
+    "c-h.schemas.json": "e795aa4c26ffabf7541f32b4bb67e0537e273fe483b55ac53d03a4aa69a0315d",
+    "c-l.schemas.json": "a61162613f6f0918cc903aa048b39ed11f87aaa5694a7d8dfc26cecfd5744242",
     "c-p.schemas.json": "ad9ac9e0e03dafc11eb1abf6299fcd5c32af3157cbe40e8a875e285055ad452d",
     "c-w.schemas.json": "5d6d1a14e8d74732f4641215235140ef5f19e29abced13c61fa56f27ab6e439e",
     "fixtures.json": "9452768d6028e6044378fd066ccc6cac8b06e724eca4b49ea13eb98a2bbd3a90"

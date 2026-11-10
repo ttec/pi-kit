@@ -57,9 +57,18 @@ export interface SavedVoiceConversation {
   policy?: VoicePluginPolicyInput;
 }
 
+export interface VoiceHistoryContinuation {
+  cursor?: string;
+  before?: string;
+}
+
 export abstract class VoiceConversationHistory {
   /** The authorized C-H page and saved metadata for this exact ref. Does not admit a live session. */
-  abstract read(ref: VoiceChatRef, signal: AbortSignal): Promise<SavedVoiceConversation>;
+  abstract read(
+    ref: VoiceChatRef,
+    signal: AbortSignal,
+    older?: VoiceHistoryContinuation,
+  ): Promise<SavedVoiceConversation>;
 }
 
 export abstract class VoiceConversationAudio {

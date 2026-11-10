@@ -310,6 +310,7 @@ function mount() {
     vi.spyOn(store, 'reconnectAudio'),
     vi.spyOn(store, 'sendText'),
     vi.spyOn(store, 'retryText'),
+    vi.spyOn(store, 'loadOlderVoiceHistory'),
   ];
   const root = fixture.nativeElement as HTMLElement;
   function get<T extends Element = HTMLElement>(id: string): T {
@@ -376,6 +377,48 @@ function mount() {
 
 describe('voice conversation view', () => {
   afterEach(() => vi.useRealTimers());
+  it('opens at the latest message and anchors the viewport when scrolling up loads history', async () => {
+    const f = mount();
+    const recent = { ...page(A, 'Recent message'), nextCursor: 'older' };
+    const older = page(A, 'Older message');
+    older.items[0] = { ...older.items[0], id: 'older' };
+    f.read
+      .mockResolvedValueOnce({ history: recent })
+      .mockResolvedValueOnce({ history: older })
+      .mockResolvedValueOnce({ history: recent });
+    const opening = f.store.openVoiceChat(A);
+    f.fixture.detectChanges();
+    const scroller = f.get('voice-transcript').closest<HTMLElement>('[cdkscrollable]')!;
+    let scrollTop = 0;
+    Object.defineProperties(scroller, {
+      clientHeight: { get: () => 200 },
+      scrollHeight: { get: () => 500 + Math.max(0, scroller.querySelectorAll('ol > li').length - 1) * 200 },
+      scrollTop: {
+        get: () => scrollTop,
+        set: (value: number) => {
+          scrollTop = Math.min(value, scroller.scrollHeight - scroller.clientHeight);
+        },
+      },
+    });
+    await opening;
+    await f.render();
+    expect(scroller.scrollTop).toBe(300);
+    const recentRow = scroller.querySelector('ol > li')!;
+    vi.spyOn(recentRow, 'getBoundingClientRect').mockImplementation(
+      () => new DOMRect(0, [...recentRow.parentElement!.children].indexOf(recentRow) * 200 - scroller.scrollTop),
+    );
+    scroller.scrollTop = 50;
+    scroller.dispatchEvent(new Event('scroll'));
+    await f.render();
+    expect(scroller.querySelector('ol')?.textContent).toMatch(/Older message.*Recent message/s);
+    expect(scroller.scrollTop).toBe(250);
+    expect(f.read).toHaveBeenCalledTimes(2);
+    await f.open(A);
+    expect(scroller.scrollTop).toBe(300);
+    expect(scroller.querySelector('ol')?.textContent).toContain('Recent message');
+    expect(scroller.querySelector('ol')?.textContent).not.toContain('Older message');
+  });
+
   it('reads the exact saved transcript without taking audio and leaves A live while B is viewed', async () => {
     const f = mount();
     await f.open();

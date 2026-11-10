@@ -330,6 +330,7 @@ export function withVoiceConversation<_>() {
         run.history?.abort();
         const request = (run.history = new AbortController());
         const ref = run.session.voiceChatRef;
+        const visit = store.savedView()?.visit;
         try {
           const view = await bounded((signal) => saved.read(ref, signal), startMs, request.signal);
           const active = store.active();
@@ -342,7 +343,7 @@ export function withVoiceConversation<_>() {
             sameVoiceChat(view.history.chatRef, ref)
           ) {
             patchState(store, { active: { ...active, history: view.history, target: view.target } });
-            store._acceptSavedVoiceHistory(ref, view.history);
+            store._acceptSavedVoiceHistory(ref, view.history, visit);
           }
         } catch {
           // Retain the last confirmed view on a failed refresh.

@@ -14294,6 +14294,17 @@ components:
             - kind
             - range
           additionalProperties: false
+        - type: object
+          properties:
+            kind:
+              type: string
+              enum:
+                - backward
+            before:
+              $ref: '#/components/schemas/VoiceId'
+          required:
+            - kind
+          additionalProperties: false
     HunkLabelEntry:
       type: object
       properties:

@@ -18,11 +18,12 @@ import {
   createDesktopVoiceAudioConnector,
   type BrowserVoiceAudioState,
   type VoiceConversationObservation,
+  type VoiceHistoryContinuation,
 } from '@pi-kit/chat/data';
 import {
-  CHAT_HISTORY_LIMITS,
   GetChatHistoryReplySchema,
   type HistoryPage,
+  type HistorySelection,
   VoiceEndSessionReplySchema,
   VoiceLiveStatusSchema,
   VoiceStartSessionReplySchema,
@@ -177,7 +178,7 @@ export class DesktopVoiceConversationControl extends VoiceConversationControl {
     const poll = async () => {
       try {
         const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(4000)]);
-        const page = await readHistory(this.api, session.voiceChatRef, 1, signal);
+        const page = await readHistory(this.api, session.voiceChatRef, { kind: 'latest', count: 1 }, signal);
         signal.throwIfAborted();
         const next = page.items.at(-1);
         if (JSON.stringify(next) !== JSON.stringify(tail)) {
@@ -224,8 +225,11 @@ export class DesktopVoiceConversationHistory extends VoiceConversationHistory {
   private readonly api = inject(ApiClient);
   private readonly catalog = inject(VoiceShellCatalog);
 
-  override async read(ref: VoiceChatRef, signal: AbortSignal) {
-    const history = await readHistory(this.api, ref, CHAT_HISTORY_LIMITS.pageItems, signal);
+  override async read(ref: VoiceChatRef, signal: AbortSignal, older?: VoiceHistoryContinuation) {
+    const selection: HistorySelection = older?.before
+      ? { kind: 'backward', before: older.before }
+      : { kind: 'backward' };
+    const history = await readHistory(this.api, ref, selection, signal, older?.cursor);
     return { history, policy: this.catalog.details(ref)?.nextSessionPolicy };
   }
 }
@@ -233,8 +237,9 @@ export class DesktopVoiceConversationHistory extends VoiceConversationHistory {
 async function readHistory(
   api: ApiClient,
   ref: VoiceChatRef,
-  count: number,
+  selection: HistorySelection,
   signal: AbortSignal,
+  cursor?: string,
 ): Promise<HistoryPage> {
   const callId = crypto.randomUUID();
   const reply = GetChatHistoryReplySchema.parse(
@@ -245,7 +250,7 @@ async function readHistory(
           v: 1,
           callId,
           op: 'getChatHistory',
-          params: { chatRef: { ...ref, type: 'voice' }, selection: { kind: 'latest', count } },
+          params: { chatRef: { ...ref, type: 'voice' }, selection, cursor },
         },
         signal,
       }),

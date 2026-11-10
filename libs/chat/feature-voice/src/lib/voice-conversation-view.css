@@ -26,3 +26,7 @@ pk-voice-conversation-view .voice-chat {
 pk-voice-conversation-view .voice-chat copilot-chat-view {
   height: 100%;
 }
+
+pk-voice-conversation-view .voice-chat [cdkscrollable] {
+  overflow-anchor: none;
+}

@@ -97,6 +97,15 @@
                 },
                 "required": ["kind", "range"],
                 "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "before": { "$ref": "#/$defs/VoiceId" },
+                  "kind": { "const": "backward", "type": "string" }
+                },
+                "required": ["kind"],
+                "type": "object"
               }
             ]
           },
@@ -219,6 +228,15 @@
                   "range": { "$ref": "#/$defs/HistoryRange" }
                 },
                 "required": ["kind", "range"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "before": { "$ref": "#/$defs/VoiceId" },
+                  "kind": { "const": "backward", "type": "string" }
+                },
+                "required": ["kind"],
                 "type": "object"
               }
             ]
@@ -794,6 +812,15 @@
                 },
                 "required": ["kind", "range"],
                 "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "before": { "$ref": "#/$defs/VoiceId" },
+                  "kind": { "const": "backward", "type": "string" }
+                },
+                "required": ["kind"],
+                "type": "object"
               }
             ]
           },
@@ -901,6 +928,15 @@
                   "range": { "$ref": "#/$defs/HistoryRange" }
                 },
                 "required": ["kind", "range"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "before": { "$ref": "#/$defs/VoiceId" },
+                  "kind": { "const": "backward", "type": "string" }
+                },
+                "required": ["kind"],
                 "type": "object"
               }
             ]
@@ -2069,6 +2105,15 @@
                 },
                 "required": ["kind", "range"],
                 "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "before": { "$ref": "#/$defs/VoiceId" },
+                  "kind": { "const": "backward", "type": "string" }
+                },
+                "required": ["kind"],
+                "type": "object"
               }
             ]
           },
@@ -2132,6 +2177,15 @@
                   "range": { "$ref": "#/$defs/HistoryRange" }
                 },
                 "required": ["kind", "range"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "before": { "$ref": "#/$defs/VoiceId" },
+                  "kind": { "const": "backward", "type": "string" }
+                },
+                "required": ["kind"],
                 "type": "object"
               }
             ]

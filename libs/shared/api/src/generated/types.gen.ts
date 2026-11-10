@@ -949,6 +949,9 @@ export type HistorySelection = {
 } | {
     kind: 'range';
     range: HistoryRange;
+} | {
+    kind: 'backward';
+    before?: VoiceId;
 };
 
 export type HunkLabelEntry = {

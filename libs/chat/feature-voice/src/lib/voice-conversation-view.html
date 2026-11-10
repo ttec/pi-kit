@@ -59,7 +59,13 @@
         [disclaimerTemplate]="empty"
       />
       <ng-template #transcript>
-        <pk-voice-transcript [status]="saved.status" [page]="saved.history" />
+        <pk-voice-transcript
+          [visit]="saved.visit"
+          [status]="saved.status"
+          [page]="saved.history"
+          [loadingOlder]="!!saved.loadingOlder"
+          (olderRequested)="store.loadOlderVoiceHistory()"
+        />
       </ng-template>
       <ng-template #composer>
         <div class="pk-composer">
