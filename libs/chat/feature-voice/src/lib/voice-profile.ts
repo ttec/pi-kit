@@ -21,10 +21,7 @@ import type { VoiceConversationDetails, VoiceSettingsOpener } from './voice-view
   imports: [TranslocoPipe, VoicePluginDialog],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section aria-labelledby="voice-profile-heading">
-      <h2 id="voice-profile-heading" class="text-base font-semibold">
-        {{ 'chat.voiceConversationView.profile.heading' | transloco }}
-      </h2>
+    <section [attr.aria-label]="'chat.voiceConversationView.profile.heading' | transloco">
       <p class="mt-2 text-sm font-medium wrap-anywhere">{{ details().profile }}</p>
       <p class="mt-1 text-sm opacity-80">{{ 'chat.voiceConversationView.profile.fixed' | transloco }}</p>
       @if (details().fixedFields.length) {

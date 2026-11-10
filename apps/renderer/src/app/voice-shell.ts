@@ -59,6 +59,7 @@ export class VoiceShell extends VoiceSidebarCatalog implements VoiceConversation
   }
 
   closeVoiceView(): void {
+    if (this.selectedVoiceChat()) this.ui.closePanel();
     this.store.closeVoiceView();
   }
 

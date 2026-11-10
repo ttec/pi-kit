@@ -46,45 +46,21 @@ interface PromptFocus {
   template: `
     @let prompt = inactivity();
     <div class="sr-only" role="status" aria-atomic="true">
-      @if (audioInterrupted()) {
-        {{ 'chat.voiceConversationView.session.audioRecovery' | transloco }}
-      } @else if (prompt) {
+      @if (prompt) {
         {{ prompt.question }}
         {{ 'chat.voiceConversationView.session.countdownShortcut' | transloco }}
-      } @else if (showActivePrompts() && audioConnecting()) {
-        {{ 'chat.voiceConversationView.session.audioConnecting' | transloco }}
       }
     </div>
 
-    @if (showIssues()) {
-      <div class="text-sm" role="status" aria-atomic="true">
-        @if (store.captureConflictHint(); as conflict) {
-          <p class="voice-notice">{{ conflict }}</p>
-        } @else if (issueKey(); as issue) {
-          <p class="voice-notice">{{ issue | transloco }}</p>
-        }
-      </div>
-    }
+    <div class="text-sm" role="status" aria-atomic="true">
+      @if (store.captureConflictHint(); as conflict) {
+        <p class="voice-notice">{{ conflict }}</p>
+      } @else if (issueKey(); as issue) {
+        <p class="voice-notice">{{ issue | transloco }}</p>
+      }
+    </div>
 
-    @if (audioInterrupted()) {
-      <section
-        #activePrompt
-        class="voice-notice"
-        data-testid="voice-audio-recovery"
-        [attr.aria-label]="'chat.voiceConversationView.session.audioRecovery' | transloco"
-      >
-        <p class="font-semibold">{{ 'chat.voiceConversationView.session.audioRecovery' | transloco }}</p>
-        <p class="mt-1 text-sm">{{ 'chat.voiceConversationView.session.audioHelp' | transloco }}</p>
-        <div class="mt-2 flex flex-wrap gap-2">
-          <button type="button" class="btn btn-sm btn-primary" data-testid="voice-reconnect" (click)="reconnect()">
-            {{ 'chat.voiceConversationView.session.reconnect' | transloco }}
-          </button>
-          <button type="button" class="btn btn-sm" (click)="endRequested.emit()">
-            {{ 'chat.voiceConversationView.view.end' | transloco }}
-          </button>
-        </div>
-      </section>
-    } @else if (prompt) {
+    @if (prompt) {
       <section
         #activePrompt
         class="voice-notice voice-countdown rounded-box border border-base-300 shadow-xl"
@@ -111,8 +87,6 @@ interface PromptFocus {
           </button>
         </div>
       </section>
-    } @else if (showActivePrompts() && audioConnecting()) {
-      <p class="voice-notice text-sm">{{ 'chat.voiceConversationView.session.audioConnecting' | transloco }}</p>
     }
 
     @if (takeover()) {
@@ -210,7 +184,6 @@ export class VoiceSessionControls {
   readonly showTakeover = input(false);
   readonly takeoverTitle = input<string>();
   readonly showActivePrompts = input(false);
-  readonly showIssues = input(true);
   readonly focusScope = input<HTMLElement>();
   readonly restoreFocus = output<void>();
   readonly endRequested = output<void>();
@@ -228,15 +201,8 @@ export class VoiceSessionControls {
     const issue = this.store.issue();
     return issue && issue !== 'captureBusy' ? issueLabels[issue] : undefined;
   });
-  protected readonly audioInterrupted = computed(
-    () => this.showActivePrompts() && this.store.audioState().phase === 'reconnect-required',
-  );
-  protected readonly audioConnecting = computed(() => {
-    const { phase } = this.store.audioState();
-    return phase === 'starting' || phase === 'reconnecting' || phase === 'switching';
-  });
   protected readonly inactivity = computed(() =>
-    this.showActivePrompts() && !this.audioInterrupted() ? this.store.inactivityPrompt() : undefined,
+    this.showActivePrompts() ? this.store.inactivityPrompt() : undefined,
   );
 
   constructor() {
@@ -333,10 +299,6 @@ export class VoiceSessionControls {
 
   protected decline(): void {
     this.store.declineTakeover();
-  }
-
-  protected reconnect(): void {
-    void this.store.reconnectAudio();
   }
 
   protected keepOpen(): void {

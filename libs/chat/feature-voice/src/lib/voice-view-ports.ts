@@ -68,7 +68,8 @@ export abstract class VoiceWorkRouting {
   sendWork?(ref: VoiceChatRef, target: VoiceWorkRef, text: string): Promise<'recorded' | 'unavailable' | 'unknown'>;
   createWork?(ref: VoiceChatRef, title: string): Promise<void>;
   decideProposal?(ref: VoiceChatRef, requestId: string, decision: 'approve' | 'decline'): Promise<void>;
-  abstract refresh(ref: VoiceChatRef): void;
+  preview?(candidate: VoiceWorkCandidate): { title: string; text: string } | undefined;
+  abstract refresh(ref: VoiceChatRef): Promise<boolean>;
   abstract openWork(ref: VoiceWorkRef): void;
 }
 

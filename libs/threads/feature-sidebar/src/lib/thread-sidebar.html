@@ -166,7 +166,7 @@
           [pkTip]="'threads.threadSidebar.newThreadOptions' | transloco"
           [attr.aria-label]="'threads.threadSidebar.newThreadOptions' | transloco"
           data-testid="new-thread-menu"
-          [attr.aria-disabled]="!store.workspace()"
+          [attr.aria-disabled]="!store.workspace() && !voiceCatalog"
         >
           <pk-icon name="chevron-down" size="14" />
         </summary>
@@ -174,7 +174,12 @@
           class="dropdown-content menu menu-sm bg-base-100 rounded-box border border-base-300 shadow-lg w-60 p-1 z-40"
         >
           <li>
-            <button type="button" data-testid="new-in-folder" (click)="menuNewLocal($event, store.workspace()!)">
+            <button
+              type="button"
+              [disabled]="!store.workspace()"
+              data-testid="new-in-folder"
+              (click)="menuNewLocal($event, store.workspace()!)"
+            >
               <span class="flex-1 text-left"
                 >{{ 'threads.threadSidebar.inThisFolder' | transloco
                 }}<span class="block text-xs text-muted">{{
@@ -204,6 +209,20 @@
               >
             </button>
           </li>
+          @if (voiceCatalog) {
+            <li class="mt-1 border-t border-base-300 pt-1">
+              <button type="button" data-testid="voice-thread-list" (click)="requestVoiceList($event)">
+                <pk-icon name="mic" />
+                {{ 'threads.voiceSidebar.title' | transloco }}
+              </button>
+            </li>
+            <li>
+              <button type="button" data-testid="global-new-voice-thread" (click)="requestVoiceCreation($event)">
+                <pk-icon name="mic-plus" />
+                {{ 'shell.voiceSetup.create' | transloco }}
+              </button>
+            </li>
+          }
         </ul>
       </details>
     </div>
@@ -525,6 +544,18 @@
             >
               <pk-icon name="plus" />
             </button>
+            @if (voiceCatalog) {
+              <button
+                class="pk-ic acts-new"
+                type="button"
+                data-testid="project-quick-new-voice-thread"
+                [pkTip]="'shell.voiceSetup.create' | transloco"
+                [attr.aria-label]="'shell.voiceSetup.create' | transloco"
+                (click)="requestVoiceCreation($event, cwd, project.workspace.instanceId)"
+              >
+                <pk-icon name="mic-plus" />
+              </button>
+            }
             <details pkViewportMenu class="dropdown dropdown-end" [attr.data-project-menu]="cwd">
               <summary
                 class="pk-ic list-none"
@@ -552,6 +583,17 @@
                     {{ 'threads.threadSidebar.newThreadInAWorktree' | transloco }}
                   </button>
                 </li>
+                @if (voiceCatalog) {
+                  <li>
+                    <button
+                      type="button"
+                      data-testid="project-menu-new-voice-thread"
+                      (click)="requestVoiceCreation($event, cwd, project.workspace.instanceId)"
+                    >
+                      {{ 'shell.voiceSetup.create' | transloco }}
+                    </button>
+                  </li>
+                }
                 <li>
                   <button type="button" (click)="menuFold($event, view)">
                     {{
@@ -1126,6 +1168,7 @@
     }
   }
 
+  <ng-content select="[sidebar-footer]" />
   <div class="pk-side-foot">
     <span class="w-2 h-2 rounded-full shrink-0" [class]="dotClass()"></span>
     <span class="truncate" [title]="backendLabel()">{{ backendLabel() }}</span>

@@ -177,6 +177,26 @@ export class ThreadSidebar {
   /** Emits the id of the thread the user chose or created. */
   readonly opened = output<string>();
   readonly voiceOpened = output<void>();
+  readonly voiceListRequested = output<void>();
+  readonly voiceCreateRequested = output<ProjectRef | undefined>();
+
+  private closeVoiceMenu(event: Event): void {
+    const menu = (event.currentTarget as HTMLElement).closest('details');
+    closeMenu(event);
+    menu?.querySelector('summary')?.focus();
+  }
+
+  protected requestVoiceList(event: Event): void {
+    this.closeVoiceMenu(event);
+    this.voiceListRequested.emit();
+  }
+
+  protected requestVoiceCreation(event: Event, cwd?: string, instanceId?: string): void {
+    this.closeVoiceMenu(event);
+    const owner = instanceId ?? this.environments.ownerId();
+    if (cwd && !owner) return;
+    this.voiceCreateRequested.emit(cwd && owner ? { cwd, instanceId: owner } : undefined);
+  }
 
   protected readonly query = signal('');
   protected readonly showInactiveVoice = signal(false);

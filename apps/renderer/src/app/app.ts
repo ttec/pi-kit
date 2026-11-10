@@ -1,9 +1,12 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { Language } from '@pi-kit/i18n';
 import { TranslocoPipe } from '@pi-kit/i18n';
 import {
   ChangeDetectionStrategy,
   Component,
   ElementRef,
+  Injector,
+  afterNextRender,
   computed,
   effect,
   inject,
@@ -14,9 +17,17 @@ import {
 import { WORKBENCH } from '@pi-kit/api';
 import { AgentsPanel } from '@pi-kit/agents/feature-agents';
 import { ArtifactsPanel } from '@pi-kit/artifacts/feature-artifacts';
+import { VoiceConversationStore } from '@pi-kit/chat/data';
 import { ChatStore, CommandRegistry } from '@pi-kit/chat/api';
 import { ChatPage } from '@pi-kit/chat/feature-chat';
-import { ActiveVoiceReturn, VoiceConversationView } from '@pi-kit/chat/feature-voice';
+import {
+  CurrentVoiceThread,
+  VoiceSessionControls,
+  VoiceConversationView,
+  VoiceProfile,
+  VoiceSessionButtons,
+  VoiceWorkActivityPanel,
+} from '@pi-kit/chat/feature-voice';
 import { Palette } from '@pi-kit/chat/feature-composer';
 import { DialogHost } from '@pi-kit/chat/feature-composer/dialogs';
 import {
@@ -37,11 +48,12 @@ import {
   PkIcon,
   PkLightbox,
   PkPixelField,
+  PkTip,
 } from '@pi-kit/design-system';
 import { FilesPanel } from '@pi-kit/files/feature-files';
 import { OnboardingLaunch } from '@pi-kit/onboarding/data';
 import { OnboardingStrip, OnboardingWindow } from '@pi-kit/onboarding/feature-onboarding';
-import type { VoiceChatRef } from '@pi-kit/protocol';
+import type { ProjectRef, VoiceChatRef } from '@pi-kit/protocol';
 import { ChangesStore } from '@pi-kit/review/api';
 import { ChangesPanel, ReviewToolbar, ReviewTray, ReviewView } from '@pi-kit/review/feature-review';
 import { SessionPanel } from '@pi-kit/session-tree/feature-tree';
@@ -66,7 +78,8 @@ import { VoiceShell } from './voice-shell';
 @Component({
   selector: 'pk-root',
   imports: [
-    ActiveVoiceReturn,
+    CurrentVoiceThread,
+    VoiceSessionControls,
     AgentsPanel,
     ArtifactsPanel,
     ChangesPanel,
@@ -96,6 +109,11 @@ import { VoiceShell } from './voice-shell';
     WorktreeDialog,
     VoiceChatManager,
     VoiceConversationView,
+    VoiceProfile,
+    VoiceSessionButtons,
+    VoiceWorkActivityPanel,
+    PkTip,
+    NgTemplateOutlet,
     TranslocoPipe,
     PkEmptyState,
     PkIcon,
@@ -125,10 +143,16 @@ export class App {
   protected readonly shell = inject(ShellStore);
   protected readonly voice = inject(VoiceShell, { optional: true });
   protected readonly voiceSelected = computed(() => this.voice?.selectedVoiceChat());
-  protected readonly voiceManager = signal(false);
+  protected readonly voiceSession = this.voice ? inject(VoiceConversationStore) : undefined;
+  protected readonly voiceManager = signal<{ kind: 'list' | 'create'; project?: ProjectRef } | undefined>(undefined);
+  protected readonly panelSwitcher = viewChild(PanelSwitcher);
+
   private readonly workbench = inject(WORKBENCH);
   protected readonly browserIsolated = !!this.workbench.fixedOwner;
   protected readonly threads = inject(ThreadsStore);
+  private readonly injector = inject(Injector);
+  private readonly voiceHeading = viewChild<ElementRef<HTMLElement>>('voiceHeading');
+  private readonly workHeader = viewChild<ElementRef<HTMLElement>>('workHeader');
   protected readonly workFocus = viewChild<ElementRef<HTMLElement>>('workFocus');
   protected readonly workViewKey = computed(() =>
     JSON.stringify([this.threads.workspace(), this.threads.selectedId()]),
@@ -200,6 +224,21 @@ export class App {
     this.shell.start();
     this.review.showSummary(true);
     if (this.voice) {
+      let wasVoice = false;
+      effect(() => {
+        const isVoice = !!this.voiceSelected();
+        if (wasVoice && !isVoice) {
+          afterNextRender(
+            () => {
+              const header = this.workHeader()?.nativeElement;
+              if (header && header.ownerDocument.activeElement === header.ownerDocument.body && !this.voiceSelected())
+                this.restoreWorkVoiceFocus(header);
+            },
+            { injector: this.injector },
+          );
+        }
+        wasVoice = isVoice;
+      });
       let previous: string | undefined;
       effect(() => {
         const work = this.workViewKey();
@@ -228,7 +267,27 @@ export class App {
 
   protected openVoice(ref: VoiceChatRef, drawer: HTMLInputElement): void {
     this.voice?.openVoiceChat(ref);
+    this.finishVoiceNavigation(drawer);
+  }
+
+  protected finishVoiceNavigation(drawer: HTMLInputElement): void {
     drawer.checked = false;
+    afterNextRender(() => this.voiceHeading()?.nativeElement.focus({ preventScroll: true }), {
+      injector: this.injector,
+    });
+  }
+
+  protected restoreWorkVoiceFocus(header: HTMLElement): void {
+    (this.workFocus()?.nativeElement ?? header).focus({ preventScroll: true });
+  }
+
+  protected endVoice(): void {
+    void this.voiceSession?.end();
+  }
+
+  protected closeVoicePanel(): void {
+    this.bus.closePanel();
+    this.panelSwitcher()?.focusMenu();
   }
 
   protected startPanelResize(event: PointerEvent): void {

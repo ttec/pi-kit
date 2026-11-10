@@ -85,6 +85,18 @@ describe('PanelSwitcher', () => {
     expect(panel()).toBeUndefined();
   });
 
+  it('offers the selected voice thread panels and no work view panels', async () => {
+    const { fixture, open } = await draw();
+    fixture.componentRef.setInput('voice', true);
+    await fixture.whenStable();
+    const menu = await open();
+    const items = [...menu.querySelectorAll<HTMLButtonElement>('button')];
+    expect(items.map((item) => item.textContent?.trim())).toEqual(['Profile and Settings', 'Work Threads']);
+    items[1].click();
+    await fixture.whenStable();
+    expect(panel()).toBe('voice-work');
+  });
+
   it('updates the open menu and its accessible trigger when the language changes', async () => {
     const { fixture, root, trigger, open } = await draw();
     const menu = await open();

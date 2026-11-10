@@ -216,6 +216,29 @@ describe('ThreadSidebar', () => {
     expect(groups[1].querySelector('[data-testid=count-running]')?.textContent?.trim()).toBe('1 running');
   });
 
+  it('offers the voice list and creation from global and project actions', () => {
+    projects.set([project(workspace('/a', { instanceId: voiceOwner }), [])]);
+    const fixture = render();
+    const list = vi.fn();
+    const create = vi.fn();
+    fixture.componentInstance.voiceListRequested.subscribe(list);
+    fixture.componentInstance.voiceCreateRequested.subscribe(create);
+    const click = (id: string) =>
+      el(fixture)
+        .querySelector<HTMLButtonElement>('button[data-testid="' + id + '"]')!
+        .click();
+    click('voice-thread-list');
+    click('global-new-voice-thread');
+    click('project-menu-new-voice-thread');
+    click('project-quick-new-voice-thread');
+    expect(list).toHaveBeenCalledOnce();
+    expect(create.mock.calls).toEqual([
+      [undefined],
+      [{ instanceId: voiceOwner, cwd: '/a' }],
+      [{ instanceId: voiceOwner, cwd: '/a' }],
+    ]);
+  });
+
   it('shows saved voice alongside work in its own project and reads only the selected saved view', () => {
     projects.set([project(workspace('/a', { instanceId: voiceOwner }), [thread('t1', { title: 'Work thread' })])]);
     voiceEntries.set([
@@ -253,7 +276,7 @@ describe('ThreadSidebar', () => {
     }
   });
 
-  it('offers the inactive filter and visibly disables an unavailable saved chat', () => {
+  it('offers the inactive filter and visibly disables an unavailable saved thread', () => {
     projects.set([project(workspace('/a', { instanceId: voiceOwner }), [])]);
     voiceEntries.set([{ ...savedVoice, status: 'inactive', available: false }]);
     const fixture = render();
@@ -273,7 +296,7 @@ describe('ThreadSidebar', () => {
       expect(row()?.textContent).toContain('Inaktiv');
       expect(row()?.textContent).toContain('Nicht verfügbar');
       expect(el(fixture).querySelector('[data-testid=voice-sidebar-inactive]')?.textContent).toContain(
-        'Inaktive Sprachchats anzeigen',
+        'Inaktive Sprachthreads anzeigen',
       );
     } finally {
       language.setActiveLang('en');
@@ -1029,7 +1052,7 @@ describe('ThreadSidebar', () => {
         fixture.detectChanges();
         expect(setTrayThreads).toHaveBeenLastCalledWith(
           rows,
-          expect.objectContaining({ quit: 'Beenden', needsYou: 'Braucht dich', runningThreads: 'Aktive Chats' }),
+          expect.objectContaining({ quit: 'Beenden', needsYou: 'Braucht dich', runningThreads: 'Aktive Threads' }),
         );
 
         openFromTray?.('r1');

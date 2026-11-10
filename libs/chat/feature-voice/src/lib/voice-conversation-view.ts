@@ -8,8 +8,6 @@ import {
   afterNextRender,
   computed,
   inject,
-  input,
-  output,
   viewChild,
 } from '@angular/core';
 import { CopilotChatView } from '@copilotkit/angular';
@@ -17,46 +15,27 @@ import { VoiceConversationStore } from '@pi-kit/chat/data';
 import { TranslocoPipe } from '@pi-kit/i18n';
 import type { VoiceChatRef } from '@pi-kit/protocol';
 import { VoiceComposer } from './voice-composer';
-import { VoiceProfile } from './voice-profile';
 import { VoiceSessionControls } from './voice-session-controls';
 import { VoiceTranscript } from './voice-transcript';
-import {
-  sameVoiceRef,
-  VoiceConversationPresentation,
-  type VoiceOneOffSelection,
-  type VoiceSettingsOpener,
-} from './voice-view-ports';
-import { VoiceWorkActivityPanel } from './voice-work-activity';
+import { sameVoiceRef, VoiceConversationPresentation, VoiceWorkRouting } from './voice-view-ports';
 
 @Component({
   selector: 'pk-voice-conversation-view',
-  imports: [
-    CopilotChatView,
-    TranslocoPipe,
-    VoiceComposer,
-    VoiceProfile,
-    VoiceSessionControls,
-    VoiceTranscript,
-    VoiceWorkActivityPanel,
-  ],
+  imports: [CopilotChatView, TranslocoPipe, VoiceComposer, VoiceSessionControls, VoiceTranscript],
   changeDetection: ChangeDetectionStrategy.OnPush,
   encapsulation: ViewEncapsulation.None,
   templateUrl: './voice-conversation-view.html',
   styleUrl: './voice-conversation-view.css',
 })
 export class VoiceConversationView {
-  /** The shell binds the authorized settings source for this exact saved ref. */
-  readonly openSettings = input<VoiceSettingsOpener>();
-  readonly settingsSaved = output<VoiceChatRef>();
-  readonly returnToVoice = output<VoiceChatRef>();
-  readonly oneOffChanged = output<VoiceOneOffSelection>();
   protected readonly store = inject(VoiceConversationStore);
   private readonly presentation = inject(VoiceConversationPresentation, { optional: true });
+  private readonly routing = inject(VoiceWorkRouting, { optional: true });
   private readonly injector = inject(Injector);
   private readonly destroyRef = inject(DestroyRef);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly primaryAction = viewChild<ElementRef<HTMLButtonElement>>('primary');
-  private readonly heading = viewChild<ElementRef<HTMLHeadingElement>>('heading');
+  private readonly heading = viewChild<ElementRef<HTMLElement>>('heading');
   protected readonly selection = computed(() => {
     const selected = this.store.savedView();
     return selected ? [selected] : [];
@@ -70,28 +49,26 @@ export class VoiceConversationView {
     return ref ? this.presentation?.details(ref)?.title : undefined;
   });
   protected readonly activeRef = computed(() => this.store.active()?.session.voiceChatRef);
-  protected readonly activeTitle = computed(() => {
-    const ref = this.activeRef();
-    return ref ? this.presentation?.details(ref)?.title : undefined;
+  private readonly workActivity = computed(() => {
+    const ref = this.store.savedView()?.ref;
+    return ref ? this.routing?.activity(ref) : undefined;
+  });
+  protected readonly target = computed(() => this.workActivity()?.target);
+  protected readonly targetTitle = computed(() => {
+    const target = this.target();
+    return target?.status === 'ready' ? target.chat.title : undefined;
+  });
+  protected readonly targetStatusKey = computed(() => {
+    const access = this.workActivity()?.access;
+    const status = access && access !== 'ready' ? access : this.target()?.status;
+    return status && status !== 'ready' && status !== 'none'
+      ? 'chat.voiceConversationView.routing.' + status
+      : undefined;
   });
   protected readonly viewingActive = computed(() => {
     const ref = this.activeRef();
     return !!ref && sameVoiceRef(this.store.savedView()?.ref, ref);
   });
-  protected readonly audioLive = computed(
-    () =>
-      this.store.phase() === 'connected' &&
-      this.store.audioState().phase === 'active' &&
-      !this.store.audioState().issue,
-  );
-
-  protected async start(ref: VoiceChatRef, resume: boolean): Promise<void> {
-    const starting = resume ? this.store.resume(ref) : this.store.start(ref);
-    this.restoreAfterRender();
-    await starting;
-    this.restoreAfterRender();
-  }
-
   protected cancel(): void {
     this.store.cancelStart();
     this.restoreAfterRender();

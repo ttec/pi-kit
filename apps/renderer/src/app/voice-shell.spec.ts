@@ -14,7 +14,7 @@ import {
   type VoiceRoutingCreateSchema,
 } from '@pi-kit/protocol';
 import { VoiceSettingsSources } from '@pi-kit/settings/api';
-import { OpenWorkbench } from '@pi-kit/threads/api';
+import { OpenWorkbench, ThreadsStore } from '@pi-kit/threads/api';
 import { ShellStore } from './shell.store';
 import { VoiceDesktopSurface } from './voice-conversation-adapters';
 import { VoiceShell } from './voice-shell';
@@ -105,6 +105,7 @@ describe('desktop voice shell', () => {
         { provide: ToastStore, useValue: { show: vi.fn() } },
         { provide: UiStore, useValue: { closePanel } },
         { provide: OpenWorkbench, useValue: { open } },
+        { provide: ThreadsStore, useValue: { threads: signal([]) } },
       ],
     });
   });

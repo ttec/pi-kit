@@ -1,14 +1,14 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, input, output, signal } from '@angular/core';
-import { VoiceConversationStore } from '@pi-kit/chat/data';
-import { Language, TranslocoPipe } from '@pi-kit/i18n';
-import { WORK_DELIVERY_LIMITS, type DeliveryResult, type VoiceChatRef } from '@pi-kit/protocol';
+import { ChangeDetectionStrategy, Component, computed, inject, input, output } from '@angular/core';
+import { TranslocoPipe } from '@pi-kit/i18n';
+import { PkIcon, PkTip } from '@pi-kit/design-system';
+import { compareVoiceDateTimes, WORK_DELIVERY_LIMITS, type DeliveryResult, type VoiceChatRef } from '@pi-kit/protocol';
 import {
-  sameVoiceRef,
   VoiceWorkRouting,
   type VoiceOneOffSelection,
   type VoiceWorkCandidate,
   type VoiceWorkRef,
 } from './voice-view-ports';
+import { VoiceWorkPanelState } from './voice-work-panel-state';
 import { deliveryLabels, workChat, workKey } from './voice-work-presentation';
 
 const routingStatus = {
@@ -19,29 +19,10 @@ const routingStatus = {
   saving: 'chat.voiceConversationView.routing.saving',
 } as const;
 
-const assignmentLabels = {
-  selected: 'chat.voiceConversationView.routing.selected',
-  read: 'chat.voiceConversationView.routing.read',
-  delegated: 'chat.voiceConversationView.routing.delegated',
-} as const;
-
 const workOutcomeLabels = {
   finished: 'chat.voiceConversationView.routing.finished',
   error: 'chat.voiceConversationView.routing.workError',
   aborted: 'chat.voiceConversationView.routing.aborted',
-} as const;
-
-const workActivityLabels = {
-  idle: 'chat.voiceConversationView.routing.idle',
-  running: 'chat.voiceConversationView.routing.running',
-  waiting: 'chat.voiceConversationView.routing.waiting',
-} as const;
-
-const creationLabels = {
-  pending: 'chat.voiceConversationView.routing.creatingWork',
-  unknown: 'chat.voiceConversationView.routing.creationUnknown',
-  unavailable: 'chat.voiceConversationView.routing.creationUnavailable',
-  created: 'chat.voiceConversationView.routing.createdWork',
 } as const;
 
 const proposalLabels = {
@@ -51,22 +32,12 @@ const proposalLabels = {
   unknown: 'chat.voiceConversationView.routing.proposalUnknown',
 } as const;
 
-const lastActionLabels = {
-  select: 'chat.voiceConversationView.routing.lastSelect',
-  read: 'chat.voiceConversationView.routing.lastRead',
-  handoff: 'chat.voiceConversationView.routing.lastHandoff',
-} as const;
-
 @Component({
   selector: 'pk-voice-work-activity',
-  imports: [TranslocoPipe],
+  imports: [PkIcon, PkTip, TranslocoPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section class="voice-work" aria-labelledby="voice-work-heading">
-      <h2 class="text-base font-semibold" id="voice-work-heading">
-        {{ 'chat.voiceConversationView.routing.heading' | transloco }}
-      </h2>
-
+    <div class="voice-work">
       @if (activity(); as work) {
         @if (work.access === 'loading') {
           <p class="text-sm" role="status">{{ 'chat.voiceConversationView.routing.loading' | transloco }}</p>
@@ -87,7 +58,7 @@ const lastActionLabels = {
                 </p>
                 @if (work.canApproveProposal && work.target.status === 'ready') {
                   <p class="text-xs opacity-75 wrap-anywhere">
-                    {{ work.target.chat.instanceName }} · {{ work.target.chat.projectName }}
+                    {{ work.target.chat.instanceName }} Â· {{ work.target.chat.projectName }}
                   </p>
                 }
                 <p class="text-sm wrap-anywhere whitespace-pre-wrap" [textContent]="proposal.text"></p>
@@ -120,93 +91,67 @@ const lastActionLabels = {
               }
             </div>
           }
-          @if (canCreate()) {
-            @let creation = work.creation;
-            @let locked = creation?.status === 'pending' || creation?.status === 'unknown';
-            <div class="space-y-2">
-              <h3 class="text-sm font-semibold">{{ 'chat.voiceConversationView.routing.createWork' | transloco }}</h3>
-              <p class="text-sm opacity-80">{{ 'chat.voiceConversationView.routing.createWorkHelp' | transloco }}</p>
-              <label for="voice-work-title" class="block text-sm">
-                {{ 'chat.voiceConversationView.routing.workTitle' | transloco }}
-              </label>
-              <input
-                id="voice-work-title"
-                type="text"
-                class="input input-sm w-full min-w-0"
-                maxlength="200"
-                [disabled]="locked"
-                [value]="locked ? creation.title : workTitle()"
-                (input)="editWorkTitle($event)"
-              />
-              <button
-                type="button"
-                class="btn btn-sm"
-                [disabled]="creation?.status === 'pending'"
-                (click)="createWork()"
-              >
-                {{
-                  (creation?.status === 'unknown'
-                    ? 'chat.voiceConversationView.routing.checkCreation'
-                    : 'chat.voiceConversationView.routing.createWork'
-                  ) | transloco
-                }}
-              </button>
-              @if (creation) {
-                <p class="text-sm" role="status">{{ creationStatus[creation.status] | transloco }}</p>
-                @if (creation.status === 'created') {
-                  <button type="button" class="btn btn-sm btn-ghost" (click)="openWork(creation.target)">
-                    {{ 'chat.voiceConversationView.routing.open' | transloco }}
-                  </button>
-                }
-              }
-            </div>
-          }
           <div class="space-y-2">
-            <h3 class="text-sm font-semibold">{{ 'chat.voiceConversationView.routing.current' | transloco }}</h3>
-            @if (work.target.status === 'ready') {
-              <p data-testid="voice-current-target" class="text-sm wrap-anywhere">{{ work.target.chat.title }}</p>
-              <p class="text-xs opacity-75 wrap-anywhere">
-                {{ work.target.chat.instanceName }} · {{ work.target.chat.projectName }}
-              </p>
-            } @else if (work.target.status === 'none') {
-              <p data-testid="voice-current-target" class="text-sm opacity-80">
-                {{ 'chat.voiceConversationView.routing.currentNone' | transloco }}
-              </p>
-            } @else {
-              <p data-testid="voice-current-target" class="text-sm">
-                {{ statusLabels[work.target.status] | transloco }}
-              </p>
-            }
             @if (work.canSetTarget === false) {
               <p class="text-sm opacity-80">{{ 'chat.voiceConversationView.routing.startToSetTarget' | transloco }}</p>
             }
-            <label class="block text-sm" for="voice-target-select">{{
-              'chat.voiceConversationView.routing.change' | transloco
-            }}</label>
-            <select
-              id="voice-target-select"
-              class="select select-sm w-full min-w-0"
-              data-testid="voice-target-select"
-              [value]="targetChoice()"
-              [disabled]="targetLocked()"
-              (change)="chooseTarget($event)"
-            >
-              <option value="">{{ 'chat.voiceConversationView.routing.choose' | transloco }}</option>
-              @for (chat of work.candidates; track key(chat.chatRef)) {
-                <option [value]="key(chat.chatRef)">
-                  {{ chat.title }} · {{ chat.instanceName }} · {{ chat.projectName }}
-                </option>
+            @for (section of sections(); track section.other) {
+              @if (section.other && section.rows.length) {
+                <h3 class="pt-2 text-xs font-semibold text-muted">
+                  {{ 'chat.voiceConversationView.controls.otherWork' | transloco }}
+                </h3>
               }
-            </select>
-            <button
-              type="button"
-              class="btn btn-sm"
-              data-testid="voice-set-target"
-              [disabled]="targetLocked() || !candidate(targetChoice()) || currentKey() === targetChoice()"
-              (click)="saveTarget()"
-            >
-              {{ 'chat.voiceConversationView.routing.save' | transloco }}
-            </button>
+              <ul class="space-y-1">
+                @for (item of section.rows; track key(item.chat.chatRef)) {
+                  @let current = currentKey() === key(item.chat.chatRef);
+                  @let name = preview(item.chat)?.title ?? item.chat.title;
+                  @let description =
+                    preview(item.chat)?.text || item.chat.instanceName + ' Â· ' + item.chat.projectName;
+                  @let targetLabel =
+                    (current
+                      ? 'chat.voiceConversationView.controls.currentTarget'
+                      : 'chat.voiceConversationView.controls.setTarget'
+                    ) | transloco: { title: name };
+                  <li class="flex min-w-0 items-center gap-1">
+                    <button
+                      type="button"
+                      class="pk-thread min-w-0 flex-1 text-left"
+                      data-testid="voice-work-row"
+                      [attr.aria-current]="current ? 'true' : null"
+                      (click)="openWork(item.chat.chatRef)"
+                    >
+                      <span class="title" [class.text-muted]="item.older" [title]="name">{{ name }}</span>
+                      <span class="sum"
+                        ><span class="txt">{{ description }}</span></span
+                      >
+                      @if (item.older) {
+                        <span class="f text-muted">{{ 'chat.voiceConversationView.controls.older' | transloco }}</span>
+                      }
+                    </button>
+                    <button
+                      type="button"
+                      class="btn btn-ghost btn-xs btn-square shrink-0"
+                      data-testid="voice-set-target"
+                      [class.text-primary]="current"
+                      [attr.aria-pressed]="current"
+                      [attr.aria-label]="targetLabel"
+                      [pkTip]="targetLabel"
+                      [attr.aria-disabled]="targetLocked() || current"
+                      [class.opacity-50]="targetLocked() && !current"
+                      (click)="saveTarget(item.chat.chatRef)"
+                    >
+                      <pk-icon name="target" size="16" />
+                    </button>
+                  </li>
+                } @empty {
+                  @if (!section.other) {
+                    <li class="text-sm opacity-80">
+                      {{ 'chat.voiceConversationView.routing.noAssignments' | transloco }}
+                    </li>
+                  }
+                }
+              </ul>
+            }
             <p class="text-sm" role="status" aria-atomic="true">
               @if (targetResult(); as result) {
                 {{ statusLabels[result] | transloco }}
@@ -243,7 +188,7 @@ const lastActionLabels = {
               }
               @for (chat of work.candidates; track key(chat.chatRef)) {
                 <option [value]="key(chat.chatRef)">
-                  {{ chat.title }} · {{ chat.instanceName }} · {{ chat.projectName }}
+                  {{ chat.title }} Â· {{ chat.instanceName }} Â· {{ chat.projectName }}
                 </option>
               }
             </select>
@@ -253,8 +198,8 @@ const lastActionLabels = {
             @if (work.canDelegate === true) {
               @if (dispatchTarget(); as target) {
                 <p class="text-sm wrap-anywhere">
-                  {{ 'chat.voiceConversationView.routing.sendTo' | transloco }} {{ target.title }} ·
-                  {{ target.instanceName }} · {{ target.projectName }}
+                  {{ 'chat.voiceConversationView.routing.sendTo' | transloco }} {{ target.title }} Â·
+                  {{ target.instanceName }} Â· {{ target.projectName }}
                 </p>
               }
               <label class="block text-sm" for="voice-work-draft">
@@ -278,74 +223,6 @@ const lastActionLabels = {
           </div>
 
           <div>
-            <h3 class="text-sm font-semibold">{{ 'chat.voiceConversationView.routing.assignments' | transloco }}</h3>
-            @if (work.inactiveAssignments?.length) {
-              <label class="mt-2 flex items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  class="checkbox checkbox-sm"
-                  [checked]="showInactive()"
-                  (change)="toggleInactive($event)"
-                />
-                {{ 'chat.voiceConversationView.routing.showInactive' | transloco }}
-              </label>
-            }
-            @if (visibleAssignments().length) {
-              <ul class="voice-rows">
-                @for (item of visibleAssignments(); track key(item.chat.chatRef)) {
-                  <li class="wrap-anywhere">
-                    <button
-                      class="link link-hover text-start text-sm font-medium"
-                      type="button"
-                      (click)="openWork(item.chat.chatRef)"
-                    >
-                      {{ item.chat.title }}
-                    </button>
-                    <p class="text-xs opacity-75">{{ item.chat.instanceName }} · {{ item.chat.projectName }}</p>
-                    <p class="text-sm">
-                      {{ assignments[item.use] | transloco }}
-                      @if (item.isCurrent) {
-                        <span class="badge badge-outline badge-sm">{{
-                          'chat.voiceConversationView.routing.currentBadge' | transloco
-                        }}</span>
-                      }
-                    </p>
-                    <p class="mt-1 text-sm">
-                      <span class="badge badge-sm badge-outline" [class.badge-success]="item.chat.status.runActive">
-                        {{ workStatuses[item.chat.status.activity] | transloco }}
-                      </span>
-                    </p>
-                    @if (item.chat.status.queuedCount) {
-                      <p class="text-sm">
-                        {{
-                          'chat.voiceConversationView.routing.queueCount'
-                            | transloco: { count: item.chat.status.queuedCount }
-                        }}
-                      </p>
-                    }
-                    <p class="mt-1 text-sm opacity-80">
-                      {{
-                        lastActions[item.lastSuccessfulAction.kind]
-                          | transloco: { date: date(item.lastSuccessfulAction.at) }
-                      }}
-                    </p>
-                    @if (item.use === 'delegated') {
-                      <p class="mt-2 text-sm font-medium">
-                        {{ 'chat.voiceConversationView.routing.handoffText' | transloco }}
-                      </p>
-                      <p class="mt-1 text-sm whitespace-pre-wrap" [textContent]="item.lastHandoff.text"></p>
-                    }
-                  </li>
-                }
-              </ul>
-            } @else {
-              <p class="mt-1 text-sm opacity-80">
-                {{ 'chat.voiceConversationView.routing.noAssignments' | transloco }}
-              </p>
-            }
-          </div>
-
-          <div>
             <h3 class="text-sm font-semibold">{{ 'chat.voiceConversationView.routing.deliveries' | transloco }}</h3>
             @if (work.receipts.length) {
               <ul class="voice-rows">
@@ -353,7 +230,7 @@ const lastActionLabels = {
                   <li class="wrap-anywhere" data-testid="voice-work-receipt">
                     @if (receiptTarget(item.delivery); as chat) {
                       <p class="text-sm font-medium">{{ chat.title }}</p>
-                      <p class="text-xs opacity-75">{{ chat.instanceName }} · {{ chat.projectName }}</p>
+                      <p class="text-xs opacity-75">{{ chat.instanceName }} Â· {{ chat.projectName }}</p>
                     }
                     <p class="text-sm">{{ deliveryKey(item.delivery) | transloco }}</p>
                     @if (item.sdkEvidence === 'accepted') {
@@ -388,7 +265,7 @@ const lastActionLabels = {
       } @else {
         <p class="text-sm opacity-80">{{ 'chat.voiceConversationView.routing.unavailable' | transloco }}</p>
       }
-    </section>
+    </div>
   `,
   styles: `
     :host {
@@ -414,16 +291,11 @@ export class VoiceWorkActivityPanel {
   readonly ref = input.required<VoiceChatRef>();
   readonly oneOffChanged = output<VoiceOneOffSelection>();
   private readonly routing = inject(VoiceWorkRouting, { optional: true });
-  private readonly conversation = inject(VoiceConversationStore);
-  private readonly destroyRef = inject(DestroyRef);
-  private readonly language = inject(Language);
-  private readonly dateFormat = computed(
-    () => new Intl.DateTimeFormat(this.language.locale(), { dateStyle: 'medium', timeStyle: 'short' }),
-  );
+  private readonly panels = inject(VoiceWorkPanelState);
+  private readonly panel = computed(() => this.panels.for(this.ref()));
   protected readonly activity = computed(() => this.routing?.activity(this.ref()));
-  protected readonly targetChoice = signal('');
-  protected readonly oneOffChoice = signal('');
-  protected readonly targetResult = signal<keyof typeof routingStatus | undefined>(undefined);
+  protected readonly oneOffChoice = computed(() => this.panel().oneOffChoice());
+  protected readonly targetResult = computed(() => this.panel().targetResult());
   protected readonly targetLocked = computed(() => {
     const activity = this.activity();
     const result = this.targetResult();
@@ -440,19 +312,12 @@ export class VoiceWorkActivityPanel {
     return target?.status === 'ready' ? workKey(target.chat.chatRef) : undefined;
   });
   protected readonly staleOneOff = computed(() => !!this.oneOffChoice() && !this.candidate(this.oneOffChoice()));
-  protected readonly canCreate = () => !!this.routing?.createWork;
-  protected readonly workTitle = signal('');
-  protected readonly creationStatus = creationLabels;
   protected readonly proposalStatus = proposalLabels;
-  protected readonly workDraft = signal('');
-  private workDraftVersion = 0;
-  private readonly sendingWork = signal(false);
-  protected readonly workSendStatus = signal<
-    | 'chat.voiceConversationView.routing.sendingWork'
-    | 'chat.voiceConversationView.routing.sendUnavailable'
-    | 'chat.voiceConversationView.routing.sendUnknown'
-    | undefined
-  >(undefined);
+  protected readonly workDraft = computed(() => this.panel().draft());
+  protected readonly workSendStatus = computed(() => {
+    const status = this.panel().sendResult();
+    return status ? 'chat.voiceConversationView.routing.' + status : undefined;
+  });
   protected readonly dispatchTarget = computed(() => {
     const choice = this.oneOffChoice();
     if (choice) return this.candidate(choice);
@@ -464,29 +329,51 @@ export class VoiceWorkActivityPanel {
       this.activity()?.canDelegate === true &&
       !!this.routing?.sendWork &&
       !!this.dispatchTarget() &&
-      !this.sendingWork() &&
+      !this.panel().sendingWork() &&
+      (!!this.oneOffChoice() || !['saving', 'unknown'].includes(this.targetResult() ?? '')) &&
       !!this.workDraft().trim() &&
       new TextEncoder().encode(this.workDraft()).length <= WORK_DELIVERY_LIMITS.textBytes,
   );
-  protected readonly showInactive = signal(false);
-  protected readonly visibleAssignments = computed(() => {
+  protected readonly associatedRows = computed(() => {
     const work = this.activity();
     if (!work) return [];
-    return this.showInactive() ? [...work.assignments, ...(work.inactiveAssignments ?? [])] : work.assignments;
+    const inactive = work.inactiveAssignments ?? [];
+    const older = new Set(inactive.map((item) => workKey(item.chat.chatRef)));
+    const used = [...work.assignments, ...inactive].sort((left, right) =>
+      compareVoiceDateTimes(right.lastSuccessfulAction.at, left.lastSuccessfulAction.at),
+    );
+    const rows = new Map(
+      used.map((item) => [
+        workKey(item.chat.chatRef),
+        { chat: item.chat, older: older.has(workKey(item.chat.chatRef)) },
+      ]),
+    );
+    if (work.target.status === 'ready' && !rows.has(workKey(work.target.chat.chatRef))) {
+      rows.set(workKey(work.target.chat.chatRef), { chat: work.target.chat, older: false });
+    }
+    return [...rows.values()];
   });
-  protected readonly workStatuses = workActivityLabels;
-  protected readonly lastActions = lastActionLabels;
+  protected readonly sections = computed(() => {
+    const associated = this.associatedRows();
+    const keys = new Set(associated.map(({ chat }) => workKey(chat.chatRef)));
+    const available = (this.activity()?.candidates ?? [])
+      .filter((chat) => !keys.has(workKey(chat.chatRef)))
+      .map((chat) => ({ chat, older: false }));
+    return [
+      { other: false, rows: associated },
+      { other: true, rows: available },
+    ];
+  });
   protected readonly key = workKey;
   protected readonly statusLabels = routingStatus;
-  protected readonly assignments = assignmentLabels;
+
+  protected preview(chat: VoiceWorkCandidate): { title: string; text: string } | undefined {
+    return this.routing?.preview?.(chat);
+  }
   protected readonly outcomes = workOutcomeLabels;
 
   protected candidate(key: string): VoiceWorkCandidate | undefined {
     return this.activity()?.candidates.find((chat) => workKey(chat.chatRef) === key);
-  }
-
-  protected chooseTarget(event: Event): void {
-    if (!this.targetLocked()) this.targetChoice.set((event.target as HTMLSelectElement).value);
   }
 
   protected chooseOneOff(event: Event): void {
@@ -495,30 +382,14 @@ export class VoiceWorkActivityPanel {
     const choice = (event.target as HTMLSelectElement).value;
     const destination = this.candidate(choice)?.chatRef;
     if (choice && !destination) return;
-    this.oneOffChoice.set(choice);
+    this.panel().oneOffChoice.set(choice);
     this.oneOffChanged.emit({ voice: this.ref(), destination });
   }
 
   protected editWorkDraft(event: Event): void {
-    this.workDraftVersion++;
-    this.workDraft.set((event.target as HTMLTextAreaElement).value);
-  }
-
-  protected editWorkTitle(event: Event): void {
-    this.workTitle.set((event.target as HTMLInputElement).value);
-  }
-
-  protected async createWork(): Promise<void> {
-    const ref = this.ref();
-    const title = this.workTitle();
-    await this.routing?.createWork?.(ref, title);
-    if (
-      !this.destroyRef.destroyed &&
-      sameVoiceRef(this.ref(), ref) &&
-      this.workTitle() === title &&
-      this.routing?.activity(ref).creation?.status === 'created'
-    )
-      this.workTitle.set('');
+    const panel = this.panel();
+    panel.draftVersion++;
+    panel.draft.set((event.target as HTMLTextAreaElement).value);
   }
 
   protected decideProposal(requestId: string, decision: 'approve' | 'decline'): void {
@@ -528,40 +399,27 @@ export class VoiceWorkActivityPanel {
   protected async sendWork(): Promise<void> {
     const target = this.dispatchTarget();
     if (!this.canSendWork() || !target || !this.routing?.sendWork) return;
-    const version = this.workDraftVersion;
-    const ref = this.ref();
-    this.sendingWork.set(true);
-    this.workSendStatus.set('chat.voiceConversationView.routing.sendingWork');
-    const result = await this.routing.sendWork(ref, target.chatRef, this.workDraft()).catch(() => 'unknown' as const);
-    if (this.destroyRef.destroyed) return;
-    this.sendingWork.set(false);
-    if (!sameVoiceRef(this.ref(), ref)) return;
-    if (result !== 'unavailable' && this.workDraftVersion === version) this.workDraft.set('');
-    this.workSendStatus.set(
-      result === 'unavailable'
-        ? 'chat.voiceConversationView.routing.sendUnavailable'
-        : result === 'unknown'
-          ? 'chat.voiceConversationView.routing.sendUnknown'
-          : undefined,
+    const panel = this.panel();
+    const version = panel.draftVersion;
+    panel.sendingWork.set(true);
+    panel.sendResult.set('sendingWork');
+    const result = await this.routing
+      .sendWork(this.ref(), target.chatRef, panel.draft())
+      .catch(() => 'unknown' as const);
+    panel.sendingWork.set(false);
+    if (result !== 'unavailable' && panel.draftVersion === version) panel.draft.set('');
+    panel.sendResult.set(
+      result === 'unavailable' ? 'sendUnavailable' : result === 'unknown' ? 'sendUnknown' : undefined,
     );
   }
 
-  protected async saveTarget(): Promise<void> {
-    const selected = this.candidate(this.targetChoice());
-    if (this.targetLocked() || !selected || this.currentKey() === workKey(selected.chatRef) || !this.routing) return;
-    const ref = this.ref();
-    this.targetResult.set('saving');
-    const result = await this.routing.setPersistentTarget(ref, selected.chatRef).catch(() => 'unknown' as const);
-    if (result === 'confirmed' && sameVoiceRef(this.conversation.active()?.session.voiceChatRef, ref)) {
-      void this.conversation.refreshActiveContext();
-    }
-    if (!this.destroyRef.destroyed) this.targetResult.set(result);
+  protected saveTarget(selected: VoiceWorkRef): void {
+    if (this.targetLocked() || this.currentKey() === workKey(selected)) return;
+    void this.panels.setTarget(this.ref(), selected);
   }
 
   protected refresh(): void {
-    if (this.targetResult() === 'saving') return;
-    this.targetResult.set(undefined);
-    this.routing?.refresh(this.ref());
+    void this.panels.refresh(this.ref());
   }
 
   protected openWork(ref: VoiceWorkRef): void {
@@ -570,14 +428,6 @@ export class VoiceWorkActivityPanel {
 
   protected receiptTarget(delivery: DeliveryResult): VoiceWorkCandidate | undefined {
     return workChat(this.activity(), delivery.threadRef);
-  }
-
-  protected toggleInactive(event: Event): void {
-    this.showInactive.set((event.target as HTMLInputElement).checked);
-  }
-
-  protected date(value: string): string {
-    return this.dateFormat().format(new Date(value));
   }
 
   protected deliveryKey(delivery: DeliveryResult): string {

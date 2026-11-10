@@ -1,5 +1,5 @@
 import { provideCopilotKit } from '@copilotkit/angular';
-import { Component, output, signal } from '@angular/core';
+import { Component, inject, input, output, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import {
   VoiceConversationAudio,
@@ -11,7 +11,12 @@ import {
 import { TranslocoService } from '@pi-kit/i18n';
 import type { HistoryPage, SessionRef, VoiceChatRef } from '@pi-kit/protocol';
 import type { VoiceSettingsSource } from '@pi-kit/settings/api';
-import { ActiveVoiceReturn } from './active-voice-return';
+import { CurrentVoiceThread } from './current-voice-thread';
+import { VoiceProfile } from './voice-profile';
+import { VoiceSessionButtons } from './voice-session-buttons';
+import { VoiceSessionControls } from './voice-session-controls';
+import { VoiceWorkActivityPanel } from './voice-work-activity';
+import type { VoiceOneOffSelection } from './voice-view-ports';
 import { VoiceConversationView } from './voice-conversation-view';
 import {
   VoiceConversationPresentation,
@@ -142,13 +147,16 @@ const receipts: VoiceWorkActivity['receipts'] = [
 ];
 
 @Component({
-  imports: [ActiveVoiceReturn],
+  imports: [CurrentVoiceThread, VoiceSessionControls],
   template: `
     <h1 #workHeading tabindex="-1" data-testid="work-heading" [hidden]="replaced()">Fixture work view</h1>
     <h1 #replacement tabindex="-1" data-testid="replacement-heading" [hidden]="!replaced()">Replacement work view</h1>
-    <pk-active-voice-return
-      [workFocusFallback]="replaced() ? replacement : workHeading"
-      (openVoice)="opened.emit($event)"
+    <pk-current-voice-thread (opened)="opened.emit($event)" />
+    <pk-voice-session-controls
+      [showActivePrompts]="store.phase() === 'connected'"
+      [focusScope]="replaced() ? replacement : workHeading"
+      (endRequested)="end()"
+      (restoreFocus)="(replaced() ? replacement : workHeading).focus()"
     />
     <button type="button" data-testid="work-action">Keep reading work</button>
   `,
@@ -156,6 +164,36 @@ const receipts: VoiceWorkActivity['receipts'] = [
 class WorkFocusFixture {
   readonly opened = output<VoiceChatRef>();
   readonly replaced = signal(false);
+  protected readonly store = inject(VoiceConversationStore);
+  protected end(): void {
+    void this.store.end();
+  }
+}
+
+@Component({
+  imports: [CurrentVoiceThread, VoiceConversationView, VoiceProfile, VoiceSessionButtons, VoiceWorkActivityPanel],
+  template: `
+    @if (store.savedView(); as saved) {
+      <pk-voice-session-buttons data-testid="voice-header-controls" [ref]="saved.ref" />
+      @for (ref of [saved.ref]; track ref.voiceChatId) {
+        @if (openSettings() && presentation.details(ref); as details) {
+          <pk-voice-profile [ref]="ref" [details]="details" [opener]="openSettings()" />
+        }
+        @if (showWork()) {
+          <pk-voice-work-activity [ref]="ref" (oneOffChanged)="oneOffChanged.emit($event)" />
+        }
+      }
+    }
+    <pk-voice-conversation-view />
+    <pk-current-voice-thread />
+  `,
+})
+class VoiceShellFixture {
+  readonly openSettings = input<VoiceSettingsOpener>();
+  readonly showWork = input(false);
+  readonly oneOffChanged = output<VoiceOneOffSelection>();
+  protected readonly store = inject(VoiceConversationStore);
+  protected readonly presentation = inject(VoiceConversationPresentation);
 }
 
 function countdownShortcut(target: Element, options: KeyboardEventInit = {}): KeyboardEvent {
@@ -201,6 +239,7 @@ function mount() {
   });
   const routing = signal<VoiceWorkActivity>({
     access: 'ready',
+    canDelegate: true,
     target: { status: 'ready', chat: firstWork },
     candidates: [firstWork, secondWork],
     assignments: [
@@ -221,13 +260,14 @@ function mount() {
     }));
     return 'confirmed';
   });
+  const refreshWork = vi.fn(async (_ref: VoiceChatRef) => true);
   TestBed.configureTestingModule({
     imports: [VoiceConversationView],
     providers: [
       provideCopilotKit({}),
       {
         provide: VoiceWorkRouting,
-        useValue: { activity: routing, setPersistentTarget: setTarget, refresh: vi.fn(), openWork: vi.fn() },
+        useValue: { activity: routing, setPersistentTarget: setTarget, refresh: refreshWork, openWork: vi.fn() },
       },
       {
         provide: VoiceConversationPresentation,
@@ -255,7 +295,7 @@ function mount() {
       { provide: VoiceConversationAudio, useValue: { create } },
     ],
   });
-  const fixture = TestBed.createComponent(VoiceConversationView);
+  const fixture = TestBed.createComponent(VoiceShellFixture);
   const store = TestBed.inject(VoiceConversationStore);
   // Observe the real actions so a DOM assertion can wait for the exact operation it triggered.
   const actions = [
@@ -322,6 +362,8 @@ function mount() {
     reconnect,
     tick,
     setTarget,
+    refreshWork,
+    routing,
     capture: TestBed.inject(VoiceSurfaceCapture),
     lang: TestBed.inject(TranslocoService),
     audio: (state: Parameters<NonNullable<typeof publishAudio>>[0]) => publishAudio?.(state),
@@ -337,7 +379,7 @@ describe('voice conversation view', () => {
     expect(f.get<HTMLTextAreaElement>('voice-text').disabled).toBe(true);
     expect(f.create).not.toHaveBeenCalled();
     expect(f.start).not.toHaveBeenCalled();
-    await f.click('voice-start');
+    await f.click('voice-session-toggle');
     expect(f.start).toHaveBeenCalledWith(expect.objectContaining({ voiceChatRef: A }), expect.anything());
     expect(f.create).toHaveBeenCalledOnce();
     await f.open(B);
@@ -346,7 +388,7 @@ describe('voice conversation view', () => {
     expect(f.store.active()?.session.voiceChatRef).toEqual(A);
     expect(f.get<HTMLTextAreaElement>('voice-text').disabled).toBe(true);
     expect(f.end).not.toHaveBeenCalled();
-    await f.click('voice-start');
+    await f.click('voice-session-toggle');
     expect(f.end).toHaveBeenCalledWith(
       session(A),
       expect.objectContaining({ reason: 'chatSwitch' }),
@@ -356,10 +398,26 @@ describe('voice conversation view', () => {
     expect(f.end.mock.invocationCallOrder[0]).toBeLessThan(f.start.mock.invocationCallOrder[1]);
   });
 
+  it('keeps the sidebar and top-bar mute controls in sync', async () => {
+    const f = mount();
+    await f.open();
+    await f.click('voice-session-toggle');
+    const header = f.get('voice-header-controls');
+    const footer = f.get('current-voice-thread');
+    header.querySelector<HTMLButtonElement>('[aria-label="Mute microphone"]')?.click();
+    await f.render();
+    expect(footer.querySelector('[aria-label="Unmute microphone"]')?.getAttribute('aria-pressed')).toBe('true');
+    footer.querySelector<HTMLButtonElement>('[aria-label="Mute voice playback"]')?.click();
+    await f.render();
+    expect(header.querySelector('[aria-label="Unmute voice playback"]')?.getAttribute('aria-pressed')).toBe('true');
+    expect(header.querySelector('[aria-label="Unmute microphone"]')?.getAttribute('aria-pressed')).toBe('true');
+    expect(f.end).not.toHaveBeenCalled();
+  });
+
   it('preserves exact typed text and requires an explicit choice after an uncertain result', async () => {
     const f = mount();
     await f.open();
-    await f.click('voice-start');
+    await f.click('voice-session-toggle');
     const exact = '  first line\nsecond line  ';
     f.submit.mockRejectedValueOnce(new Error('Uncertain fixture')).mockRejectedValueOnce(new Error('Uncertain again'));
     const field = f.type(exact);
@@ -389,13 +447,13 @@ describe('voice conversation view', () => {
     const f = mount();
     await f.open();
     const dictation = f.capture.acquire('dictation');
-    await f.click('voice-start');
+    await f.click('voice-session-toggle');
     expect(f.start).not.toHaveBeenCalled();
     expect(f.create).not.toHaveBeenCalled();
     expect(f.root.textContent).toContain('dictation');
     expect(f.capture.acquire('dictation')).toBeUndefined();
     dictation?.release();
-    await f.click('voice-start');
+    await f.click('voice-session-toggle');
     vi.useFakeTimers({ toFake: ['Date', 'performance', 'setTimeout', 'clearTimeout'] });
     const fault = { phase: 'reconnect-required' } as const;
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -403,9 +461,10 @@ describe('voice conversation view', () => {
     }
     f.audio(fault);
     await f.tick(3499);
+    expect(f.get('current-voice-thread').textContent).toContain('Reconnecting audio');
     expect(f.root.querySelector('[data-testid="voice-reconnect"]')).toBeNull();
     await f.tick(1);
-    expect(f.get('voice-audio-recovery')).toBeTruthy();
+    expect(f.get('current-voice-thread').textContent).toContain('Audio disconnected');
     expect(f.root.querySelector('[data-testid="voice-inactivity"]')).toBeNull();
     expect(f.reconnect).toHaveBeenCalledTimes(3);
     vi.useRealTimers();
@@ -419,8 +478,8 @@ describe('voice conversation view', () => {
     const f = mount();
     await f.open();
     f.start.mockResolvedValueOnce(conflict(30_000));
-    f.get('voice-start').focus();
-    await f.click('voice-start');
+    f.get('voice-session-toggle').focus();
+    await f.click('voice-session-toggle');
     const dialog = f.root.querySelector<HTMLElement>('[role="dialog"]');
     expect(dialog?.getAttribute('aria-modal')).toBe('true');
     expect(dialog?.getAttribute('aria-labelledby')).toBe('voice-takeover-heading');
@@ -430,7 +489,7 @@ describe('voice conversation view', () => {
     dialog?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     await f.render();
     expect(f.root.querySelector('[role="dialog"]')).toBeNull();
-    expect(document.activeElement).toBe(f.get('voice-start'));
+    expect(document.activeElement).toBe(f.get('voice-session-toggle'));
     expect(f.start).toHaveBeenCalledOnce();
     expect(f.end).not.toHaveBeenCalled();
     expect(f.create).not.toHaveBeenCalled();
@@ -441,7 +500,7 @@ describe('voice conversation view', () => {
     await f.open();
     vi.useFakeTimers({ toFake: ['Date', 'performance', 'setTimeout', 'clearTimeout'] });
     f.start.mockResolvedValueOnce(conflict(1_000));
-    f.get('voice-start').click();
+    f.get('voice-session-toggle').click();
     await f.tick(0);
     expect(f.get('voice-confirm')).toBeTruthy();
     await f.tick(1_000);
@@ -461,7 +520,7 @@ describe('voice conversation view', () => {
     );
     let finish!: (result: Awaited<ReturnType<VoiceConversationControl['start']>>) => void;
     f.start.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
-    f.get('voice-start').click();
+    f.get('voice-session-toggle').click();
     await f.tick(0);
     f.get('voice-confirm').click();
     await f.tick(0);
@@ -469,7 +528,7 @@ describe('voice conversation view', () => {
     f.get('voice-cancel-start').click();
     await f.tick(0);
     expect(f.root.textContent).toContain('Checking whether the conversation started');
-    expect(f.root.querySelector('[data-testid="voice-start"]')).toBeNull();
+    expect(f.get('voice-session-toggle').getAttribute('aria-disabled')).toBe('true');
     expect(f.start.mock.calls[2][0]).toEqual(f.start.mock.calls[1][0]);
     const replacement = { ...session(A), generation: 2 };
     finish(ok({ kind: 'assigned', startId: f.start.mock.calls[2][0].startId, status: connected(replacement) }));
@@ -485,9 +544,10 @@ describe('voice conversation view', () => {
 
   it('announces healthy inactivity once, continues by intent and ends from the later prompt', async () => {
     const f = mount();
+    f.fixture.componentRef.setInput('showWork', true);
     await f.open();
     vi.useFakeTimers({ toFake: ['Date', 'performance', 'setTimeout', 'clearTimeout'] });
-    f.get('voice-start').click();
+    f.get('voice-session-toggle').click();
     await f.tick(0);
     expect(f.create).toHaveBeenCalledOnce();
     const reading = f.get('voice-refresh-work');
@@ -537,6 +597,7 @@ describe('voice conversation view', () => {
   it('changes a one-off selection separately and only shows request-correlated work completion', async () => {
     const f = mount();
     const chosen = vi.fn();
+    f.fixture.componentRef.setInput('showWork', true);
     f.fixture.componentInstance.oneOffChanged.subscribe(chosen);
     await f.open();
     const choose = (id: string, chat: VoiceWorkCandidate) => {
@@ -550,10 +611,17 @@ describe('voice conversation view', () => {
     expect(f.get('voice-current-target').textContent).toContain(firstWork.title);
     expect(f.setTarget).not.toHaveBeenCalled();
     expect(f.submit).not.toHaveBeenCalled();
-    choose('voice-target-select', secondWork);
-    await f.render();
+    const rows = f.root.querySelectorAll<HTMLButtonElement>('[data-testid="voice-work-row"]');
+    expect(rows[1].textContent).toContain(secondWork.title);
+    rows[1].click();
+    expect(TestBed.inject(VoiceWorkRouting).openWork).toHaveBeenCalledExactlyOnceWith(secondWork.chatRef);
+    expect(f.get('voice-current-target').textContent).toContain(firstWork.title);
     expect(f.setTarget).not.toHaveBeenCalled();
-    await f.click('voice-set-target');
+    const targets = f.root.querySelectorAll<HTMLButtonElement>('[data-testid="voice-set-target"]');
+    targets[1].click();
+    await f.render();
+    const current = f.root.querySelector('[aria-label="One-off work is the current work target"]');
+    expect(current?.getAttribute('aria-pressed')).toBe('true');
     expect(f.setTarget).toHaveBeenCalledExactlyOnceWith(A, secondWork.chatRef);
     expect(f.get('voice-current-target').textContent).toContain(secondWork.title);
     expect(f.get<HTMLSelectElement>('voice-one-off-select').value).toBe(workSelection(secondWork));
@@ -570,13 +638,56 @@ describe('voice conversation view', () => {
     expect(chosen).toHaveBeenCalledOnce();
   });
 
+  it('keeps a pending target write locked across panel closure and reconciles an uncertain result', async () => {
+    const f = mount();
+    await f.open();
+    f.fixture.componentRef.setInput('showWork', true);
+    await f.render();
+    let resolveWrite!: (result: 'unknown') => void;
+    f.setTarget.mockImplementationOnce(() => new Promise((resolve) => (resolveWrite = resolve)));
+    const target = () => f.root.querySelectorAll<HTMLButtonElement>('[data-testid="voice-set-target"]')[1];
+    const draft = f.root.querySelector<HTMLTextAreaElement>('#voice-work-draft')!;
+    draft.value = 'Keep this draft';
+    draft.dispatchEvent(new Event('input', { bubbles: true }));
+    target().click();
+    f.fixture.componentRef.setInput('showWork', false);
+    await f.render();
+    f.fixture.componentRef.setInput('showWork', true);
+    await f.render();
+    expect(target().getAttribute('aria-disabled')).toBe('true');
+    expect(f.root.querySelector<HTMLTextAreaElement>('#voice-work-draft')?.value).toBe('Keep this draft');
+    target().click();
+    expect(f.setTarget).toHaveBeenCalledTimes(1);
+    resolveWrite('unknown');
+    await f.render();
+    expect(f.refreshWork).toHaveBeenCalledExactlyOnceWith(A);
+    expect(target().getAttribute('aria-disabled')).toBe('true');
+    await f.click('voice-refresh-work');
+    expect(f.refreshWork).toHaveBeenCalledTimes(2);
+    expect(target().getAttribute('aria-disabled')).toBe('true');
+    target().click();
+    expect(f.setTarget).toHaveBeenCalledTimes(1);
+
+    f.refreshWork.mockImplementationOnce(async () => {
+      f.routing.update((state) => ({ ...state, target: { status: 'ready', chat: secondWork } }));
+      return true;
+    });
+    await f.click('voice-refresh-work');
+    expect(f.refreshWork).toHaveBeenCalledTimes(3);
+    expect(f.get('voice-current-target').textContent).toContain(secondWork.title);
+    expect(f.root.querySelector('[aria-label="Set Primary work as work target"]')?.getAttribute('aria-disabled')).toBe(
+      'false',
+    );
+    expect(f.setTarget).toHaveBeenCalledTimes(1);
+  });
+
   it('shows an empty and unavailable saved view in German and only reads on explicit reload', async () => {
     const f = mount();
     f.lang.setActiveLang('de');
     f.read.mockResolvedValueOnce({ history: { ...page(B, ''), items: [] } });
     await f.open(B);
     expect(f.root.textContent).toContain('noch keine gespeicherten Nachrichten');
-    expect(f.get('voice-start').textContent).toContain('Gespräch fortsetzen');
+    expect(f.get('voice-session-toggle').getAttribute('aria-label')).toBe('Sprachsitzung fortsetzen');
     expect(f.get<HTMLTextAreaElement>('voice-text').labels?.[0]?.textContent?.trim()).toBe(
       'Nachricht an den Sprachassistenten',
     );
@@ -630,7 +741,7 @@ describe('voice conversation view', () => {
   it('returns to or ends the exact live session from the work affordance', async () => {
     const f = mount();
     await f.open();
-    await f.click('voice-start');
+    await f.click('voice-session-toggle');
     await f.open(B);
     f.store.closeVoiceView();
     const work = TestBed.createComponent(WorkFocusFixture);
@@ -640,10 +751,10 @@ describe('voice conversation view', () => {
     const root = work.nativeElement as HTMLElement;
     expect(root.textContent).toContain('Conversation A');
     expect(root.textContent).not.toContain('Conversation B');
-    root.querySelector<HTMLButtonElement>('[data-testid="voice-return"]')?.click();
+    root.querySelector<HTMLButtonElement>('[data-testid="current-voice-open"]')?.click();
     expect(back).toHaveBeenCalledExactlyOnceWith(A);
     expect(f.end).not.toHaveBeenCalled();
-    const end = root.querySelector<HTMLButtonElement>('[data-testid="voice-return-end"]')!;
+    const end = root.querySelector<HTMLButtonElement>('[data-testid="voice-session-toggle"]')!;
     end.focus();
     end.click();
     await work.whenStable();
@@ -654,8 +765,9 @@ describe('voice conversation view', () => {
       expect.objectContaining({ reason: 'hangup' }),
       expect.anything(),
     );
-    expect(root.querySelector('[data-testid="active-voice-return"]')).toBeNull();
-    expect(document.activeElement).toBe(root.querySelector('[data-testid="work-heading"]'));
+    expect(root.querySelector('[data-testid="current-voice-thread"]')?.textContent).toContain('Conversation A');
+    expect(end.getAttribute('aria-label')).toBe('Resume voice session');
+    expect(document.activeElement).toBe(end);
     expect(f.create).toHaveBeenCalledOnce();
   });
 
@@ -665,7 +777,7 @@ describe('voice conversation view', () => {
       const f = mount();
       await f.open();
       vi.useFakeTimers({ toFake: ['Date', 'performance', 'setTimeout', 'clearTimeout'] });
-      f.get('voice-start').click();
+      f.get('voice-session-toggle').click();
       await f.tick(0);
       f.store.closeVoiceView();
       const work = TestBed.createComponent(WorkFocusFixture);
@@ -690,7 +802,7 @@ describe('voice conversation view', () => {
         expect.objectContaining({ reason: action === 'prompt End' ? 'hangup' : 'inactivity' }),
         expect.anything(),
       );
-      expect(root.querySelector('[data-testid="active-voice-return"]')).toBeNull();
+      expect(root.querySelector('[data-testid="voice-inactivity"]')).toBeNull();
       expect(document.activeElement).toBe(
         action === 'expiry after leaving the prompt' ? other : root.querySelector('[data-testid="work-heading"]'),
       );
@@ -701,7 +813,7 @@ describe('voice conversation view', () => {
     const f = mount();
     await f.open();
     vi.useFakeTimers({ toFake: ['Date', 'performance', 'setTimeout', 'clearTimeout'] });
-    f.get('voice-start').click();
+    f.get('voice-session-toggle').click();
     await f.tick(0);
     f.store.closeVoiceView();
     const work = TestBed.createComponent(WorkFocusFixture);
@@ -723,7 +835,7 @@ describe('voice conversation view', () => {
   it('distinguishes durable storage from an uncertain application result', async () => {
     const f = mount();
     await f.open();
-    await f.click('voice-start');
+    await f.click('voice-session-toggle');
     f.submit.mockImplementationOnce(async (_session, input) =>
       ok({ inputId: input.inputId, inputStatus: 'unknown', messageId: 'stored', historySeq: 2 }),
     );

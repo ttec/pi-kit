@@ -7,7 +7,18 @@
     }
   }
   <!-- Sidebar: the only left column (layout). Projects, their threads, the backend status. -->
-  <pk-thread-sidebar (opened)="open($event, drawer)" (voiceOpened)="drawer.checked = false" />
+  <pk-thread-sidebar
+    (opened)="open($event, drawer)"
+    (voiceOpened)="finishVoiceNavigation(drawer)"
+    (voiceListRequested)="voiceManager.set({ kind: 'list' })"
+    (voiceCreateRequested)="voiceManager.set({ kind: 'create', project: $event })"
+  >
+    <ng-container sidebar-footer>
+      @if (voice) {
+        <pk-current-voice-thread (opened)="openVoice($event, drawer)" />
+      }
+    </ng-container>
+  </pk-thread-sidebar>
   <pk-environment-project-picker />
 
   <!-- Main -->
@@ -43,7 +54,10 @@
         <pk-icon name="sidebar" size="16" />
       </button>
       @if (voiceSelected(); as ref) {
-        <h1 class="font-medium truncate">{{ voice?.details(ref)?.title || ('shell.voiceSetup.title' | transloco) }}</h1>
+        <h1 #voiceHeading tabindex="-1" class="font-medium truncate">
+          {{ voice?.details(ref)?.title || ('shell.voiceSetup.title' | transloco) }}
+        </h1>
+        <pk-voice-session-buttons [ref]="ref" />
       } @else if (review.mode() === 'review' && !threads.selected()?.learning) {
         <button type="button" class="btn btn-ghost btn-sm" (click)="review.exit()">
           {{ 'shell.app.chat' | transloco }}
@@ -73,27 +87,18 @@
           />
         }
         <!-- One control for every side panel (doc/docs/design-system.md, "Layout"). -->
-        @if (voice) {
-          <button
-            type="button"
-            class="btn btn-ghost btn-sm"
-            data-testid="voice-manager"
-            (click)="voiceManager.set(true)"
-          >
-            {{ 'shell.voiceSetup.title' | transloco }}
-          </button>
-        }
-        @if (!voiceSelected()) {
-          <pk-panel-switcher />
-        }
+        <pk-panel-switcher [voice]="!!voiceSelected()" />
       </div>
     </header>
     @if (!voiceSelected()) {
       <div class="pk-main-tools">
         @if (voice) {
-          <pk-active-voice-return
-            [workFocusFallback]="workFocus()?.nativeElement ?? workHeader"
-            (openVoice)="openVoice($event, drawer)"
+          <pk-voice-session-controls
+            [showActivePrompts]="voiceSession?.phase() === 'connected'"
+            [showTakeover]="true"
+            [focusScope]="workFocus()?.nativeElement ?? workHeader"
+            (restoreFocus)="restoreWorkVoiceFocus(workHeader)"
+            (endRequested)="endVoice()"
           />
         }
         @if (review.mode() === 'review' && !threads.selected()?.learning) {
@@ -103,12 +108,7 @@
     }
     @if (voiceSelected()) {
       @defer (on immediate) {
-        <pk-voice-conversation-view
-          class="row-start-3 row-span-2"
-          [openSettings]="voice?.openSettings"
-          (returnToVoice)="openVoice($event, drawer)"
-          (settingsSaved)="voice?.refresh()"
-        />
+        <pk-voice-conversation-view class="row-start-3 row-span-2" />
       }
     } @else if (threads.selected()?.learning) {
       @if (!learn.editing()) {
@@ -185,6 +185,37 @@
     ></button>
   }
   @switch (bus.panel()) {
+    @case ('voice-profile') {
+      @if (voiceSelected(); as ref) {
+        <aside class="pk-panel" aria-labelledby="voice-panel-title">
+          <ng-container
+            *ngTemplateOutlet="voicePanelHeader; context: { $implicit: 'chat.voiceConversationView.controls.profile' }"
+          />
+          <div class="min-h-0 overflow-auto p-3">
+            @if (voice?.details(ref); as details) {
+              <pk-voice-profile
+                [ref]="ref"
+                [details]="details"
+                [opener]="voice.openSettings"
+                (settingsSaved)="voice.refresh()"
+              />
+            }
+          </div>
+        </aside>
+      }
+    }
+    @case ('voice-work') {
+      @if (voiceSelected(); as ref) {
+        <aside class="pk-panel" aria-labelledby="voice-panel-title">
+          <ng-container
+            *ngTemplateOutlet="voicePanelHeader; context: { $implicit: 'threads.voiceSidebar.workThreads' }"
+          />
+          <div class="min-h-0 overflow-auto p-3">
+            <pk-voice-work-activity [ref]="ref" />
+          </div>
+        </aside>
+      }
+    }
     @case ('tree') {
       @defer (on immediate) {
         <pk-session-panel />
@@ -252,14 +283,33 @@
   </footer>
 </div>
 
+<ng-template #voicePanelHeader let-label>
+  <div class="flex shrink-0 items-center justify-between border-b border-base-300 px-3 py-2">
+    <h2 id="voice-panel-title" class="text-sm font-semibold">{{ label | transloco }}</h2>
+    <button
+      type="button"
+      class="btn btn-ghost btn-xs btn-square"
+      [attr.aria-label]="'shell.voiceSetup.close' | transloco"
+      [pkTip]="'shell.voiceSetup.close' | transloco"
+      (click)="closeVoicePanel()"
+    >
+      <pk-icon name="close" size="16" />
+    </button>
+  </div>
+</ng-template>
+
 <pk-palette />
 @defer (when dialogs.current(); prefetch on idle) {
   <pk-dialog-host />
 }
 <pk-settings-dialog />
-@defer (when voiceManager()) {
-  @if (voiceManager()) {
-    <pk-voice-chat-manager (closed)="voiceManager.set(false)" />
+@defer (when !!voiceManager()) {
+  @if (voiceManager(); as entry) {
+    <pk-voice-chat-manager
+      [entry]="entry"
+      (opened)="finishVoiceNavigation(drawer)"
+      (closed)="voiceManager.set(undefined)"
+    />
   }
 }
 @defer (when bus.onboarding(); prefetch on idle) {

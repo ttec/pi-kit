@@ -1,3 +1,7 @@
+import { Language } from '@pi-kit/i18n';
+import { ThreadsStore } from '@pi-kit/threads/api';
+import { summaryLine, threadLabel } from '@pi-kit/threads/util';
+import { EnvironmentsStore } from '@pi-kit/data-access';
 import { DestroyRef, Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
 import {
   ApiClient,
@@ -60,6 +64,9 @@ type WorkCatalog = VoiceWorkActivity & { canPollProposal?: boolean };
 
 @Injectable()
 export class DesktopVoiceWorkRouting extends VoiceWorkRouting {
+  private readonly threads = inject(ThreadsStore);
+  private readonly environments = inject(EnvironmentsStore);
+  private readonly language = inject(Language);
   private readonly api = inject(ApiClient);
   private readonly backend = inject(BackendService);
   private readonly surface = inject(VoiceDesktopSurface);
@@ -78,6 +85,19 @@ export class DesktopVoiceWorkRouting extends VoiceWorkRouting {
   private readonly decidedProposals = new Set<string>();
   private request?: AbortController;
   private readonly lifetime = new AbortController();
+
+  override preview({ chatRef: ref, projectRef }: VoiceWorkCandidate): { title: string; text: string } | undefined {
+    if (ref.instanceId !== this.environments.ownerId()) return undefined;
+    const thread = this.threads
+      .threads()
+      .find((row) => row.instanceId === ref.instanceId && row.id === ref.threadId && row.cwd === projectRef.cwd);
+    if (!thread) return undefined;
+    const summary = summaryLine(this.language.t, thread);
+    return {
+      title: threadLabel(this.language.t, thread),
+      text: summary.kind === 'question' ? summary.question : summary.text,
+    };
+  }
 
   constructor() {
     super();
@@ -202,20 +222,23 @@ export class DesktopVoiceWorkRouting extends VoiceWorkRouting {
     };
   }
 
-  override refresh(ref: VoiceChatRef): void {
+  override async refresh(ref: VoiceChatRef): Promise<boolean> {
+    if (!sameVoiceRef(this.voice.savedView()?.ref, ref)) return false;
     this.request?.abort();
     const request = (this.request = new AbortController());
     const signal = AbortSignal.any([this.lifetime.signal, request.signal, AbortSignal.timeout(20_000)]);
     this.state.set({ ref, work: { ...emptyActivity, access: 'loading' } });
-    void this.load(ref, signal)
-      .then((work) => {
-        signal.throwIfAborted();
-        this.state.set({ ref, work });
-      })
-      .catch(() => {
-        if (this.request === request && !request.signal.aborted && !this.lifetime.signal.aborted)
-          this.state.set({ ref, work: { ...emptyActivity, access: 'unavailable' } });
-      });
+    try {
+      const work = await this.load(ref, signal);
+      signal.throwIfAborted();
+      if (!sameVoiceRef(this.voice.savedView()?.ref, ref)) return false;
+      this.state.set({ ref, work });
+      return work.access === 'ready' && (work.target.status === 'ready' || work.target.status === 'none');
+    } catch {
+      if (this.request === request && !request.signal.aborted && !this.lifetime.signal.aborted)
+        this.state.set({ ref, work: { ...emptyActivity, access: 'unavailable' } });
+      return false;
+    }
   }
 
   override async setPersistentTarget(ref: VoiceChatRef, target: VoiceWorkRef) {
@@ -248,7 +271,6 @@ export class DesktopVoiceWorkRouting extends VoiceWorkRouting {
         reply.result.threadRef.threadId !== target.threadId
       )
         return 'unknown' as const;
-      if (sameVoiceRef(this.voice.savedView()?.ref, ref)) this.refresh(ref);
       return 'confirmed' as const;
     } catch {
       return 'unknown' as const;

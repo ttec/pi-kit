@@ -1,5 +1,5 @@
 import { CdkTrapFocus } from '@angular/cdk/a11y';
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, input, output, signal } from '@angular/core';
 import { ApiClient, audioSessionPair, unwrap } from '@pi-kit/api';
 import { EnvironmentsStore } from '@pi-kit/data-access';
 import { Language, TranslocoPipe } from '@pi-kit/i18n';
@@ -7,6 +7,8 @@ import {
   VoiceAudioPairRequestSchema,
   VoiceSidecarPairedConnectionSchema,
   type VoiceCatalogProfile,
+  type ProjectRef,
+  type VoiceChatRef,
 } from '@pi-kit/protocol';
 import { VoicePluginDialog, VoiceSettingsSources, type VoiceSettingsSource } from '@pi-kit/settings/api';
 import { ThreadsStore } from '@pi-kit/threads/api';
@@ -34,9 +36,41 @@ import { VoiceShellCatalog } from './voice-shell-catalog';
           (keydown.escape)="$event.stopPropagation(); closed.emit()"
         >
           <div class="head">
-            <h2 id="voice-setup-title">{{ 'shell.voiceSetup.title' | transloco }}</h2>
+            <h2 id="voice-setup-title">
+              {{ (entry().kind === 'list' ? 'shell.voiceSetup.title' : 'shell.voiceSetup.create') | transloco }}
+            </h2>
           </div>
           <div class="body space-y-4">
+            @if (entry().kind === 'list') {
+              @if (catalog.phase() === 'unavailable') {
+                <p role="status">{{ 'shell.voiceSetup.catalogUnavailable' | transloco }}</p>
+                <button class="btn btn-sm" type="button" (click)="catalog.refresh()">
+                  {{ 'shell.voiceSetup.refresh' | transloco }}
+                </button>
+              }
+              <ul class="space-y-1">
+                @for (
+                  thread of entries();
+                  track thread.voiceChatRef.instanceId + '/' + thread.voiceChatRef.voiceChatId
+                ) {
+                  <li>
+                    <button
+                      type="button"
+                      class="pk-thread w-full text-left"
+                      [disabled]="!thread.available"
+                      (click)="openThread(thread.voiceChatRef)"
+                    >
+                      <span class="title">{{ thread.title }}</span>
+                      <span class="sum"
+                        ><span class="txt">{{ thread.profileLabel }}</span></span
+                      >
+                    </button>
+                  </li>
+                } @empty {
+                  <li class="text-sm text-muted">{{ 'chat.voiceConversationView.controls.noThreads' | transloco }}</li>
+                }
+              </ul>
+            }
             <section class="space-y-2">
               <h3 class="font-semibold">{{ 'shell.voiceSetup.sidecar' | transloco }}</h3>
               @if (catalog.paired()) {
@@ -64,52 +98,53 @@ import { VoiceShellCatalog } from './voice-shell-catalog';
                 </form>
               }
             </section>
-            <section class="space-y-2">
-              <h3 class="font-semibold">{{ 'shell.voiceSetup.create' | transloco }}</h3>
-              @if (catalog.phase() === 'unavailable') {
-                <p>{{ 'shell.voiceSetup.catalogUnavailable' | transloco }}</p>
-                <button class="btn btn-sm" type="button" (click)="catalog.refresh()">
-                  {{ 'shell.voiceSetup.refresh' | transloco }}
-                </button>
-              } @else if (!catalog.profiles().length) {
-                <p>{{ 'shell.voiceSetup.noProfiles' | transloco }}</p>
-              } @else {
-                <form
-                  class="space-y-2"
-                  (submit)="
-                    $event.preventDefault(); create(title.value, project.value, profile.value, defaults.checked)
-                  "
-                >
-                  <label class="block" for="new-voice-title">{{ 'shell.voiceSetup.chatTitle' | transloco }}</label>
-                  <input #title class="input w-full" id="new-voice-title" maxlength="256" required />
-                  <label class="block" for="new-voice-project">{{ 'shell.voiceSetup.project' | transloco }}</label>
-                  <select #project class="select w-full" id="new-voice-project" required>
-                    <option value="">{{ 'shell.voiceSetup.selectProject' | transloco }}</option>
-                    @for (option of projects(); track option.cwd) {
-                      <option [value]="option.cwd" [selected]="option.cwd === currentProject()">
-                        {{ option.name }}
-                      </option>
-                    }
-                  </select>
-                  <label class="block" for="new-voice-profile">{{ 'shell.voiceSetup.profile' | transloco }}</label>
-                  <select #profile class="select w-full" id="new-voice-profile" required>
-                    @for (option of catalog.profiles(); track profileKey(option)) {
-                      <option [value]="profileKey(option)">{{ catalog.profileLabel(option) }}</option>
-                    }
-                  </select>
-                  <label class="flex items-center gap-2">
-                    <input #defaults class="checkbox checkbox-sm" type="checkbox" />
-                    {{ 'shell.voiceSetup.useDefaults' | transloco }}
-                  </label>
-                  <button class="btn btn-sm btn-primary" type="submit" [disabled]="busy() || !projects().length">
-                    {{ 'shell.voiceSetup.configure' | transloco }}
+            @if (entry().kind === 'create') {
+              <section class="space-y-2">
+                @if (catalog.phase() === 'unavailable') {
+                  <p>{{ 'shell.voiceSetup.catalogUnavailable' | transloco }}</p>
+                  <button class="btn btn-sm" type="button" (click)="catalog.refresh()">
+                    {{ 'shell.voiceSetup.refresh' | transloco }}
                   </button>
-                  <button class="btn btn-sm" type="button" [disabled]="busy()" (click)="openDefaults(profile.value)">
-                    {{ 'shell.voiceSetup.editDefaults' | transloco }}
-                  </button>
-                </form>
-              }
-            </section>
+                } @else if (!catalog.profiles().length) {
+                  <p>{{ 'shell.voiceSetup.noProfiles' | transloco }}</p>
+                } @else {
+                  <form
+                    class="space-y-2"
+                    (submit)="
+                      $event.preventDefault(); create(title.value, project.value, profile.value, defaults.checked)
+                    "
+                  >
+                    <label class="block" for="new-voice-title">{{ 'shell.voiceSetup.chatTitle' | transloco }}</label>
+                    <input #title cdkFocusInitial class="input w-full" id="new-voice-title" maxlength="256" required />
+                    <label class="block" for="new-voice-project">{{ 'shell.voiceSetup.project' | transloco }}</label>
+                    <select #project class="select w-full" id="new-voice-project" required>
+                      <option value="">{{ 'shell.voiceSetup.selectProject' | transloco }}</option>
+                      @for (option of projects(); track projectKey(option)) {
+                        <option [value]="projectKey(option)" [selected]="projectKey(option) === currentProject()">
+                          {{ option.name }}
+                        </option>
+                      }
+                    </select>
+                    <label class="block" for="new-voice-profile">{{ 'shell.voiceSetup.profile' | transloco }}</label>
+                    <select #profile class="select w-full" id="new-voice-profile" required>
+                      @for (option of catalog.profiles(); track profileKey(option)) {
+                        <option [value]="profileKey(option)">{{ catalog.profileLabel(option) }}</option>
+                      }
+                    </select>
+                    <label class="flex items-center gap-2">
+                      <input #defaults class="checkbox checkbox-sm" type="checkbox" />
+                      {{ 'shell.voiceSetup.useDefaults' | transloco }}
+                    </label>
+                    <button class="btn btn-sm btn-primary" type="submit" [disabled]="busy() || !projects().length">
+                      {{ 'shell.voiceSetup.configure' | transloco }}
+                    </button>
+                    <button class="btn btn-sm" type="button" [disabled]="busy()" (click)="openDefaults(profile.value)">
+                      {{ 'shell.voiceSetup.editDefaults' | transloco }}
+                    </button>
+                  </form>
+                }
+              </section>
+            }
             @if (issue(); as message) {
               <p role="alert" class="text-error">{{ message | transloco }}</p>
             }
@@ -125,6 +160,8 @@ import { VoiceShellCatalog } from './voice-shell-catalog';
   `,
 })
 export class VoiceChatManager {
+  readonly entry = input.required<{ kind: 'list' | 'create'; project?: ProjectRef }>();
+  readonly opened = output<void>();
   readonly closed = output<void>();
   protected readonly catalog = inject(VoiceShellCatalog);
   private readonly api = inject(ApiClient);
@@ -134,8 +171,28 @@ export class VoiceChatManager {
   private readonly language = inject(Language);
   private readonly environments = inject(EnvironmentsStore);
   private readonly lifetime = new AbortController();
-  protected readonly projects = computed(() => this.threads.workspaces().filter((entry) => !entry.hidden));
-  protected readonly currentProject = this.threads.cwd;
+  protected readonly projects = computed(() => {
+    const owner = this.environments.ownerId();
+    return this.threads.workspaces().flatMap((entry) => {
+      const instanceId = entry.instanceId ?? owner;
+      return entry.hidden || !instanceId ? [] : [{ cwd: entry.cwd, name: entry.name, instanceId }];
+    });
+  });
+  protected readonly entries = this.voice.entries;
+  protected readonly currentProject = computed(() => {
+    const selected = this.entry().project ?? this.projects().find((entry) => entry.cwd === this.threads.workspace());
+    return selected ? this.projectKey(selected) : '';
+  });
+
+  protected projectKey(project: ProjectRef): string {
+    return JSON.stringify([project.instanceId, project.cwd]);
+  }
+
+  protected openThread(ref: VoiceChatRef): void {
+    this.voice.openVoiceChat(ref);
+    this.opened.emit();
+    this.closed.emit();
+  }
   protected readonly source = signal<VoiceSettingsSource | undefined>(undefined);
   protected readonly busy = signal(false);
   protected readonly issue = signal<string | undefined>(undefined);
@@ -171,11 +228,16 @@ export class VoiceChatManager {
     }
   }
 
-  protected async create(title: string, cwd: string, selectedProfile: string, useDefaults: boolean): Promise<void> {
+  protected async create(
+    title: string,
+    selectedProject: string,
+    selectedProfile: string,
+    useDefaults: boolean,
+  ): Promise<void> {
     if (this.busy()) return;
-    const project = this.projects().find((entry) => entry.cwd === cwd);
+    const project = this.projects().find((entry) => this.projectKey(entry) === selectedProject);
     const profile = this.catalog.profiles().find((entry) => this.profileKey(entry) === selectedProfile);
-    if (!project?.instanceId || !profile || !title.trim()) return;
+    if (!project || !profile || !title.trim()) return;
     this.issue.set(undefined);
     this.busy.set(true);
     try {
@@ -191,6 +253,7 @@ export class VoiceChatManager {
         ({ voiceChatRef }) => {
           if (voiceChatRef && !this.lifetime.signal.aborted) {
             this.voice.openVoiceChat(voiceChatRef);
+            this.opened.emit();
             void this.catalog.refresh();
           }
         },

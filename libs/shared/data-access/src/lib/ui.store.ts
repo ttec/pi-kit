@@ -1,7 +1,8 @@
 import { patchState, signalStore, withMethods, withState } from '@ngrx/signals';
 import type { SettingsSectionId } from '@pi-kit/ui';
 
-export type SidePanel = 'tree' | 'files' | 'changes' | 'terminal' | 'artifacts' | 'agents';
+export type SidePanel =
+  'tree' | 'files' | 'changes' | 'terminal' | 'artifacts' | 'agents' | 'voice-profile' | 'voice-work';
 /** The section ids of the settings dialog, plus `attendant-activity`, which opens the attendant's section on its Activity tab. */
 export type SettingsTab = SettingsSectionId | 'keys' | 'attendant-activity';
 
