@@ -8875,6 +8875,32 @@
   },
   {
     "contract": "C-P",
+    "expected": {
+      "fixedConfig": {
+        "backendModel": "gpt-6-luna",
+        "credentialSlot": "openai",
+        "delegation": "client",
+        "model": "gpt-live-1"
+      },
+      "mutableConfig": { "language": "de", "voice": "juni" },
+      "profileId": "gpt-live"
+    },
+    "input": {
+      "fixedConfig": {
+        "backendModel": "gpt-6-luna",
+        "credentialSlot": "openai",
+        "delegation": "client",
+        "model": "gpt-live-1"
+      },
+      "mutableConfig": { "language": "de", "voice": "juni" },
+      "profileId": "gpt-live"
+    },
+    "name": "live-canonical-documented-german-voice",
+    "schema": "PipecatLiveConfig",
+    "valid": true
+  },
+  {
+    "contract": "C-P",
     "input": {
       "fixedConfig": {
         "backendModel": "gpt-6-luna",

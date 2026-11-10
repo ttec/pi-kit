@@ -20,8 +20,8 @@ PINS = {
             "e795aa4c26ffabf7541f32b4bb67e0537e273fe483b55ac53d03a4aa69a0315d"),
     "C-L": ("a61b16ee361634905702c0fe6670c31e57d86f24c984f3d4fd55bf069821f0fd",
             "8d397f27b572d937fd5de59a781a053aae984cf9884125d0076b7279f61f90a2"),
-    "C-P": ("a63e5d1b5640e266ded9dd30157d4e208545f5bff19c60935241f53e825b7f8d",
-            "ad9ac9e0e03dafc11eb1abf6299fcd5c32af3157cbe40e8a875e285055ad452d"),
+    "C-P": ("aa01d5f27ac24c77628ab9c02222d19160ea0e6a3920fe3942cc5c9673e5c262",
+            "6e125f6aa44f315036a8531f41985a02696299359984193b94200dc2039b81cb"),
 }
 AUDIO_SCHEMAS = frozenset({
     "VoiceAudioConnection", "VoiceAudioHandshake", "VoiceAudioHeader", "VoiceAudioStreamControl",

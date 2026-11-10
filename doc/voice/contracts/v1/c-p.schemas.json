@@ -42,8 +42,34 @@
               "mutableConfig": {
                 "additionalProperties": false,
                 "properties": {
-                  "language": { "enum": ["en", "de"], "type": "string" },
-                  "voice": { "enum": ["marin", "nuri"], "type": "string" }
+                  "language": { "enum": ["en", "de", "pt", "fr", "hi", "ja", "ko"], "type": "string" },
+                  "voice": {
+                    "enum": [
+                      "marin",
+                      "quartz",
+                      "ripple",
+                      "vesper",
+                      "willow",
+                      "stone",
+                      "gleam",
+                      "meridian",
+                      "beacon",
+                      "delta",
+                      "cinder",
+                      "nuri",
+                      "juni",
+                      "flitz",
+                      "bossa",
+                      "tempo",
+                      "brise",
+                      "sillage",
+                      "nira",
+                      "harema",
+                      "shida",
+                      "noeul"
+                    ],
+                    "type": "string"
+                  }
                 },
                 "type": "object"
               },
@@ -74,8 +100,34 @@
               "mutableConfig": {
                 "additionalProperties": false,
                 "properties": {
-                  "language": { "enum": ["en", "de"], "type": "string" },
-                  "voice": { "enum": ["marin", "nuri"], "type": "string" }
+                  "language": { "enum": ["en", "de", "pt", "fr", "hi", "ja", "ko"], "type": "string" },
+                  "voice": {
+                    "enum": [
+                      "marin",
+                      "quartz",
+                      "ripple",
+                      "vesper",
+                      "willow",
+                      "stone",
+                      "gleam",
+                      "meridian",
+                      "beacon",
+                      "delta",
+                      "cinder",
+                      "nuri",
+                      "juni",
+                      "flitz",
+                      "bossa",
+                      "tempo",
+                      "brise",
+                      "sillage",
+                      "nira",
+                      "harema",
+                      "shida",
+                      "noeul"
+                    ],
+                    "type": "string"
+                  }
                 },
                 "type": "object"
               },
@@ -107,12 +159,27 @@
                 "type": "object"
               },
               "mutableConfig": {
-                "oneOf": [
+                "anyOf": [
                   {
                     "additionalProperties": false,
                     "properties": {
                       "language": { "const": "en", "type": "string" },
-                      "voice": { "const": "marin", "type": "string" }
+                      "voice": {
+                        "enum": [
+                          "marin",
+                          "quartz",
+                          "ripple",
+                          "vesper",
+                          "willow",
+                          "stone",
+                          "gleam",
+                          "meridian",
+                          "beacon",
+                          "delta",
+                          "cinder"
+                        ],
+                        "type": "string"
+                      }
                     },
                     "required": ["language", "voice"],
                     "type": "object"
@@ -121,7 +188,52 @@
                     "additionalProperties": false,
                     "properties": {
                       "language": { "const": "de", "type": "string" },
-                      "voice": { "const": "nuri", "type": "string" }
+                      "voice": { "enum": ["nuri", "juni", "flitz"], "type": "string" }
+                    },
+                    "required": ["language", "voice"],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "language": { "const": "pt", "type": "string" },
+                      "voice": { "enum": ["bossa", "tempo"], "type": "string" }
+                    },
+                    "required": ["language", "voice"],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "language": { "const": "fr", "type": "string" },
+                      "voice": { "enum": ["brise", "sillage"], "type": "string" }
+                    },
+                    "required": ["language", "voice"],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "language": { "const": "hi", "type": "string" },
+                      "voice": { "enum": ["nira"], "type": "string" }
+                    },
+                    "required": ["language", "voice"],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "language": { "const": "ja", "type": "string" },
+                      "voice": { "enum": ["harema", "shida"], "type": "string" }
+                    },
+                    "required": ["language", "voice"],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "language": { "const": "ko", "type": "string" },
+                      "voice": { "enum": ["noeul"], "type": "string" }
                     },
                     "required": ["language", "voice"],
                     "type": "object"
@@ -154,12 +266,27 @@
                 "type": "object"
               },
               "mutableConfig": {
-                "oneOf": [
+                "anyOf": [
                   {
                     "additionalProperties": false,
                     "properties": {
                       "language": { "const": "en", "type": "string" },
-                      "voice": { "const": "marin", "type": "string" }
+                      "voice": {
+                        "enum": [
+                          "marin",
+                          "quartz",
+                          "ripple",
+                          "vesper",
+                          "willow",
+                          "stone",
+                          "gleam",
+                          "meridian",
+                          "beacon",
+                          "delta",
+                          "cinder"
+                        ],
+                        "type": "string"
+                      }
                     },
                     "required": ["language", "voice"],
                     "type": "object"
@@ -168,7 +295,52 @@
                     "additionalProperties": false,
                     "properties": {
                       "language": { "const": "de", "type": "string" },
-                      "voice": { "const": "nuri", "type": "string" }
+                      "voice": { "enum": ["nuri", "juni", "flitz"], "type": "string" }
+                    },
+                    "required": ["language", "voice"],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "language": { "const": "pt", "type": "string" },
+                      "voice": { "enum": ["bossa", "tempo"], "type": "string" }
+                    },
+                    "required": ["language", "voice"],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "language": { "const": "fr", "type": "string" },
+                      "voice": { "enum": ["brise", "sillage"], "type": "string" }
+                    },
+                    "required": ["language", "voice"],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "language": { "const": "hi", "type": "string" },
+                      "voice": { "enum": ["nira"], "type": "string" }
+                    },
+                    "required": ["language", "voice"],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "language": { "const": "ja", "type": "string" },
+                      "voice": { "enum": ["harema", "shida"], "type": "string" }
+                    },
+                    "required": ["language", "voice"],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "language": { "const": "ko", "type": "string" },
+                      "voice": { "enum": ["noeul"], "type": "string" }
                     },
                     "required": ["language", "voice"],
                     "type": "object"
@@ -1416,6 +1588,34 @@
                             "type": "array"
                           },
                           "mode": { "const": "create", "type": "string" },
+                          "optionGroups": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "label": { "maxLength": 80, "minLength": 1, "type": "string" },
+                                "options": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "label": { "maxLength": 80, "minLength": 1, "type": "string" },
+                                      "value": { "$ref": "#/$defs/VoiceId" }
+                                    },
+                                    "required": ["value", "label"],
+                                    "type": "object"
+                                  },
+                                  "maxItems": 96,
+                                  "minItems": 1,
+                                  "type": "array"
+                                },
+                                "value": { "$ref": "#/$defs/VoiceId" }
+                              },
+                              "required": ["value", "label", "options"],
+                              "type": "object"
+                            },
+                            "maxItems": 32,
+                            "minItems": 1,
+                            "type": "array"
+                          },
                           "pluginId": { "$ref": "#/$defs/VoiceId", "pattern": "^[A-Za-z][A-Za-z0-9._-]*$" },
                           "scope": { "const": "voiceChat", "type": "string" },
                           "secretStatus": { "$ref": "#/$defs/VoicePluginSecretStatus" },
@@ -1470,6 +1670,34 @@
                             "type": "array"
                           },
                           "mode": { "const": "edit", "type": "string" },
+                          "optionGroups": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "label": { "maxLength": 80, "minLength": 1, "type": "string" },
+                                "options": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "label": { "maxLength": 80, "minLength": 1, "type": "string" },
+                                      "value": { "$ref": "#/$defs/VoiceId" }
+                                    },
+                                    "required": ["value", "label"],
+                                    "type": "object"
+                                  },
+                                  "maxItems": 96,
+                                  "minItems": 1,
+                                  "type": "array"
+                                },
+                                "value": { "$ref": "#/$defs/VoiceId" }
+                              },
+                              "required": ["value", "label", "options"],
+                              "type": "object"
+                            },
+                            "maxItems": 32,
+                            "minItems": 1,
+                            "type": "array"
+                          },
                           "pluginId": { "$ref": "#/$defs/VoiceId", "pattern": "^[A-Za-z][A-Za-z0-9._-]*$" },
                           "scope": { "const": "voiceChat", "type": "string" },
                           "secretStatus": { "$ref": "#/$defs/VoicePluginSecretStatus" },
@@ -1509,6 +1737,34 @@
                             "type": "array"
                           },
                           "mode": { "const": "edit", "type": "string" },
+                          "optionGroups": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "label": { "maxLength": 80, "minLength": 1, "type": "string" },
+                                "options": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "label": { "maxLength": 80, "minLength": 1, "type": "string" },
+                                      "value": { "$ref": "#/$defs/VoiceId" }
+                                    },
+                                    "required": ["value", "label"],
+                                    "type": "object"
+                                  },
+                                  "maxItems": 96,
+                                  "minItems": 1,
+                                  "type": "array"
+                                },
+                                "value": { "$ref": "#/$defs/VoiceId" }
+                              },
+                              "required": ["value", "label", "options"],
+                              "type": "object"
+                            },
+                            "maxItems": 32,
+                            "minItems": 1,
+                            "type": "array"
+                          },
                           "pluginId": { "$ref": "#/$defs/VoiceId", "pattern": "^[A-Za-z][A-Za-z0-9._-]*$" },
                           "scope": { "const": "pluginDefaults", "type": "string" },
                           "secretStatus": { "$ref": "#/$defs/VoicePluginSecretStatus" },
@@ -1879,6 +2135,34 @@
                             "type": "array"
                           },
                           "mode": { "const": "create", "type": "string" },
+                          "optionGroups": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "label": { "maxLength": 80, "minLength": 1, "type": "string" },
+                                "options": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "label": { "maxLength": 80, "minLength": 1, "type": "string" },
+                                      "value": { "$ref": "#/$defs/VoiceId" }
+                                    },
+                                    "required": ["value", "label"],
+                                    "type": "object"
+                                  },
+                                  "maxItems": 96,
+                                  "minItems": 1,
+                                  "type": "array"
+                                },
+                                "value": { "$ref": "#/$defs/VoiceId" }
+                              },
+                              "required": ["value", "label", "options"],
+                              "type": "object"
+                            },
+                            "maxItems": 32,
+                            "minItems": 1,
+                            "type": "array"
+                          },
                           "pluginId": { "$ref": "#/$defs/VoiceId", "pattern": "^[A-Za-z][A-Za-z0-9._-]*$" },
                           "scope": { "const": "voiceChat", "type": "string" },
                           "secretStatus": { "$ref": "#/$defs/VoicePluginSecretStatus" },
@@ -1933,6 +2217,34 @@
                             "type": "array"
                           },
                           "mode": { "const": "edit", "type": "string" },
+                          "optionGroups": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "label": { "maxLength": 80, "minLength": 1, "type": "string" },
+                                "options": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "label": { "maxLength": 80, "minLength": 1, "type": "string" },
+                                      "value": { "$ref": "#/$defs/VoiceId" }
+                                    },
+                                    "required": ["value", "label"],
+                                    "type": "object"
+                                  },
+                                  "maxItems": 96,
+                                  "minItems": 1,
+                                  "type": "array"
+                                },
+                                "value": { "$ref": "#/$defs/VoiceId" }
+                              },
+                              "required": ["value", "label", "options"],
+                              "type": "object"
+                            },
+                            "maxItems": 32,
+                            "minItems": 1,
+                            "type": "array"
+                          },
                           "pluginId": { "$ref": "#/$defs/VoiceId", "pattern": "^[A-Za-z][A-Za-z0-9._-]*$" },
                           "scope": { "const": "voiceChat", "type": "string" },
                           "secretStatus": { "$ref": "#/$defs/VoicePluginSecretStatus" },
@@ -1972,6 +2284,34 @@
                             "type": "array"
                           },
                           "mode": { "const": "edit", "type": "string" },
+                          "optionGroups": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "label": { "maxLength": 80, "minLength": 1, "type": "string" },
+                                "options": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "label": { "maxLength": 80, "minLength": 1, "type": "string" },
+                                      "value": { "$ref": "#/$defs/VoiceId" }
+                                    },
+                                    "required": ["value", "label"],
+                                    "type": "object"
+                                  },
+                                  "maxItems": 96,
+                                  "minItems": 1,
+                                  "type": "array"
+                                },
+                                "value": { "$ref": "#/$defs/VoiceId" }
+                              },
+                              "required": ["value", "label", "options"],
+                              "type": "object"
+                            },
+                            "maxItems": 32,
+                            "minItems": 1,
+                            "type": "array"
+                          },
                           "pluginId": { "$ref": "#/$defs/VoiceId", "pattern": "^[A-Za-z][A-Za-z0-9._-]*$" },
                           "scope": { "const": "pluginDefaults", "type": "string" },
                           "secretStatus": { "$ref": "#/$defs/VoicePluginSecretStatus" },

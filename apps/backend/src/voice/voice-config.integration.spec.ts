@@ -38,6 +38,8 @@ import { VoiceChatsService } from './voice-chats.service';
 import { VoiceConfigController } from './voice-config.controller';
 import { VoiceConfigService } from './voice-config.service';
 import { probeVoiceConfig } from './voice-config-native.test-helper';
+// eslint-disable-next-line @nx/enforce-module-boundaries -- Exercise the installed GPT-Live profile.
+import { liveProfileValidator } from '../../../../plugins/pipecat/live/config';
 
 const disposals: (() => unknown | Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -155,6 +157,7 @@ async function fixture() {
     dir,
     url,
     app,
+    registry,
     post,
     open,
     save,
@@ -194,6 +197,45 @@ it('creates, replays and reopens a durable canonical chat through authenticated 
   expect(edit.init.values.fixedConfig).toEqual({ model: 'one' });
   expect(edit.init.uiLanguage).toBe('de');
   expect(reads).not.toHaveBeenCalled();
+});
+
+it('saves a documented voice on the existing GPT-Live thread', async () => {
+  const f = await fixture();
+  f.registry.register(
+    {
+      pluginId: 'pipecat',
+      pluginVersion: '1',
+      settingsResourceId: 'fake-editor',
+      profiles: [
+        {
+          profileId: 'gpt-live',
+          configSchemaVersion: 1,
+          candidateSchemaId: 'PipecatLiveCandidate',
+          canonicalSchemaId: 'PipecatLiveConfig',
+        },
+      ],
+    },
+    [liveProfileValidator],
+  );
+  const opened = await f.open({ ...f.selection, pluginId: 'pipecat', profileId: 'gpt-live' });
+  const keep = { openai: { action: 'keep' } };
+  const initial = await f.save(opened.handle, { config: { profileId: 'gpt-live' }, secretChanges: keep });
+  const edit = { kind: 'edit', voiceChatRef: initial.voiceChatRef!, uiLanguage: 'de' };
+  const dialog = await f.open(edit);
+  const saveVoice = (voice: string) =>
+    f.save(dialog.handle, {
+      config: { ...dialog.init.values, mutableConfig: { language: 'de', voice } },
+      secretChanges: keep,
+    });
+  expect((await saveVoice('marin')).result).toMatchObject({
+    type: 'saveFailed',
+    payload: { code: 'INVALID_ARGUMENT' },
+  });
+  const changed = await saveVoice('juni');
+  expect(changed.voiceChatRef).toEqual(initial.voiceChatRef);
+  expect(f.chats.getConfig(edit.voiceChatRef)?.mutableConfig).toEqual({ language: 'de', voice: 'juni' });
+  const reopened = await f.open(edit);
+  expect(reopened.init.values.mutableConfig).toEqual({ language: 'de', voice: 'juni' });
 });
 
 it('documents required response handles without disabling request-handle redaction', async () => {

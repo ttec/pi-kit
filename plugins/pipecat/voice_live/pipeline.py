@@ -706,7 +706,10 @@ async def open_pipeline(config, api_key, messages, events):
         raise RuntimeError("Provider credential unavailable.")
     fixed = config["fixedConfig"]
     options = config["mutableConfig"]
-    language = {"de": "German", "en": "English"}[options["language"]]
+    language = {
+        "en": "English", "de": "German", "pt": "Portuguese", "fr": "French",
+        "hi": "Hindi", "ja": "Japanese", "ko": "Korean",
+    }[options["language"]]
     messages = seed_messages(messages)
     live_context = LLMContext(messages)
     backend_messages = [{

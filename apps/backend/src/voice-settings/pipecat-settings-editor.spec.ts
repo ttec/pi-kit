@@ -78,6 +78,44 @@ it('sends a complete credential action for the first save without a key', () => 
   });
 });
 
+it('offers all three German voices in a saved GPT-Live chat', () => {
+  receive({
+    v: 1,
+    type: 'init',
+    dialogId,
+    messageId: crypto.randomUUID(),
+    payload: {
+      pluginId: 'pipecat',
+      uiLanguage: 'en',
+      configSchemaVersion: 1,
+      immutablePaths: ['/fixedConfig', '/profileId'],
+      secretStatus: { openai: 'present' },
+      capabilities: ['secretChanges'],
+      scope: 'voiceChat',
+      mode: 'edit',
+      expectedRevision: 1,
+      values: live,
+    },
+  });
+  const [backend, language, voice] = document.querySelectorAll('select');
+  expect(backend.disabled).toBe(true);
+  expect(language.value).toBe('en');
+  expect(voice.value).toBe('marin');
+  language.value = 'de';
+  language.dispatchEvent(new Event('change'));
+  expect(Array.from(language.options, (option) => option.value)).toEqual(['en', 'de', 'pt', 'fr', 'hi', 'ja', 'ko']);
+  expect(Array.from(voice.options, (option) => option.value)).toEqual(['nuri', 'juni', 'flitz']);
+  voice.value = 'flitz';
+  receive({ v: 1, type: 'collect', dialogId, messageId: crypto.randomUUID(), payload: {} });
+  expect(send).toHaveBeenCalledExactlyOnceWith({
+    type: 'candidate',
+    payload: {
+      config: { ...live, mutableConfig: { language: 'de', voice: 'flitz' } },
+      secretChanges: { openai: { action: 'keep' } },
+    },
+  });
+});
+
 it('projects only validated models and explicit reasoning settings for display', () => {
   expect(modularProfileValidator.modelMetadata(modular.fixedConfig)).toEqual({
     model: 'gpt-6-luna',

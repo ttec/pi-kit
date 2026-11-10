@@ -4,7 +4,8 @@ import {
   liveLanguages,
   liveModel,
   liveProfileId,
-  liveVoiceForLanguage,
+  liveVoicesByLanguage,
+  type LiveLanguage,
 } from '../live/config-options';
 import { modularLanguages, modularModels, modularProvider, modularVoices } from './config-options';
 
@@ -29,6 +30,7 @@ const copy = {
     provider: 'Provider',
     voice: 'Voice',
     language: 'Conversation language',
+    liveLanguages: 'These languages have voices listed in the GPT-Live guide.',
     key: 'OpenAI API key',
     saved: 'Key saved',
     missing: 'No key saved',
@@ -48,6 +50,7 @@ const copy = {
     provider: 'Anbieter',
     voice: 'Stimme',
     language: 'Gesprächssprache',
+    liveLanguages: 'Für diese Sprachen führt OpenAI im GPT-Live-Leitfaden Stimmen auf.',
     key: 'OpenAI-API-Schlüssel',
     saved: 'Schlüssel gespeichert',
     missing: 'Kein Schlüssel gespeichert',
@@ -93,8 +96,16 @@ function currentModel(values: Init['values'], phase: Phase): unknown {
 function render(root: HTMLElement, init: Init) {
   const labels = copy[init.uiLanguage];
   const isSavedChat = init.scope === 'voiceChat' && init.mode === 'edit';
-  const languageLabels = { en: 'English', de: 'Deutsch' };
   const live = init.values.profileId === liveProfileId;
+  const languageLabels: Record<LiveLanguage, string> = {
+    en: 'English',
+    de: 'Deutsch',
+    pt: 'Português',
+    fr: 'Français',
+    hi: 'हिन्दी',
+    ja: '日本語',
+    ko: '한국어',
+  };
   root.replaceChildren();
   appendText(root, 'h1', live ? labels.liveTitle : labels.title);
 
@@ -123,12 +134,12 @@ function render(root: HTMLElement, init: Init) {
     init.values.mutableConfig?.language,
     languageLabels,
   );
-  const initialVoice = language.value === 'de' ? liveVoiceForLanguage.de : liveVoiceForLanguage.en;
-  const voice = select(root, labels.voice, live ? [initialVoice] : modularVoices, init.values.mutableConfig?.voice);
+  const liveVoices = () => liveVoicesByLanguage[language.value as LiveLanguage];
+  const voice = select(root, labels.voice, live ? liveVoices() : modularVoices, init.values.mutableConfig?.voice);
   if (live) {
+    appendText(root, 'p', labels.liveLanguages);
     language.addEventListener('change', () => {
-      const selectedVoice = language.value === 'de' ? liveVoiceForLanguage.de : liveVoiceForLanguage.en;
-      voice.replaceChildren(new Option(selectedVoice, selectedVoice));
+      voice.replaceChildren(...liveVoices().map((value) => new Option(value, value)));
     });
   }
   const keyStatus = appendText(

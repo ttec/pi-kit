@@ -166,7 +166,7 @@ class LiveProfileTests(unittest.IsolatedAsyncioTestCase):
                 "model": "gpt-live-1", "delegation": "client",
                 "backendModel": "gpt-6-luna", "credentialSlot": "openai",
             },
-            "mutableConfig": {"language": "de", "voice": "nuri"},
+            "mutableConfig": {"language": "pt", "voice": "tempo"},
         }
         contracts = Contracts()
         contracts.validate("C-P", "PipecatLiveConfig", config)
@@ -179,7 +179,8 @@ class LiveProfileTests(unittest.IsolatedAsyncioTestCase):
             self.assertIsInstance(session.live._delegation.backend, BackendLLMWorker)
             self.assertEqual(session.live.settings.model, "gpt-live-1")
             self.assertIs(session.live.settings.store, False)
-            self.assertEqual(session.live.settings.voice, "nuri")
+            self.assertEqual(session.live.settings.voice, "tempo")
+            self.assertTrue(session.live.settings.system_instruction.startswith("Speak Portuguese "))
             self.assertEqual(session.live.base_url, "wss://api.openai.com/v1/live/sessions")
             self.assertIsNone(session.live._websocket)
             session.live.start_id = "exact-start"

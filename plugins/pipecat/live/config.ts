@@ -6,8 +6,7 @@ import {
   liveModel,
   liveProfileId,
   liveProvider,
-  liveVoiceForLanguage,
-  liveVoices,
+  liveVoicesByLanguage,
 } from './config-options';
 
 const configSchemaVersion = 1;
@@ -19,12 +18,13 @@ const fixedConfig = z.strictObject({
 });
 const mutableCandidate = z.strictObject({
   language: z.enum(liveLanguages).optional(),
-  voice: z.enum(liveVoices).optional(),
+  voice: z.enum(liveLanguages.flatMap((language) => liveVoicesByLanguage[language])).optional(),
 });
-const mutableConfig = z.discriminatedUnion('language', [
-  z.strictObject({ language: z.literal('en'), voice: z.literal(liveVoiceForLanguage.en) }),
-  z.strictObject({ language: z.literal('de'), voice: z.literal(liveVoiceForLanguage.de) }),
-]);
+const mutableConfig = z.union(
+  liveLanguages.map((language) =>
+    z.strictObject({ language: z.literal(language), voice: z.enum(liveVoicesByLanguage[language]) }),
+  ),
+);
 
 export const liveCandidateSchema = z
   .strictObject({
@@ -49,7 +49,7 @@ export function normalizeLiveConfig(input: unknown): z.output<typeof liveConfigS
       backendModel: candidate.fixedConfig?.backendModel ?? liveBackendModels[0],
       credentialSlot: liveProvider,
     },
-    mutableConfig: { language, voice: candidate.mutableConfig?.voice ?? liveVoiceForLanguage[language] },
+    mutableConfig: { language, voice: candidate.mutableConfig?.voice ?? liveVoicesByLanguage[language][0] },
   });
 }
 
@@ -87,6 +87,13 @@ export const pipecatLiveFixtures = [
     expected: defaultCandidate,
   },
   { name: 'live-canonical-v1', schema: canonicalSchemaId, valid: true, input: defaultConfig, expected: defaultConfig },
+  {
+    name: 'live-canonical-documented-german-voice',
+    schema: canonicalSchemaId,
+    valid: true,
+    input: { ...defaultConfig, mutableConfig: { language: 'de', voice: 'juni' } },
+    expected: { ...defaultConfig, mutableConfig: { language: 'de', voice: 'juni' } },
+  },
   {
     name: 'live-canonical-rejects-provider-substitution',
     schema: canonicalSchemaId,
