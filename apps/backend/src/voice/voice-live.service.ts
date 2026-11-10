@@ -55,6 +55,7 @@ import { VoiceChatsService } from './voice-chats.service';
 import { VoiceCurrentWorkHistory } from './voice-current-work-history';
 import { VoiceHistoryReaderService } from './voice-history-reader.service';
 import { VoiceLivePluginRegistry, type VoiceLiveAdapter, type VoiceLiveHost } from './voice-live-plugin.service';
+import { VoiceWorkProposals } from './voice-work-proposals';
 import { VoicePluginRegistry } from './plugin-registry';
 import { VoiceSurfaceService, type VoiceSurface } from './voice-surface.service';
 
@@ -125,6 +126,7 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
     private readonly surfaces: VoiceSurfaceService,
     private readonly history: VoiceHistoryReaderService,
     private readonly selectedWork: VoiceCurrentWorkHistory,
+    private readonly workProposals?: VoiceWorkProposals,
   ) {}
 
   onModuleInit(): void {
@@ -139,7 +141,11 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
   leaseLocalRuntime(request: Request, handle: string, session: SessionRef): VoiceRuntimeLease {
     this.requireReady();
     const surface = this.surfaces.resolve(request, handle);
-    const runtime = this.runtime(surface, session);
+    return this.runtimeLease(this.runtime(surface, session));
+  }
+
+  private runtimeLease(runtime: Runtime): VoiceRuntimeLease {
+    const { surface } = runtime;
     const current = runtime.authority.session;
     return Object.freeze({
       session: Object.freeze({ ...current, voiceChatRef: Object.freeze({ ...current.voiceChatRef }) }),
@@ -459,6 +465,10 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
       },
       currentWorkHistory: (request: Parameters<VoiceLiveHost['currentWorkHistory']>[0]) =>
         this.prepareCurrentWorkHistory(runtime, request),
+      proposeCurrentWork: (text: string) => {
+        if ([...runtime.secrets].some((secret) => containsSecret(text, secret))) return false;
+        return this.workProposals?.stage(this.runtimeLease(runtime), text) ?? false;
+      },
       inputs: (after = 0) => {
         this.assertRuntime(runtime);
         return this.inputs.forResume(runtime.authority.session.voiceChatRef, after);

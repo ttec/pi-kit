@@ -16,6 +16,7 @@ import {
   type ThreadRef,
   type VoiceContextFreeError,
   type VoiceChatRef,
+  type VoiceWorkProposal,
   type WorkIntakeEnvelope,
 } from '@pi-kit/protocol';
 import type { z } from 'zod';
@@ -60,7 +61,30 @@ export class VoiceWorkDelivery implements OnModuleDestroy {
     private readonly sessions: VoiceSessionRepository,
   ) {}
 
-  async send(lease: VoiceRuntimeLease, signal: AbortSignal, call: Send): Promise<SendChatMessageReply> {
+  selectedProposalTarget(source: VoiceChatRef): VoiceWorkProposal['target'] | undefined {
+    if (this.host.capability().state !== 'ready') return undefined;
+    const selected = this.assignments.current(source)?.chat;
+    if (!selected) return undefined;
+    const { instanceId, threadId } = selected.chatRef;
+    const threadRef = { instanceId, threadId };
+    if (instanceId === source.instanceId) {
+      if (!this.host.ownsWorkTarget(threadRef)) return undefined;
+    } else {
+      try {
+        this.peers.pin(instanceId)();
+      } catch {
+        return undefined;
+      }
+    }
+    return { threadRef, title: Array.from(selected.title).slice(0, 512).join('') };
+  }
+
+  async send(
+    lease: VoiceRuntimeLease,
+    signal: AbortSignal,
+    call: Send,
+    approvedTarget?: ThreadRef,
+  ): Promise<SendChatMessageReply> {
     try {
       this.host.assertAvailable();
       const access = this.authorize(lease, signal);
@@ -69,6 +93,7 @@ export class VoiceWorkDelivery implements OnModuleDestroy {
       const original = this.delivery.readOriginalSender(requestId, access.actor, this.retainedGuard(access, requestId));
       if (original) {
         if (
+          (approvedTarget && !sameWorkTarget(approvedTarget, original.intake.threadRef)) ||
           workJson(original.original.selectedTarget) !== workJson(selectedTarget) ||
           original.intake.text !== text ||
           original.intake.options.delivery !== delivery
@@ -83,6 +108,8 @@ export class VoiceWorkDelivery implements OnModuleDestroy {
       const target = selectedTarget === 'current' ? this.assignments.current(source)?.chat.chatRef : selectedTarget;
       if (!target) throw new NotFoundException('Select a work chat first.');
       const threadRef = { instanceId: target.instanceId, threadId: target.threadId };
+      if (approvedTarget && (selectedTarget !== 'current' || !sameWorkTarget(approvedTarget, threadRef)))
+        throw new ForbiddenException('The approved work target changed.');
       const assertSelected = () => {
         if (selectedTarget === 'current') {
           const current = this.assignments.current(source)?.chat.chatRef;

@@ -2640,6 +2640,21 @@
                     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
                     "type": "string"
                   },
+                  "kind": { "const": "workProposalReply", "type": "string" },
+                  "staged": { "type": "boolean" },
+                  "v": { "const": 1, "type": "number" }
+                },
+                "required": ["v", "kind", "callId", "staged"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "callId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
                   "endId": {
                     "format": "uuid",
                     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
@@ -3062,6 +3077,21 @@
                   "v": { "const": 1, "type": "number" }
                 },
                 "required": ["v", "kind", "reply"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "callId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "kind": { "const": "workProposalReply", "type": "string" },
+                  "staged": { "type": "boolean" },
+                  "v": { "const": 1, "type": "number" }
+                },
+                "required": ["v", "kind", "callId", "staged"],
                 "type": "object"
               },
               {
@@ -3528,6 +3558,21 @@
                   "v": { "const": 1, "type": "number" }
                 },
                 "required": ["v", "kind", "callId", "count"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "callId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "kind": { "const": "proposeCurrentWork", "type": "string" },
+                  "text": { "maxLength": 4096, "minLength": 1, "type": "string" },
+                  "v": { "const": 1, "type": "number" }
+                },
+                "required": ["v", "kind", "callId", "text"],
                 "type": "object"
               },
               {
@@ -4039,6 +4084,21 @@
                   "v": { "const": 1, "type": "number" }
                 },
                 "required": ["v", "kind", "callId", "count"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "callId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "kind": { "const": "proposeCurrentWork", "type": "string" },
+                  "text": { "maxLength": 4096, "minLength": 1, "type": "string" },
+                  "v": { "const": 1, "type": "number" }
+                },
+                "required": ["v", "kind", "callId", "text"],
                 "type": "object"
               },
               {

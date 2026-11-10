@@ -71,7 +71,7 @@ export class WorkDeliveryHost implements OnApplicationBootstrap, OnModuleDestroy
         state: 'ready',
         version: deliveryContract.version,
         sha256: deliveryContract.sha256,
-        operations: ['run', 'status', 'confirmation', 'peer', 'voice'],
+        operations: ['run', 'status', 'confirmation', 'peer', 'voice', 'proposal'],
       };
       this.wake();
     } catch {

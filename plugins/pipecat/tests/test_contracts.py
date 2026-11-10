@@ -27,6 +27,22 @@ class ContractTests(unittest.TestCase):
                     with self.assertRaises(ContractError):
                         contracts.validate(contract, fixture["schema"], fixture["input"])
 
+    def test_work_proposals_are_bounded_and_cannot_choose_a_target(self):
+        contracts = Contracts(ARTIFACTS)
+        schema = "VoiceProfileSidecarMessage"
+        message = {
+            "v": 1, "kind": "proposeCurrentWork", "callId": "4c4107a5-e37a-4825-ad80-223184787bec",
+            "text": "  inspect the current failure  ",
+        }
+        self.assertEqual(contracts.validate("C-L", schema, message), message)
+        for invalid, fields in (
+            ("provider-supplied target", {"target": "current"}),
+            ("blank text", {"text": "\ufeff"}),
+            ("oversized UTF-8", {"text": "é" * 2049}),
+        ):
+            with self.subTest(invalid=invalid), self.assertRaises(ContractError):
+                contracts.validate("C-L", schema, dict(message, **fields))
+
     def test_disabled_contracts_and_versions(self):
         contracts = Contracts(ARTIFACTS)
         for contract, schema, version in [

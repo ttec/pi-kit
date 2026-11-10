@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { VoiceWorkProposalTextSchema } from './work-delivery-rest';
 import {
   CHAT_HISTORY_LIMITS,
   GetChatHistoryCallSchema,
@@ -46,6 +47,7 @@ export const VoiceProfileHostMessageSchema = z
       input: VoiceSubmitTextResultSchema.extend({ text: VoiceSubmitTextParamsSchema.shape.text }),
     }),
     op('historyReply', { reply: GetChatHistoryReplySchema }),
+    op('workProposalReply', { callId: id, staged: z.boolean() }),
     op('flush', {
       callId: id,
       endId: VoiceFinishSessionParamsSchema.shape.endId,
@@ -66,6 +68,7 @@ export const VoiceProfileSidecarMessageSchema = z
       callId: id,
       count: z.number().int().min(1).max(CHAT_HISTORY_LIMITS.pageItems),
     }),
+    op('proposeCurrentWork', { callId: id, text: VoiceWorkProposalTextSchema }),
     op('interrupt', {}),
     op('flushed', {
       callId: id,

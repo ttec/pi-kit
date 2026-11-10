@@ -79,12 +79,12 @@ class ProfileSession:
                 elif kind == "start" and self.profile_id is None and self.snapshot is not None:
                     self.profile_id = parsed["effectiveConfig"]["profileId"]
                     self._task(group, self._start(parsed))
-                elif kind == "historyReply":
-                    reply = parsed["reply"]
-                    future = self.calls.get(reply["callId"])
-                    if future is None or future.done():
-                        raise ContractError("Unexpected history reply.")
-                    future.set_result(reply)
+                elif kind in {"historyReply", "workProposalReply"}:
+                    reply = parsed["reply"] if kind == "historyReply" else parsed
+                    pending = self.calls.get(reply["callId"])
+                    if pending is None or pending[0] != kind or pending[1].done():
+                        raise ContractError("Unexpected profile reply.")
+                    pending[1].set_result(reply)
                 elif kind in {"input", "flush"} and self.ready and not self.ending:
                     if len(self.commands) > self.limit["pendingCalls"]:
                         raise ContractError("Profile command limit exceeded.")
@@ -223,13 +223,23 @@ class ProfileSession:
             raise ContractError("Unexpected selected work history source.")
         return reply
 
+    async def propose_current_work(self, text):
+        call_id = str(uuid.uuid4())
+        reply = await self._request(call_id, {
+            "kind": "proposeCurrentWork", "callId": call_id, "text": text,
+        }, "workProposalReply")
+        return reply["staged"]
+
     async def _request_history(self, call_id, message):
+        return await self._request(call_id, message, "historyReply")
+
+    async def _request(self, call_id, message, reply_kind):
         if not self.ready or len(self.calls) >= self.limit["pendingCalls"]:
-            raise ContractError("Profile history unavailable.")
+            raise ContractError("Profile call unavailable.")
         if call_id in self.calls:
-            raise ContractError("Repeated live history request.")
+            raise ContractError("Repeated live profile request.")
         future = asyncio.get_running_loop().create_future()
-        self.calls[call_id] = future
+        self.calls[call_id] = (reply_kind, future)
         try:
             await self._send(message)
             async with asyncio.timeout(5):

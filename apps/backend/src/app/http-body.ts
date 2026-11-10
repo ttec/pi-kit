@@ -11,7 +11,7 @@ export function configureJsonBody(app: NestExpressApplication): void {
       audioBody(request, response, next);
     } else if (
       request.method === 'POST' &&
-      /^\/api\/(?:(?:peer\/api\/)?work-delivery\/peer|voice-work-delivery\/(?:send|status|saved-status))\/?$/i.test(
+      /^\/api\/(?:(?:peer\/api\/)?work-delivery\/peer|voice-work-delivery\/(?:send|status|saved-status|proposal|proposal-decision))\/?$/i.test(
         request.path,
       )
     ) {

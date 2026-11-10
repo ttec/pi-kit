@@ -26,6 +26,7 @@ import { VoiceCatalogController } from './voice-catalog.controller';
 import { VoiceCatalogService } from './voice-catalog.service';
 import { VoiceCurrentWorkHistory } from './voice-current-work-history';
 import { VoiceRoutingController } from './voice-routing.controller';
+import { VoiceWorkProposals } from './voice-work-proposals';
 import { VoiceWorkDelivery } from './voice-work-delivery';
 import { VoiceWorkDeliveryController } from './voice-work-delivery.controller';
 import { WorkRoutingService } from './work-routing.service';
@@ -59,6 +60,7 @@ import { PipecatSettingsRegistration } from './pipecat-settings-registration';
     VoiceWorkAssignmentsRepository,
     VoiceCurrentWorkHistory,
     VoiceWorkDelivery,
+    VoiceWorkProposals,
     WorkRoutingService,
     WorkChatCreationService,
     PipecatSettingsRegistration,

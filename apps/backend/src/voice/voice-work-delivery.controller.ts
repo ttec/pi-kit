@@ -6,6 +6,10 @@ import {
   VoiceWorkDeliverySavedStatusSchema,
   VoiceWorkDeliverySendSchema,
   VoiceWorkDeliveryStatusSchema,
+  VoiceWorkProposalRequestSchema,
+  VoiceWorkProposalReplySchema,
+  VoiceWorkProposalDecisionSchema,
+  VoiceWorkProposalDecisionReplySchema,
 } from '@pi-kit/protocol';
 import type { Request } from 'express';
 import type { z } from 'zod';
@@ -14,6 +18,7 @@ import { Fails, Responds } from '../contract';
 import { MetaRepository } from '../db/meta.repository';
 import { VoiceChatsService } from './voice-chats.service';
 import { VoiceLiveService } from './voice-live.service';
+import { VoiceWorkProposals } from './voice-work-proposals';
 import { VoiceWorkDelivery } from './voice-work-delivery';
 
 @ApiTags('voice work delivery')
@@ -24,6 +29,7 @@ export class VoiceWorkDeliveryController {
     private readonly projects: MetaRepository,
     private readonly live: VoiceLiveService,
     private readonly delivery: VoiceWorkDelivery,
+    private readonly proposals: VoiceWorkProposals,
   ) {}
 
   @Post('send')
@@ -39,6 +45,39 @@ export class VoiceWorkDeliveryController {
     const context = authenticatedRequest(request);
     const lease = this.live.leaseLocalRuntime(request, body.handle, body.session);
     return this.delivery.send(lease, context.signal, body.call);
+  }
+
+  @Post('proposal')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({ summary: 'Read a work proposal from the current desktop voice session' })
+  @Responds(VoiceWorkProposalReplySchema)
+  @Fails({ 403: 'The owning voice surface is unavailable.', 503: 'The voice session is unavailable.' })
+  proposal(
+    @Req() request: Request,
+    @Body({ schema: VoiceWorkProposalRequestSchema }) body: z.output<typeof VoiceWorkProposalRequestSchema>,
+  ) {
+    const lease = this.live.leaseLocalRuntime(request, body.handle, body.session);
+    return { proposal: this.proposals.read(lease) };
+  }
+
+  @Post('proposal-decision')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({ summary: 'Approve or decline the original work proposal from the current desktop voice session' })
+  @Responds(VoiceWorkProposalDecisionReplySchema)
+  @Fails({
+    403: 'The owning voice surface is unavailable.',
+    409: 'The original proposal is no longer pending.',
+    503: 'The voice session is unavailable.',
+  })
+  proposalDecision(
+    @Req() request: Request,
+    @Body({ schema: VoiceWorkProposalDecisionSchema }) body: z.output<typeof VoiceWorkProposalDecisionSchema>,
+  ) {
+    const context = authenticatedRequest(request);
+    const lease = this.live.leaseLocalRuntime(request, body.handle, body.session);
+    return this.proposals.decide(lease, context.signal, body.requestId, body.decision);
   }
 
   @Post('saved-status')

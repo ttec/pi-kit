@@ -105,6 +105,7 @@ class ModularPipeline:
 async def open_pipeline(config, api_key, messages, events):
     """Build a worker from confirmed context. The session owner runs and drains it."""
     from pipecat.adapters.llm.schemas.function_schema import FunctionSchema
+    from voice_transport.work_proposal import proposal_tool, propose_work
     from pipecat.audio.utils import create_stream_resampler
     from pipecat.audio.vad.silero import SileroVADAnalyzer
     from pipecat.frames.frames import (
@@ -176,9 +177,14 @@ async def open_pipeline(config, api_key, messages, events):
         async def read_work_history(params):
             await send_history(params, events.latest_work_history, messages_only=True)
 
+        async def propose(params):
+            await propose_work(params, events, lambda: session.active)
+
+        proposal = proposal_tool(FunctionSchema)
+        llm.register_function(proposal.name, propose)
         llm.register_function(history.name, read_history)
         llm.register_function(work_history.name, read_work_history)
-        user, assistant = LLMContextAggregatorPair(LLMContext(messages=messages, tools=[history, work_history]))
+        user, assistant = LLMContextAggregatorPair(LLMContext(messages=messages, tools=[history, work_history, proposal]))
         vad = VADProcessor(vad_analyzer=SileroVADAnalyzer(sample_rate=STT_RATE))
         worker = PipelineWorker(
             Pipeline([vad, stt, user, llm, tts, Playback(), assistant]),

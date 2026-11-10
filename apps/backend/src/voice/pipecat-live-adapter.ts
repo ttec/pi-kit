@@ -26,6 +26,7 @@ export class PipecatLiveAdapter implements VoiceLiveAdapter {
     VOICE_PROFILE_LIMITS.historyCallBurst,
     VOICE_PROFILE_LIMITS.historyCallsPerSecond,
   );
+  private readonly proposalBudget = new AudioCredit(2, 1);
   private readonly receiveBudget = new AudioCredit(40, 20);
   private writes = Promise.resolve();
   private queued = 0;
@@ -148,6 +149,14 @@ export class PipecatLiveAdapter implements VoiceLiveAdapter {
             : () => this.host.currentWorkHistory({ callId: message.callId, count: message.count }),
         );
         return;
+      case 'proposeCurrentWork': {
+        if (this.ending || this.lifetime.signal.aborted) return;
+        const staged = this.proposalBudget.spend(1) && this.host.proposeCurrentWork(message.text);
+        void this.send({ v: 1, kind: 'workProposalReply', callId: message.callId, staged }).catch(() => {
+          if (!this.ending && !this.lifetime.signal.aborted) this.socket?.close();
+        });
+        return;
+      }
       case 'interrupt':
         if (!this.ending && this.bootstrap) this.audio.interruptProfile(this.bootstrap.session);
         return;

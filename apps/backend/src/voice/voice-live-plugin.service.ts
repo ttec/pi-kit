@@ -18,6 +18,7 @@ export interface VoiceLiveHost {
   beginCheckpoint(writeId: string): (value: unknown) => VoiceSavePluginStateResult;
   history(call: GetChatHistoryCall): Promise<GetChatHistoryReply>;
   currentWorkHistory(request: { callId: string; count: number }): Promise<() => GetChatHistoryReply>;
+  proposeCurrentWork(text: string): boolean;
   inputs(afterHistorySeq?: number): readonly (VoiceSubmitTextResult & { text: string })[];
   credential(slot: string): Promise<string>;
   onRevoke(callback: () => void): () => void;
