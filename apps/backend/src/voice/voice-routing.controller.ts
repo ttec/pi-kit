@@ -211,19 +211,18 @@ export class VoiceRoutingController {
     );
     const parsed = GetChatCapabilitiesReplySchema.safeParse(capabilities.value);
     if (capabilities.status === 401 || capabilities.status === 403) throw new ForbiddenException();
+    if (capabilities.status !== 200 || !parsed.success || !parsed.data.ok || parsed.data.callId !== callId)
+      throw new ServiceUnavailableException('The peer does not advertise compatible work routing.');
+    const evidence = parsed.data.result;
     if (
-      capabilities.status !== 200 ||
-      !parsed.success ||
-      !parsed.data.ok ||
-      parsed.data.callId !== callId ||
-      parsed.data.result.ownerInstanceId !== owner ||
+      evidence.ownerInstanceId !== owner ||
       !contracts.every((expected) =>
-        parsed.data.result.contracts.some(
+        evidence.contracts.some(
           ({ name, version, sha256 }) =>
             name === expected.name && version === expected.version && sha256 === expected.sha256,
         ),
       ) ||
-      !parsed.data.result.operations.some(({ op, versions }) => op === call.op && versions.includes(1))
+      !evidence.operations.some(({ op, versions }) => op === call.op && versions.includes(1))
     )
       throw new ServiceUnavailableException('The peer does not advertise compatible work routing.');
     const reply = await this.peers.voiceRouting(owner, 'peer-read', call, current, deadline);
