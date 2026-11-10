@@ -3,6 +3,7 @@
 import asyncio
 import json
 import uuid
+from collections import deque
 
 from websockets.exceptions import ConnectionClosed
 
@@ -36,6 +37,7 @@ class ProfileSession:
         self.stopped = asyncio.Event()
         self.commands = set()
         self.calls = {}
+        self.expired_work_reads = deque(maxlen=self.limit["pendingCalls"] * 2)
         self.writer = asyncio.Lock()
         self.senders = 0
 
@@ -79,9 +81,12 @@ class ProfileSession:
                 elif kind == "start" and self.profile_id is None and self.snapshot is not None:
                     self.profile_id = parsed["effectiveConfig"]["profileId"]
                     self._task(group, self._start(parsed))
-                elif kind in {"historyReply", "workProposalReply"}:
-                    reply = parsed["reply"] if kind == "historyReply" else parsed
+                elif kind in {"historyReply", "workReadReply", "workProposalReply"}:
+                    reply = parsed if kind == "workProposalReply" else parsed["reply"]
                     pending = self.calls.get(reply["callId"])
+                    if pending is None and kind == "workReadReply" and reply["callId"] in self.expired_work_reads:
+                        self.expired_work_reads.remove(reply["callId"])
+                        continue
                     if pending is None or pending[0] != kind or pending[1].done():
                         raise ContractError("Unexpected profile reply.")
                     pending[1].set_result(reply)
@@ -230,6 +235,13 @@ class ProfileSession:
         }, "workProposalReply")
         return reply["staged"]
 
+    async def read_work(self, operation, params):
+        call_id = str(uuid.uuid4())
+        return await self._request(call_id, {
+            "kind": "workRead",
+            "call": {"v": 1, "callId": call_id, "op": operation, "params": params},
+        }, "workReadReply")
+
     async def _request_history(self, call_id, message):
         return await self._request(call_id, message, "historyReply")
 
@@ -243,9 +255,14 @@ class ProfileSession:
         try:
             await self._send(message)
             async with asyncio.timeout(5):
-                return await future
+                return await asyncio.shield(future)
+        except TimeoutError:
+            if reply_kind == "workReadReply" and not future.done():
+                self.expired_work_reads.append(call_id)
+            raise
         finally:
             self.calls.pop(call_id, None)
+            future.cancel()
 
     async def latest_history(self, count):
         return await self.history({

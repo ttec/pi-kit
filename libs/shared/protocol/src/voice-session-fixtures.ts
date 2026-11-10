@@ -61,8 +61,53 @@ const transcript = {
   phase: 'final',
   inputId: input.inputId,
 };
+const workRead = {
+  v: 1,
+  kind: 'workRead',
+  call: { ...call, op: 'findChats', params: { query: 'Build', type: 'work', scope: 'allProjects' } },
+};
+const workReadReply = {
+  v: 1,
+  kind: 'workReadReply',
+  reply: { ...reply, result: { items: [{ instanceId, name: 'Laptop' }] } },
+};
 
 export const VOICE_SESSION_CONTRACT_FIXTURES = [
+  {
+    name: 'profile-work-search',
+    schema: 'VoiceProfileSidecarMessage',
+    valid: true,
+    input: workRead,
+    expected: workRead,
+  },
+  {
+    name: 'profile-work-search-rejects-voice-thread-scope',
+    schema: 'VoiceProfileSidecarMessage',
+    valid: false,
+    input: { ...workRead, call: { ...workRead.call, params: { ...workRead.call.params, type: 'voice' } } },
+  },
+  {
+    name: 'profile-work-read-rejects-select',
+    schema: 'VoiceProfileSidecarMessage',
+    valid: false,
+    input: {
+      ...workRead,
+      call: { ...call, op: 'setCurrentChat', params: { threadRef: { instanceId, threadId: 'work' } } },
+    },
+  },
+  {
+    name: 'profile-work-read-reply',
+    schema: 'VoiceProfileHostMessage',
+    valid: true,
+    input: workReadReply,
+    expected: workReadReply,
+  },
+  {
+    name: 'profile-work-read-reply-requires-correlation-id',
+    schema: 'VoiceProfileHostMessage',
+    valid: false,
+    input: { ...workReadReply, reply: { ok: true, v: 1, result: workReadReply.reply.result } },
+  },
   {
     name: 'profile-selected-work-history',
     schema: 'VoiceProfileSidecarMessage',

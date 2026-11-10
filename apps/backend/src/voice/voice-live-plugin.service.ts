@@ -7,6 +7,8 @@ import type {
   VoiceSubmitTextResult,
   VoiceSavePluginStateResult,
   VoiceHostSessionEvent,
+  VoiceProfileWorkReadCall,
+  VoiceProfileWorkReadReply,
 } from '@pi-kit/protocol';
 import { z } from 'zod';
 import { VoicePluginRegistry } from './plugin-registry';
@@ -18,6 +20,7 @@ export interface VoiceLiveHost {
   beginCheckpoint(writeId: string): (value: unknown) => VoiceSavePluginStateResult;
   history(call: GetChatHistoryCall): Promise<GetChatHistoryReply>;
   currentWorkHistory(request: { callId: string; count: number }): Promise<() => GetChatHistoryReply>;
+  readWork(call: VoiceProfileWorkReadCall): Promise<() => VoiceProfileWorkReadReply>;
   proposeCurrentWork(text: string): boolean;
   inputs(afterHistorySeq?: number): readonly (VoiceSubmitTextResult & { text: string })[];
   credential(slot: string): Promise<string>;

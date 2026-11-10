@@ -22,7 +22,7 @@ type Pending = {
 export class PipecatLiveAdapter implements VoiceLiveAdapter {
   private readonly lifetime = new AbortController();
   private readonly pending = new Map<string, Pending>();
-  private readonly historyBudget = new AudioCredit(
+  private readonly readBudget = new AudioCredit(
     VOICE_PROFILE_LIMITS.historyCallBurst,
     VOICE_PROFILE_LIMITS.historyCallsPerSecond,
   );
@@ -30,7 +30,7 @@ export class PipecatLiveAdapter implements VoiceLiveAdapter {
   private readonly receiveBudget = new AudioCredit(40, 20);
   private writes = Promise.resolve();
   private queued = 0;
-  private historyCalls = 0;
+  private readCalls = 0;
   private socket?: AudioSocket;
   private bootstrap?: VoiceSessionBootstrap;
   private ending = false;
@@ -149,6 +149,30 @@ export class PipecatLiveAdapter implements VoiceLiveAdapter {
             : () => this.host.currentWorkHistory({ callId: message.callId, count: message.count }),
         );
         return;
+      case 'workRead':
+        this.read(
+          () => this.host.readWork(message.call),
+          (publish) => ({
+            v: 1,
+            kind: 'workReadReply',
+            reply: publish(),
+          }),
+          {
+            v: 1,
+            kind: 'workReadReply',
+            reply: {
+              v: 1,
+              callId: message.call.callId,
+              ok: false,
+              error: {
+                code: 'INSTANCE_UNAVAILABLE',
+                message: 'Work lookup is busy. Try again shortly.',
+                recovery: 'retryRead',
+              },
+            },
+          },
+        );
+        return;
       case 'proposeCurrentWork': {
         if (this.ending || this.lifetime.signal.aborted) return;
         const staged = this.proposalBudget.spend(1) && this.host.proposeCurrentWork(message.text);
@@ -174,23 +198,37 @@ export class PipecatLiveAdapter implements VoiceLiveAdapter {
   }
 
   private readHistory(prepare: () => Promise<GetChatHistoryReply | (() => GetChatHistoryReply)>): void {
+    this.read(prepare, (result) => ({
+      v: 1,
+      kind: 'historyReply',
+      reply: typeof result === 'function' ? result() : result,
+    }));
+  }
+
+  private read<Result>(
+    prepare: () => Promise<Result>,
+    reply: (result: Result) => VoiceProfileHostMessage,
+    busyReply?: VoiceProfileHostMessage,
+  ): void {
     if (this.ending || this.lifetime.signal.aborted) return;
-    if (!this.historyBudget.spend(1) || this.historyCalls >= VOICE_PROFILE_LIMITS.pendingCalls)
-      throw new Error('Profile history limit exceeded.');
-    this.historyCalls++;
+    if (this.readCalls >= VOICE_PROFILE_LIMITS.pendingCalls || !this.readBudget.spend(1)) {
+      if (busyReply) {
+        // If the transport itself is saturated, the lookup can time out without taking down the profile.
+        void this.send(busyReply).catch(() => undefined);
+        return;
+      }
+      throw new Error('Profile read limit exceeded.');
+    }
+    this.readCalls++;
     void prepare()
       .then((result) => {
         if (this.ending || this.lifetime.signal.aborted) return;
-        return this.send(() => ({
-          v: 1,
-          kind: 'historyReply',
-          reply: typeof result === 'function' ? result() : result,
-        }));
+        return this.send(() => reply(result));
       })
       .catch(() => {
         if (!this.ending && !this.lifetime.signal.aborted) this.socket?.close();
       })
-      .finally(() => this.historyCalls--);
+      .finally(() => this.readCalls--);
   }
 
   private scheduleCheckpoint(position: number): void {

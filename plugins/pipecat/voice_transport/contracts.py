@@ -18,8 +18,8 @@ PINS = {
             "e4f7aafbee81c426800f767b6a740aa73f65221e421e13271021d086674cd24c"),
     "C-H": ("8605fdd12bf3f82221fd0cb51805e5aabc2de10c1f3a3815f61c3c287e4708f3",
             "6159b98bf375f7923dbfdc1f30e0d5c99090862367fc06c70324664c824d0f21"),
-    "C-L": ("0371320b6a75f1ea687da137108180f6dbb5941c975c049f082d855825b181eb",
-            "50f3b31d339243e46790d9b96608f1e458f7880434c9beae2ffce689b5f48794"),
+    "C-L": ("4064056780ec09ce32ab86e807d1746e05e4a62ad60eb16cfe618b62a878a596",
+            "bba4ef6235b55e54cadc45303d70f2e745a7f05c8554579931d4f4ce01bcaa94"),
     "C-P": ("a63e5d1b5640e266ded9dd30157d4e208545f5bff19c60935241f53e825b7f8d",
             "ad9ac9e0e03dafc11eb1abf6299fcd5c32af3157cbe40e8a875e285055ad452d"),
 }
@@ -138,6 +138,8 @@ class Contracts:
             bounded(value["reply"], self.history_limits["replyBytes"])
             if value["reply"]["ok"]:
                 history(value["reply"]["result"])
+        elif kind == "workReadReply":
+            bounded(value["reply"], self.live_limits["controlBytes"])
         elif kind in {"checkpointSnapshot", "flushed"}:
             checkpoint(value["checkpoint"])
         elif kind in {"event", "applied"}:

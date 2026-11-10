@@ -27,6 +27,9 @@ import {
   VoiceLiveStatusRequestSchema,
   VoiceLiveStatusSchema,
   VoiceHostSessionEventSchema,
+  VoiceProfileWorkReadCallSchema,
+  VoiceProfileWorkReadReplySchema,
+  VoiceRoutingPeerCallSchema,
   type VoiceHostSessionEvent,
   type SessionRef,
   type HistoryPage,
@@ -56,6 +59,8 @@ import { VoiceCurrentWorkHistory } from './voice-current-work-history';
 import { VoiceHistoryReaderService } from './voice-history-reader.service';
 import { VoiceLivePluginRegistry, type VoiceLiveAdapter, type VoiceLiveHost } from './voice-live-plugin.service';
 import { VoiceWorkProposals } from './voice-work-proposals';
+import { VoiceRoutingPeer } from './voice-routing-peer.service';
+import { WorkRoutingService } from './work-routing.service';
 import { VoicePluginRegistry } from './plugin-registry';
 import { VoiceSurfaceService, type VoiceSurface } from './voice-surface.service';
 
@@ -126,6 +131,8 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
     private readonly surfaces: VoiceSurfaceService,
     private readonly history: VoiceHistoryReaderService,
     private readonly selectedWork: VoiceCurrentWorkHistory,
+    private readonly routing: WorkRoutingService,
+    private readonly routingPeer: VoiceRoutingPeer,
     private readonly workProposals?: VoiceWorkProposals,
   ) {}
 
@@ -465,6 +472,7 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
       },
       currentWorkHistory: (request: Parameters<VoiceLiveHost['currentWorkHistory']>[0]) =>
         this.prepareCurrentWorkHistory(runtime, request),
+      readWork: (call: Parameters<VoiceLiveHost['readWork']>[0]) => this.readWork(runtime, call),
       proposeCurrentWork: (text: string) => {
         if ([...runtime.secrets].some((secret) => containsSecret(text, secret))) return false;
         return this.workProposals?.stage(this.runtimeLease(runtime), text) ?? false;
@@ -602,6 +610,63 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
         };
       },
     };
+  }
+
+  private async readWork(runtime: Runtime, value: Parameters<VoiceLiveHost['readWork']>[0]) {
+    const call = VoiceProfileWorkReadCallSchema.parse(value);
+    const failure = (code: 'INVALID_ARGUMENT' | 'INSTANCE_UNAVAILABLE' | 'ACCESS_DENIED') =>
+      VoiceProfileWorkReadReplySchema.parse({
+        v: 1,
+        callId: call.callId,
+        ok: false,
+        error: { code, message: 'The work lookup is unavailable.', recovery: 'none' },
+      });
+    const assertCurrent = () => {
+      this.assertRuntime(runtime);
+      this.assertAudioRuntime(runtime);
+    };
+    const hasSecret = (candidate: unknown) => [...runtime.secrets].some((secret) => containsSecret(candidate, secret));
+    assertCurrent();
+    if (hasSecret(call)) return () => failure('INVALID_ARGUMENT');
+    const stop = new AbortController();
+    const unlisten = this.subscribeRevocation(runtime, () => stop.abort());
+    const { session, surfaceId } = runtime.authority;
+    let assertPeer: (() => void) | undefined;
+    try {
+      const reply = await this.routing.execute(call, {
+        source: session.voiceChatRef,
+        principalId: `voice:${session.sessionId}`,
+        connectionId: JSON.stringify([surfaceId, session.sessionId, session.generation]),
+        allowRemote: true,
+        assertCurrent,
+        remote: (owner, request) => {
+          assertPeer = this.routingPeer.pinOwner(owner);
+          // Leave time for the correlated failure to reach the profile's five-second deadline.
+          return this.routingPeer.read(
+            owner,
+            VoiceRoutingPeerCallSchema.parse(request),
+            () => {
+              assertCurrent();
+              assertPeer?.();
+            },
+            stop.signal,
+            3500,
+          );
+        },
+      });
+      assertCurrent();
+      return () => {
+        assertCurrent();
+        try {
+          assertPeer?.();
+        } catch {
+          return failure('ACCESS_DENIED');
+        }
+        return hasSecret(reply) ? failure('INSTANCE_UNAVAILABLE') : VoiceProfileWorkReadReplySchema.parse(reply);
+      };
+    } finally {
+      unlisten();
+    }
   }
 
   private async credential(runtime: Runtime, slot: string): Promise<string> {

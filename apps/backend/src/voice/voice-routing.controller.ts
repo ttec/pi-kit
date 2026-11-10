@@ -6,11 +6,9 @@ import {
   HttpCode,
   Post,
   Req,
-  ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import { randomUUID } from 'node:crypto';
 import type { Request } from 'express';
 import type { z } from 'zod';
 import {
@@ -18,7 +16,6 @@ import {
   GetChatCapabilitiesCallSchema,
   GetChatCapabilitiesReplySchema,
   SetCurrentChatReplySchema,
-  VOICE_CONTRACT_HASHES,
   VoiceRoutingPeerCallSchema,
   VoiceRoutingPeerReplySchema,
   VoiceRoutingReadReplySchema,
@@ -34,13 +31,11 @@ import { MetaRepository } from '../db/meta.repository';
 import { VoiceSessionRepository } from '../db/voice-session.repository';
 import { VoiceWriteRejected } from '../db/voice-session-write-guard';
 import { HistoryAccessService } from '../peers/history-access.service';
-import { PeerProxy } from '../peers/peer-proxy';
+import { VOICE_ROUTING_PEER_CONTRACTS, VoiceRoutingPeer } from './voice-routing-peer.service';
 import { VoiceChatsService } from './voice-chats.service';
 import { VoiceLiveService } from './voice-live.service';
 import { WorkRoutingService, type WorkRoutingContext } from './work-routing.service';
 
-const contracts = VOICE_CONTRACT_HASHES.filter(({ name }) => name === 'C-W');
-if (contracts.length !== 1) throw new Error('The work routing contract is unavailable.');
 const peerOperations = ['findProjects', 'findChats', 'getChatStatus', 'listWorkModels'] as const;
 
 @ApiTags('voice routing')
@@ -49,7 +44,7 @@ export class VoiceRoutingController {
   constructor(
     private readonly routing: WorkRoutingService,
     private readonly access: HistoryAccessService,
-    private readonly peers: PeerProxy,
+    private readonly peers: VoiceRoutingPeer,
     private readonly instances: InstanceRepository,
     private readonly projects: MetaRepository,
     private readonly chats: VoiceChatsService,
@@ -146,7 +141,7 @@ export class VoiceRoutingController {
       ok: true,
       result: {
         ownerInstanceId: this.instances.instanceId,
-        contracts,
+        contracts: VOICE_ROUTING_PEER_CONTRACTS,
         operations: peerOperations.map((op) => ({ op, versions: [1] })),
         historySources: [],
       },
@@ -193,7 +188,7 @@ export class VoiceRoutingController {
       allowRemote: true,
       assertCurrent,
       remote: (owner, call) =>
-        this.remote(owner, VoiceRoutingPeerCallSchema.parse(call), assertCurrent, authority.signal),
+        this.peers.read(owner, VoiceRoutingPeerCallSchema.parse(call), assertCurrent, authority.signal),
     };
   }
 
@@ -210,47 +205,5 @@ export class VoiceRoutingController {
           throw new ForbiddenException('The peer connection changed.');
       },
     };
-  }
-
-  private async remote(
-    owner: string,
-    call: z.infer<typeof VoiceRoutingPeerCallSchema>,
-    current: () => void,
-    signal: AbortSignal,
-  ) {
-    const deadline = AbortSignal.any([signal, AbortSignal.timeout(5000)]);
-    const callId = randomUUID();
-    const capabilities = await this.peers.voiceRouting(
-      owner,
-      'peer-capabilities',
-      {
-        v: 1,
-        op: 'getChatCapabilities',
-        callId,
-        params: {},
-      },
-      current,
-      deadline,
-    );
-    const parsed = GetChatCapabilitiesReplySchema.safeParse(capabilities.value);
-    if (capabilities.status === 401 || capabilities.status === 403) throw new ForbiddenException();
-    if (capabilities.status !== 200 || !parsed.success || !parsed.data.ok || parsed.data.callId !== callId)
-      throw new ServiceUnavailableException('The peer does not advertise compatible work routing.');
-    const evidence = parsed.data.result;
-    if (
-      evidence.ownerInstanceId !== owner ||
-      !contracts.every((expected) =>
-        evidence.contracts.some(
-          ({ name, version, sha256 }) =>
-            name === expected.name && version === expected.version && sha256 === expected.sha256,
-        ),
-      ) ||
-      !evidence.operations.some(({ op, versions }) => op === call.op && versions.includes(1))
-    )
-      throw new ServiceUnavailableException('The peer does not advertise compatible work routing.');
-    const reply = await this.peers.voiceRouting(owner, 'peer-read', call, current, deadline);
-    if (reply.status === 401 || reply.status === 403) throw new ForbiddenException();
-    if (reply.status !== 200) throw new ServiceUnavailableException('The peer routing response is unavailable.');
-    return reply.value;
   }
 }

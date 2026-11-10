@@ -53,6 +53,11 @@ import { AudioSessionController } from './audio-session.controller';
 import { AudioSessionService } from './audio-session.service';
 import { AudioSocket } from './audio-socket';
 import { DesktopBridge } from '../desktop/desktop-bridge';
+import { HistoryMetadataRepository } from '../db/history-metadata.repository';
+import { ThreadsService } from '../threads/threads.service';
+import { VOICE_ROUTING_PEER_CONTRACTS, VoiceRoutingPeer } from './voice-routing-peer.service';
+import { WorkChatCreationService } from './work-chat-creation.service';
+import { WorkRoutingService } from './work-routing.service';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -217,7 +222,7 @@ async function fixture(
     directory: string;
   }) => void,
 ) {
-  const f = await historyApiFixture('live', undefined, true);
+  const f = await historyApiFixture('live', undefined, true, { workbench: true });
   cleanup.push(() => f.close());
   f.projects.setSetting('voice:endingSeconds', 1);
   const inputs = new VoiceInputRepository(f.database, f.voiceGuard, f.voiceRecords);
@@ -374,6 +379,19 @@ async function fixture(
   const secrets = new SecretsService(store, { dataDir: f.directory }, f.database, f.projects);
   const references = new PluginConfigRepository(f.database);
   const surfaces = new VoiceSurfaceService();
+  const assignments = new VoiceWorkAssignmentsRepository(f.database, f.voiceGuard);
+  const threads = f.app.get(ThreadsService);
+  const routing = new WorkRoutingService(
+    f.instances,
+    f.peerRecords,
+    f.projects,
+    threads,
+    f.voiceChats,
+    sessions,
+    assignments,
+    new HistoryMetadataRepository(f.database),
+    new WorkChatCreationService(f.database, f.instances, f.projects, f.records, threads, f.voiceChats),
+  );
   const live = new VoiceLiveService(
     sessions,
     records,
@@ -389,7 +407,9 @@ async function fixture(
     secrets,
     surfaces,
     f.voiceReader,
-    new VoiceCurrentWorkHistory(new VoiceWorkAssignmentsRepository(f.database, f.voiceGuard), f.voiceReader, f.proxy),
+    new VoiceCurrentWorkHistory(assignments, f.voiceReader, f.proxy),
+    routing,
+    new VoiceRoutingPeer(f.proxy),
   );
   @Global()
   @Module({ providers: [{ provide: CONFIG, useValue: f.config }], exports: [CONFIG] })
@@ -500,6 +520,7 @@ async function fixture(
     inputs,
     receipts,
     adapters,
+    assignments,
     mode,
     store,
     secrets,
@@ -516,6 +537,103 @@ async function fixture(
     audioEndpoint: `${url.replace(/^http:/, 'ws:')}/api/voice-audio/stream`,
   };
 }
+
+it('reads exact work identities through the live lease and leaves ambiguous matches available for clarification', async () => {
+  const f = await fixture();
+  f.records.update('thread', { title: 'Build' });
+  f.records.insertDraft({ id: 'second', sessionPath: f.directory + '/second.jsonl', cwd: f.directory, title: 'Build' });
+  const threads = f.gatewayFixture.app.get(ThreadsService);
+  const work = f.records.list().map(({ id, cwd, title }) => ({
+    id,
+    cwd,
+    title: title ?? 'Untitled',
+    summary: null,
+    status: { type: 'work', activity: 'idle', runActive: false, queuedCount: 0 } as const,
+  }));
+  vi.spyOn(threads, 'voiceWorkChats').mockReturnValue(work);
+  vi.spyOn(threads, 'voiceWorkChat').mockImplementation((id) => work.find((thread) => thread.id === id));
+  const owner = await f.surface();
+  const started = await f.start(owner);
+  const session: SessionRef = started.result.status.session;
+  const { host } = await f.connected(session);
+  const call = { v: 1, callId: randomUUID() } as const;
+  const read = async (request: Parameters<typeof host.readWork>[0]) => (await host.readWork(request))();
+  expect(await read({ ...call, op: 'listInstances', params: {} })).toMatchObject({
+    callId: call.callId,
+    ok: true,
+    result: { items: [{ instanceId: f.instances.instanceId }] },
+  });
+  expect(await read({ ...call, op: 'findProjects', params: {} })).toMatchObject({
+    ok: true,
+    result: { items: [{ projectRef: { cwd: f.directory, instanceId: f.instances.instanceId } }] },
+  });
+  expect(
+    await read({
+      ...call,
+      op: 'findChats',
+      params: { query: 'Build', type: 'work', scope: 'allProjects' },
+    }),
+  ).toMatchObject({
+    ok: true,
+    result: {
+      items: expect.arrayContaining([
+        expect.objectContaining({ title: 'Build', chatRef: { ...f.chatRef } }),
+        expect.objectContaining({ title: 'Build', chatRef: { ...f.chatRef, threadId: 'second' } }),
+      ]),
+    },
+  });
+  expect(await read({ ...call, op: 'getChatStatus', params: { chatRef: f.chatRef } })).toMatchObject({
+    ok: true,
+    result: { chatRef: f.chatRef, status: { type: 'work' } },
+  });
+  expect(f.assignments.current(session.voiceChatRef)).toBeUndefined();
+  expect(
+    await read({
+      ...call,
+      op: 'findProjects',
+      params: { instanceId: randomUUID() },
+    }),
+  ).toMatchObject({ ok: false, error: { code: 'ACCESS_DENIED' } });
+
+  const instanceId = randomUUID();
+  f.peerRecords.remember({ ...f.identity, instanceId }, randomUUID(), true, true, 'active', true, 'inviter');
+  const remote = vi.spyOn(f.proxy, 'voiceRouting').mockResolvedValue({ status: 404, value: undefined });
+  expect(await read({ ...call, op: 'findProjects', params: { instanceId } })).toMatchObject({
+    ok: false,
+    error: { code: 'INSTANCE_UNAVAILABLE' },
+  });
+  expect(remote.mock.calls.map(([, path]) => path)).toEqual(['peer-capabilities']);
+  remote.mockImplementation(async (_owner, path, value) => {
+    const { callId } = value as { callId: string };
+    return {
+      status: 200,
+      value: {
+        v: 1,
+        callId,
+        ok: true,
+        result:
+          path === 'peer-capabilities'
+            ? {
+                ownerInstanceId: instanceId,
+                contracts: VOICE_ROUTING_PEER_CONTRACTS,
+                operations: [{ op: 'findProjects', versions: [1] }],
+                historySources: [],
+              }
+            : { items: [{ projectRef: { instanceId, cwd: '/remote' }, instanceName: 'Remote', name: 'Project' }] },
+      },
+    };
+  });
+  const publish = await host.readWork({ ...call, op: 'findProjects', params: { instanceId } });
+  expect(publish()).toMatchObject({ ok: true, result: { items: [{ projectRef: { instanceId, cwd: '/remote' } }] } });
+  f.peerRecords.revoke(instanceId, false);
+  expect(publish()).toEqual({
+    ...call,
+    ok: false,
+    error: { code: 'ACCESS_DENIED', message: 'The work lookup is unavailable.', recovery: 'none' },
+  });
+  await f.end(owner, session);
+  await expect(host.readWork({ ...call, op: 'listInstances', params: {} })).rejects.toBeInstanceOf(VoiceWriteRejected);
+});
 
 it('authenticates issued surfaces and keeps response handles and challenge tokens', async () => {
   const f = await fixture();

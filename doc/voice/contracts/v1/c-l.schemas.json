@@ -2272,6 +2272,108 @@
         "$defs": {
           "ChatRef": { "oneOf": [{ "$ref": "#/$defs/WorkChatRef" }, { "$ref": "#/$defs/SavedVoiceChatRef" }] },
           "DeliveryStatus": { "enum": ["queued", "visible", "failed", "unknown"], "type": "string" },
+          "FindChatsReply": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "callId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "ok": { "const": true, "type": "boolean" },
+                  "result": { "$ref": "#/$defs/VoiceChatsPage" },
+                  "v": { "const": 1, "type": "number" }
+                },
+                "required": ["v", "callId", "ok", "result"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "callId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "error": { "$ref": "#/$defs/VoiceContextFreeError" },
+                  "ok": { "const": false, "type": "boolean" },
+                  "v": { "const": 1, "type": "number" }
+                },
+                "required": ["v", "callId", "ok", "error"],
+                "type": "object"
+              }
+            ]
+          },
+          "FindInstancesReply": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "callId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "ok": { "const": true, "type": "boolean" },
+                  "result": { "$ref": "#/$defs/VoiceInstancesPage" },
+                  "v": { "const": 1, "type": "number" }
+                },
+                "required": ["v", "callId", "ok", "result"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "callId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "error": { "$ref": "#/$defs/VoiceContextFreeError" },
+                  "ok": { "const": false, "type": "boolean" },
+                  "v": { "const": 1, "type": "number" }
+                },
+                "required": ["v", "callId", "ok", "error"],
+                "type": "object"
+              }
+            ]
+          },
+          "FindProjectsReply": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "callId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "ok": { "const": true, "type": "boolean" },
+                  "result": { "$ref": "#/$defs/VoiceProjectsPage" },
+                  "v": { "const": 1, "type": "number" }
+                },
+                "required": ["v", "callId", "ok", "result"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "callId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "error": { "$ref": "#/$defs/VoiceContextFreeError" },
+                  "ok": { "const": false, "type": "boolean" },
+                  "v": { "const": 1, "type": "number" }
+                },
+                "required": ["v", "callId", "ok", "error"],
+                "type": "object"
+              }
+            ]
+          },
           "GetChatHistoryReply": {
             "oneOf": [
               {
@@ -2302,6 +2404,62 @@
                   "v": { "const": 1, "type": "number" }
                 },
                 "required": ["v", "callId", "ok", "error"],
+                "type": "object"
+              }
+            ]
+          },
+          "GetChatStatusReply": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "callId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "ok": { "const": true, "type": "boolean" },
+                  "result": { "$ref": "#/$defs/GetChatStatusResult" },
+                  "v": { "const": 1, "type": "number" }
+                },
+                "required": ["v", "callId", "ok", "result"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "callId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "error": { "$ref": "#/$defs/VoiceContextFreeError" },
+                  "ok": { "const": false, "type": "boolean" },
+                  "v": { "const": 1, "type": "number" }
+                },
+                "required": ["v", "callId", "ok", "error"],
+                "type": "object"
+              }
+            ]
+          },
+          "GetChatStatusResult": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "chatRef": { "$ref": "#/$defs/WorkChatRef" },
+                  "status": { "$ref": "#/$defs/VoiceWorkChatStatus" }
+                },
+                "required": ["chatRef", "status"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "chatRef": { "$ref": "#/$defs/SavedVoiceChatRef" },
+                  "status": { "$ref": "#/$defs/VoiceSavedChatStatus" }
+                },
+                "required": ["chatRef", "status"],
                 "type": "object"
               }
             ]
@@ -2365,6 +2523,40 @@
             "required": ["chatRef", "snapshotId", "items"],
             "type": "object"
           },
+          "ListInstancesReply": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "callId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "ok": { "const": true, "type": "boolean" },
+                  "result": { "$ref": "#/$defs/VoiceInstancesPage" },
+                  "v": { "const": 1, "type": "number" }
+                },
+                "required": ["v", "callId", "ok", "result"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "callId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "error": { "$ref": "#/$defs/VoiceContextFreeError" },
+                  "ok": { "const": false, "type": "boolean" },
+                  "v": { "const": 1, "type": "number" }
+                },
+                "required": ["v", "callId", "ok", "error"],
+                "type": "object"
+              }
+            ]
+          },
           "SavedVoiceChatRef": {
             "additionalProperties": false,
             "properties": {
@@ -2412,6 +2604,19 @@
               }
             },
             "required": ["instanceId", "voiceChatId"],
+            "type": "object"
+          },
+          "VoiceChatsPage": {
+            "additionalProperties": false,
+            "properties": {
+              "items": {
+                "items": { "anyOf": [{ "$ref": "#/$defs/VoiceWorkChatHit" }, { "$ref": "#/$defs/VoiceSavedChatHit" }] },
+                "maxItems": 50,
+                "type": "array"
+              },
+              "nextCursor": { "$ref": "#/$defs/VoiceCursor" }
+            },
+            "required": ["items"],
             "type": "object"
           },
           "VoiceCheckpoint": {
@@ -2530,6 +2735,15 @@
             "type": "string"
           },
           "VoiceId": { "maxLength": 256, "minLength": 1, "type": "string" },
+          "VoiceInstancesPage": {
+            "additionalProperties": false,
+            "properties": {
+              "items": { "items": { "$ref": "#/$defs/VoiceRoutingInstance" }, "maxItems": 50, "type": "array" },
+              "nextCursor": { "$ref": "#/$defs/VoiceCursor" }
+            },
+            "required": ["items"],
+            "type": "object"
+          },
           "VoicePluginConfigValues": {
             "additionalProperties": false,
             "properties": {
@@ -2635,6 +2849,16 @@
               {
                 "additionalProperties": false,
                 "properties": {
+                  "kind": { "const": "workReadReply", "type": "string" },
+                  "reply": { "$ref": "#/$defs/VoiceProfileWorkReadReply" },
+                  "v": { "const": 1, "type": "number" }
+                },
+                "required": ["v", "kind", "reply"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
                   "callId": {
                     "format": "uuid",
                     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
@@ -2675,6 +2899,89 @@
               }
             ]
           },
+          "VoiceProfileWorkReadReply": {
+            "anyOf": [
+              { "$ref": "#/$defs/ListInstancesReply" },
+              { "$ref": "#/$defs/FindInstancesReply" },
+              { "$ref": "#/$defs/FindProjectsReply" },
+              { "$ref": "#/$defs/FindChatsReply" },
+              { "$ref": "#/$defs/GetChatStatusReply" }
+            ]
+          },
+          "VoiceProjectsPage": {
+            "additionalProperties": false,
+            "properties": {
+              "items": { "items": { "$ref": "#/$defs/VoiceRoutingProject" }, "maxItems": 50, "type": "array" },
+              "nextCursor": { "$ref": "#/$defs/VoiceCursor" }
+            },
+            "required": ["items"],
+            "type": "object"
+          },
+          "VoiceRoutingInstance": {
+            "additionalProperties": false,
+            "properties": {
+              "instanceId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              },
+              "name": { "$ref": "#/$defs/VoiceRoutingInstanceName" }
+            },
+            "required": ["instanceId", "name"],
+            "type": "object"
+          },
+          "VoiceRoutingInstanceName": { "maxLength": 80, "minLength": 1, "type": "string" },
+          "VoiceRoutingProject": {
+            "additionalProperties": false,
+            "properties": {
+              "instanceName": { "$ref": "#/$defs/VoiceRoutingInstanceName" },
+              "name": { "maxLength": 131072, "minLength": 1, "type": "string" },
+              "projectRef": { "$ref": "#/$defs/VoiceRoutingProjectRef" }
+            },
+            "required": ["projectRef", "instanceName", "name"],
+            "type": "object"
+          },
+          "VoiceRoutingProjectRef": {
+            "additionalProperties": false,
+            "properties": {
+              "cwd": { "maxLength": 131072, "minLength": 1, "type": "string" },
+              "instanceId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              }
+            },
+            "required": ["instanceId", "cwd"],
+            "type": "object"
+          },
+          "VoiceSavedChatHit": {
+            "additionalProperties": false,
+            "properties": {
+              "chatRef": { "$ref": "#/$defs/SavedVoiceChatRef" },
+              "instanceName": { "$ref": "#/$defs/VoiceRoutingInstanceName" },
+              "projectName": { "maxLength": 131072, "minLength": 1, "type": "string" },
+              "projectRef": { "$ref": "#/$defs/VoiceRoutingProjectRef" },
+              "status": { "$ref": "#/$defs/VoiceSavedChatStatus" },
+              "summary": { "maxLength": 131072, "minLength": 1, "type": "string" },
+              "title": { "maxLength": 131072, "minLength": 1, "type": "string" }
+            },
+            "required": ["chatRef", "status", "projectRef", "instanceName", "projectName", "title"],
+            "type": "object"
+          },
+          "VoiceSavedChatStatus": {
+            "additionalProperties": false,
+            "properties": {
+              "state": {
+                "anyOf": [
+                  { "enum": ["starting", "connected", "ending", "ended", "failed"], "type": "string" },
+                  { "const": "inactive", "type": "string" }
+                ]
+              },
+              "type": { "const": "voice", "type": "string" }
+            },
+            "required": ["type", "state"],
+            "type": "object"
+          },
           "VoiceThreadRef": {
             "additionalProperties": false,
             "properties": {
@@ -2686,6 +2993,32 @@
               "threadId": { "$ref": "#/$defs/VoiceId" }
             },
             "required": ["instanceId", "threadId"],
+            "type": "object"
+          },
+          "VoiceWorkChatHit": {
+            "additionalProperties": false,
+            "properties": {
+              "chatRef": { "$ref": "#/$defs/WorkChatRef" },
+              "instanceName": { "$ref": "#/$defs/VoiceRoutingInstanceName" },
+              "projectName": { "maxLength": 131072, "minLength": 1, "type": "string" },
+              "projectRef": { "$ref": "#/$defs/VoiceRoutingProjectRef" },
+              "status": { "$ref": "#/$defs/VoiceWorkChatStatus" },
+              "summary": { "maxLength": 131072, "minLength": 1, "type": "string" },
+              "title": { "maxLength": 131072, "minLength": 1, "type": "string" }
+            },
+            "required": ["chatRef", "status", "projectRef", "instanceName", "projectName", "title"],
+            "type": "object"
+          },
+          "VoiceWorkChatStatus": {
+            "additionalProperties": false,
+            "properties": {
+              "activity": { "enum": ["idle", "running", "waiting"], "type": "string" },
+              "lastRun": { "enum": ["finished", "error", "aborted"], "type": "string" },
+              "queuedCount": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
+              "runActive": { "type": "boolean" },
+              "type": { "const": "work", "type": "string" }
+            },
+            "required": ["type", "activity", "runActive", "queuedCount"],
             "type": "object"
           },
           "WorkChatRef": {
@@ -2724,6 +3057,108 @@
         "$defs": {
           "ChatRef": { "oneOf": [{ "$ref": "#/$defs/WorkChatRef" }, { "$ref": "#/$defs/SavedVoiceChatRef" }] },
           "DeliveryStatus": { "enum": ["queued", "visible", "failed", "unknown"], "type": "string" },
+          "FindChatsReply": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "callId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "ok": { "const": true, "type": "boolean" },
+                  "result": { "$ref": "#/$defs/VoiceChatsPage" },
+                  "v": { "const": 1, "type": "number" }
+                },
+                "required": ["v", "callId", "ok", "result"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "callId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "error": { "$ref": "#/$defs/VoiceContextFreeError" },
+                  "ok": { "const": false, "type": "boolean" },
+                  "v": { "const": 1, "type": "number" }
+                },
+                "required": ["v", "callId", "ok", "error"],
+                "type": "object"
+              }
+            ]
+          },
+          "FindInstancesReply": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "callId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "ok": { "const": true, "type": "boolean" },
+                  "result": { "$ref": "#/$defs/VoiceInstancesPage" },
+                  "v": { "const": 1, "type": "number" }
+                },
+                "required": ["v", "callId", "ok", "result"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "callId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "error": { "$ref": "#/$defs/VoiceContextFreeError" },
+                  "ok": { "const": false, "type": "boolean" },
+                  "v": { "const": 1, "type": "number" }
+                },
+                "required": ["v", "callId", "ok", "error"],
+                "type": "object"
+              }
+            ]
+          },
+          "FindProjectsReply": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "callId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "ok": { "const": true, "type": "boolean" },
+                  "result": { "$ref": "#/$defs/VoiceProjectsPage" },
+                  "v": { "const": 1, "type": "number" }
+                },
+                "required": ["v", "callId", "ok", "result"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "callId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "error": { "$ref": "#/$defs/VoiceContextFreeError" },
+                  "ok": { "const": false, "type": "boolean" },
+                  "v": { "const": 1, "type": "number" }
+                },
+                "required": ["v", "callId", "ok", "error"],
+                "type": "object"
+              }
+            ]
+          },
           "GetChatHistoryReply": {
             "oneOf": [
               {
@@ -2754,6 +3189,62 @@
                   "v": { "const": 1, "type": "number" }
                 },
                 "required": ["v", "callId", "ok", "error"],
+                "type": "object"
+              }
+            ]
+          },
+          "GetChatStatusReply": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "callId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "ok": { "const": true, "type": "boolean" },
+                  "result": { "$ref": "#/$defs/GetChatStatusResult" },
+                  "v": { "const": 1, "type": "number" }
+                },
+                "required": ["v", "callId", "ok", "result"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "callId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "error": { "$ref": "#/$defs/VoiceContextFreeError" },
+                  "ok": { "const": false, "type": "boolean" },
+                  "v": { "const": 1, "type": "number" }
+                },
+                "required": ["v", "callId", "ok", "error"],
+                "type": "object"
+              }
+            ]
+          },
+          "GetChatStatusResult": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "chatRef": { "$ref": "#/$defs/WorkChatRef" },
+                  "status": { "$ref": "#/$defs/VoiceWorkChatStatus" }
+                },
+                "required": ["chatRef", "status"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "chatRef": { "$ref": "#/$defs/SavedVoiceChatRef" },
+                  "status": { "$ref": "#/$defs/VoiceSavedChatStatus" }
+                },
+                "required": ["chatRef", "status"],
                 "type": "object"
               }
             ]
@@ -2817,6 +3308,40 @@
             "required": ["chatRef", "snapshotId", "items"],
             "type": "object"
           },
+          "ListInstancesReply": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "callId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "ok": { "const": true, "type": "boolean" },
+                  "result": { "$ref": "#/$defs/VoiceInstancesPage" },
+                  "v": { "const": 1, "type": "number" }
+                },
+                "required": ["v", "callId", "ok", "result"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "callId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "error": { "$ref": "#/$defs/VoiceContextFreeError" },
+                  "ok": { "const": false, "type": "boolean" },
+                  "v": { "const": 1, "type": "number" }
+                },
+                "required": ["v", "callId", "ok", "error"],
+                "type": "object"
+              }
+            ]
+          },
           "SavedVoiceChatRef": {
             "additionalProperties": false,
             "properties": {
@@ -2864,6 +3389,19 @@
               }
             },
             "required": ["instanceId", "voiceChatId"],
+            "type": "object"
+          },
+          "VoiceChatsPage": {
+            "additionalProperties": false,
+            "properties": {
+              "items": {
+                "items": { "anyOf": [{ "$ref": "#/$defs/VoiceWorkChatHit" }, { "$ref": "#/$defs/VoiceSavedChatHit" }] },
+                "maxItems": 50,
+                "type": "array"
+              },
+              "nextCursor": { "$ref": "#/$defs/VoiceCursor" }
+            },
+            "required": ["items"],
             "type": "object"
           },
           "VoiceCheckpoint": {
@@ -2977,6 +3515,15 @@
             "type": "string"
           },
           "VoiceId": { "maxLength": 256, "minLength": 1, "type": "string" },
+          "VoiceInstancesPage": {
+            "additionalProperties": false,
+            "properties": {
+              "items": { "items": { "$ref": "#/$defs/VoiceRoutingInstance" }, "maxItems": 50, "type": "array" },
+              "nextCursor": { "$ref": "#/$defs/VoiceCursor" }
+            },
+            "required": ["items"],
+            "type": "object"
+          },
           "VoicePluginConfigValues": {
             "additionalProperties": false,
             "properties": {
@@ -3082,6 +3629,16 @@
               {
                 "additionalProperties": false,
                 "properties": {
+                  "kind": { "const": "workReadReply", "type": "string" },
+                  "reply": { "$ref": "#/$defs/VoiceProfileWorkReadReply" },
+                  "v": { "const": 1, "type": "number" }
+                },
+                "required": ["v", "kind", "reply"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
                   "callId": {
                     "format": "uuid",
                     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
@@ -3122,6 +3679,89 @@
               }
             ]
           },
+          "VoiceProfileWorkReadReply": {
+            "anyOf": [
+              { "$ref": "#/$defs/ListInstancesReply" },
+              { "$ref": "#/$defs/FindInstancesReply" },
+              { "$ref": "#/$defs/FindProjectsReply" },
+              { "$ref": "#/$defs/FindChatsReply" },
+              { "$ref": "#/$defs/GetChatStatusReply" }
+            ]
+          },
+          "VoiceProjectsPage": {
+            "additionalProperties": false,
+            "properties": {
+              "items": { "items": { "$ref": "#/$defs/VoiceRoutingProject" }, "maxItems": 50, "type": "array" },
+              "nextCursor": { "$ref": "#/$defs/VoiceCursor" }
+            },
+            "required": ["items"],
+            "type": "object"
+          },
+          "VoiceRoutingInstance": {
+            "additionalProperties": false,
+            "properties": {
+              "instanceId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              },
+              "name": { "$ref": "#/$defs/VoiceRoutingInstanceName" }
+            },
+            "required": ["instanceId", "name"],
+            "type": "object"
+          },
+          "VoiceRoutingInstanceName": { "maxLength": 80, "minLength": 1, "type": "string" },
+          "VoiceRoutingProject": {
+            "additionalProperties": false,
+            "properties": {
+              "instanceName": { "$ref": "#/$defs/VoiceRoutingInstanceName" },
+              "name": { "maxLength": 131072, "minLength": 1, "type": "string" },
+              "projectRef": { "$ref": "#/$defs/VoiceRoutingProjectRef" }
+            },
+            "required": ["projectRef", "instanceName", "name"],
+            "type": "object"
+          },
+          "VoiceRoutingProjectRef": {
+            "additionalProperties": false,
+            "properties": {
+              "cwd": { "maxLength": 131072, "minLength": 1, "type": "string" },
+              "instanceId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              }
+            },
+            "required": ["instanceId", "cwd"],
+            "type": "object"
+          },
+          "VoiceSavedChatHit": {
+            "additionalProperties": false,
+            "properties": {
+              "chatRef": { "$ref": "#/$defs/SavedVoiceChatRef" },
+              "instanceName": { "$ref": "#/$defs/VoiceRoutingInstanceName" },
+              "projectName": { "maxLength": 131072, "minLength": 1, "type": "string" },
+              "projectRef": { "$ref": "#/$defs/VoiceRoutingProjectRef" },
+              "status": { "$ref": "#/$defs/VoiceSavedChatStatus" },
+              "summary": { "maxLength": 131072, "minLength": 1, "type": "string" },
+              "title": { "maxLength": 131072, "minLength": 1, "type": "string" }
+            },
+            "required": ["chatRef", "status", "projectRef", "instanceName", "projectName", "title"],
+            "type": "object"
+          },
+          "VoiceSavedChatStatus": {
+            "additionalProperties": false,
+            "properties": {
+              "state": {
+                "anyOf": [
+                  { "enum": ["starting", "connected", "ending", "ended", "failed"], "type": "string" },
+                  { "const": "inactive", "type": "string" }
+                ]
+              },
+              "type": { "const": "voice", "type": "string" }
+            },
+            "required": ["type", "state"],
+            "type": "object"
+          },
           "VoiceThreadRef": {
             "additionalProperties": false,
             "properties": {
@@ -3133,6 +3773,32 @@
               "threadId": { "$ref": "#/$defs/VoiceId" }
             },
             "required": ["instanceId", "threadId"],
+            "type": "object"
+          },
+          "VoiceWorkChatHit": {
+            "additionalProperties": false,
+            "properties": {
+              "chatRef": { "$ref": "#/$defs/WorkChatRef" },
+              "instanceName": { "$ref": "#/$defs/VoiceRoutingInstanceName" },
+              "projectName": { "maxLength": 131072, "minLength": 1, "type": "string" },
+              "projectRef": { "$ref": "#/$defs/VoiceRoutingProjectRef" },
+              "status": { "$ref": "#/$defs/VoiceWorkChatStatus" },
+              "summary": { "maxLength": 131072, "minLength": 1, "type": "string" },
+              "title": { "maxLength": 131072, "minLength": 1, "type": "string" }
+            },
+            "required": ["chatRef", "status", "projectRef", "instanceName", "projectName", "title"],
+            "type": "object"
+          },
+          "VoiceWorkChatStatus": {
+            "additionalProperties": false,
+            "properties": {
+              "activity": { "enum": ["idle", "running", "waiting"], "type": "string" },
+              "lastRun": { "enum": ["finished", "error", "aborted"], "type": "string" },
+              "queuedCount": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
+              "runActive": { "type": "boolean" },
+              "type": { "const": "work", "type": "string" }
+            },
+            "required": ["type", "activity", "runActive", "queuedCount"],
             "type": "object"
           },
           "WorkChatRef": {
@@ -3172,6 +3838,55 @@
       "input": {
         "$defs": {
           "ChatRef": { "oneOf": [{ "$ref": "#/$defs/WorkChatRef" }, { "$ref": "#/$defs/SavedVoiceChatRef" }] },
+          "FindInstancesCall": {
+            "additionalProperties": false,
+            "properties": {
+              "callId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              },
+              "op": { "const": "findInstances", "type": "string" },
+              "params": { "$ref": "#/$defs/FindInstancesParams" },
+              "v": { "const": 1, "type": "number" }
+            },
+            "required": ["v", "callId", "op", "params"],
+            "type": "object"
+          },
+          "FindInstancesParams": {
+            "additionalProperties": false,
+            "properties": { "cursor": { "$ref": "#/$defs/VoiceCursor" }, "query": { "type": "string" } },
+            "required": ["query"],
+            "type": "object"
+          },
+          "FindProjectsCall": {
+            "additionalProperties": false,
+            "properties": {
+              "callId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              },
+              "op": { "const": "findProjects", "type": "string" },
+              "params": { "$ref": "#/$defs/FindProjectsParams" },
+              "v": { "const": 1, "type": "number" }
+            },
+            "required": ["v", "callId", "op", "params"],
+            "type": "object"
+          },
+          "FindProjectsParams": {
+            "additionalProperties": false,
+            "properties": {
+              "cursor": { "$ref": "#/$defs/VoiceCursor" },
+              "instanceId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              },
+              "query": { "type": "string" }
+            },
+            "type": "object"
+          },
           "GetChatHistoryCall": {
             "additionalProperties": false,
             "properties": {
@@ -3248,6 +3963,26 @@
                 "type": "object"
               }
             ]
+          },
+          "ListInstancesCall": {
+            "additionalProperties": false,
+            "properties": {
+              "callId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              },
+              "op": { "const": "listInstances", "type": "string" },
+              "params": { "$ref": "#/$defs/ListInstancesParams" },
+              "v": { "const": 1, "type": "number" }
+            },
+            "required": ["v", "callId", "op", "params"],
+            "type": "object"
+          },
+          "ListInstancesParams": {
+            "additionalProperties": false,
+            "properties": { "cursor": { "$ref": "#/$defs/VoiceCursor" } },
+            "type": "object"
           },
           "SavedVoiceChatRef": {
             "additionalProperties": false,
@@ -3548,6 +4283,16 @@
               {
                 "additionalProperties": false,
                 "properties": {
+                  "call": { "$ref": "#/$defs/VoiceProfileWorkReadCall" },
+                  "kind": { "const": "workRead", "type": "string" },
+                  "v": { "const": 1, "type": "number" }
+                },
+                "required": ["v", "kind", "call"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
                   "callId": {
                     "format": "uuid",
                     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
@@ -3601,6 +4346,77 @@
                 "type": "object"
               }
             ]
+          },
+          "VoiceProfileWorkReadCall": {
+            "oneOf": [
+              { "$ref": "#/$defs/ListInstancesCall" },
+              { "$ref": "#/$defs/FindInstancesCall" },
+              { "$ref": "#/$defs/FindProjectsCall" },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "callId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "op": { "const": "findChats", "type": "string" },
+                  "params": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "cursor": { "$ref": "#/$defs/VoiceCursor" },
+                      "instanceId": {
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                        "type": "string"
+                      },
+                      "projectRef": { "$ref": "#/$defs/VoiceRoutingProjectRef" },
+                      "query": { "type": "string" },
+                      "scope": { "default": "project", "enum": ["project", "allProjects"], "type": "string" },
+                      "type": { "const": "work", "type": "string" }
+                    },
+                    "required": ["type"],
+                    "type": "object"
+                  },
+                  "v": { "const": 1, "type": "number" }
+                },
+                "required": ["v", "callId", "op", "params"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "callId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "op": { "const": "getChatStatus", "type": "string" },
+                  "params": {
+                    "additionalProperties": false,
+                    "properties": { "chatRef": { "$ref": "#/$defs/WorkChatRef" } },
+                    "required": ["chatRef"],
+                    "type": "object"
+                  },
+                  "v": { "const": 1, "type": "number" }
+                },
+                "required": ["v", "callId", "op", "params"],
+                "type": "object"
+              }
+            ]
+          },
+          "VoiceRoutingProjectRef": {
+            "additionalProperties": false,
+            "properties": {
+              "cwd": { "maxLength": 131072, "minLength": 1, "type": "string" },
+              "instanceId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              }
+            },
+            "required": ["instanceId", "cwd"],
+            "type": "object"
           },
           "VoiceSavePluginStateParams": {
             "additionalProperties": false,
@@ -3698,6 +4514,55 @@
       "output": {
         "$defs": {
           "ChatRef": { "oneOf": [{ "$ref": "#/$defs/WorkChatRef" }, { "$ref": "#/$defs/SavedVoiceChatRef" }] },
+          "FindInstancesCall": {
+            "additionalProperties": false,
+            "properties": {
+              "callId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              },
+              "op": { "const": "findInstances", "type": "string" },
+              "params": { "$ref": "#/$defs/FindInstancesParams" },
+              "v": { "const": 1, "type": "number" }
+            },
+            "required": ["v", "callId", "op", "params"],
+            "type": "object"
+          },
+          "FindInstancesParams": {
+            "additionalProperties": false,
+            "properties": { "cursor": { "$ref": "#/$defs/VoiceCursor" }, "query": { "type": "string" } },
+            "required": ["query"],
+            "type": "object"
+          },
+          "FindProjectsCall": {
+            "additionalProperties": false,
+            "properties": {
+              "callId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              },
+              "op": { "const": "findProjects", "type": "string" },
+              "params": { "$ref": "#/$defs/FindProjectsParams" },
+              "v": { "const": 1, "type": "number" }
+            },
+            "required": ["v", "callId", "op", "params"],
+            "type": "object"
+          },
+          "FindProjectsParams": {
+            "additionalProperties": false,
+            "properties": {
+              "cursor": { "$ref": "#/$defs/VoiceCursor" },
+              "instanceId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              },
+              "query": { "type": "string" }
+            },
+            "type": "object"
+          },
           "GetChatHistoryCall": {
             "additionalProperties": false,
             "properties": {
@@ -3774,6 +4639,26 @@
                 "type": "object"
               }
             ]
+          },
+          "ListInstancesCall": {
+            "additionalProperties": false,
+            "properties": {
+              "callId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              },
+              "op": { "const": "listInstances", "type": "string" },
+              "params": { "$ref": "#/$defs/ListInstancesParams" },
+              "v": { "const": 1, "type": "number" }
+            },
+            "required": ["v", "callId", "op", "params"],
+            "type": "object"
+          },
+          "ListInstancesParams": {
+            "additionalProperties": false,
+            "properties": { "cursor": { "$ref": "#/$defs/VoiceCursor" } },
+            "type": "object"
           },
           "SavedVoiceChatRef": {
             "additionalProperties": false,
@@ -4074,6 +4959,16 @@
               {
                 "additionalProperties": false,
                 "properties": {
+                  "call": { "$ref": "#/$defs/VoiceProfileWorkReadCall" },
+                  "kind": { "const": "workRead", "type": "string" },
+                  "v": { "const": 1, "type": "number" }
+                },
+                "required": ["v", "kind", "call"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
                   "callId": {
                     "format": "uuid",
                     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
@@ -4127,6 +5022,77 @@
                 "type": "object"
               }
             ]
+          },
+          "VoiceProfileWorkReadCall": {
+            "oneOf": [
+              { "$ref": "#/$defs/ListInstancesCall" },
+              { "$ref": "#/$defs/FindInstancesCall" },
+              { "$ref": "#/$defs/FindProjectsCall" },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "callId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "op": { "const": "findChats", "type": "string" },
+                  "params": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "cursor": { "$ref": "#/$defs/VoiceCursor" },
+                      "instanceId": {
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                        "type": "string"
+                      },
+                      "projectRef": { "$ref": "#/$defs/VoiceRoutingProjectRef" },
+                      "query": { "type": "string" },
+                      "scope": { "default": "project", "enum": ["project", "allProjects"], "type": "string" },
+                      "type": { "const": "work", "type": "string" }
+                    },
+                    "required": ["type", "scope"],
+                    "type": "object"
+                  },
+                  "v": { "const": 1, "type": "number" }
+                },
+                "required": ["v", "callId", "op", "params"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "callId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "op": { "const": "getChatStatus", "type": "string" },
+                  "params": {
+                    "additionalProperties": false,
+                    "properties": { "chatRef": { "$ref": "#/$defs/WorkChatRef" } },
+                    "required": ["chatRef"],
+                    "type": "object"
+                  },
+                  "v": { "const": 1, "type": "number" }
+                },
+                "required": ["v", "callId", "op", "params"],
+                "type": "object"
+              }
+            ]
+          },
+          "VoiceRoutingProjectRef": {
+            "additionalProperties": false,
+            "properties": {
+              "cwd": { "maxLength": 131072, "minLength": 1, "type": "string" },
+              "instanceId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              }
+            },
+            "required": ["instanceId", "cwd"],
+            "type": "object"
           },
           "VoiceSavePluginStateParams": {
             "additionalProperties": false,
