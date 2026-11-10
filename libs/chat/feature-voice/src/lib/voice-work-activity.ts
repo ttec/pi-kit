@@ -44,6 +44,13 @@ const creationLabels = {
   created: 'chat.voiceConversationView.routing.createdWork',
 } as const;
 
+const proposalLabels = {
+  pending: 'chat.voiceConversationView.routing.proposalPending',
+  declined: 'chat.voiceConversationView.routing.proposalDeclined',
+  recorded: 'chat.voiceConversationView.routing.proposalRecorded',
+  unknown: 'chat.voiceConversationView.routing.proposalUnknown',
+} as const;
+
 const lastActionLabels = {
   select: 'chat.voiceConversationView.routing.lastSelect',
   read: 'chat.voiceConversationView.routing.lastRead',
@@ -69,6 +76,50 @@ const lastActionLabels = {
             {{ 'chat.voiceConversationView.routing.refresh' | transloco }}
           </button>
         } @else {
+          @if (work.proposal || work.proposalDecision) {
+            <div class="space-y-2" aria-labelledby="voice-work-proposal-heading">
+              <h3 class="text-sm font-semibold" id="voice-work-proposal-heading">
+                {{ 'chat.voiceConversationView.routing.proposal' | transloco }}
+              </h3>
+              @if (work.proposal; as proposal) {
+                <p class="text-sm wrap-anywhere">
+                  {{ 'chat.voiceConversationView.routing.sendTo' | transloco }} {{ proposal.target.title }}
+                </p>
+                @if (work.canApproveProposal && work.target.status === 'ready') {
+                  <p class="text-xs opacity-75 wrap-anywhere">
+                    {{ work.target.chat.instanceName }} · {{ work.target.chat.projectName }}
+                  </p>
+                }
+                <p class="text-sm wrap-anywhere whitespace-pre-wrap" [textContent]="proposal.text"></p>
+                @if (!work.canApproveProposal) {
+                  <p class="text-sm opacity-80">
+                    {{ 'chat.voiceConversationView.routing.proposalTargetChanged' | transloco }}
+                  </p>
+                }
+                <div class="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    class="btn btn-sm btn-primary"
+                    [disabled]="!work.canApproveProposal || work.proposalDecision === 'pending'"
+                    (click)="decideProposal(proposal.requestId, 'approve')"
+                  >
+                    {{ 'chat.voiceConversationView.routing.approveProposal' | transloco }}
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn-sm btn-ghost"
+                    [disabled]="work.proposalDecision === 'pending'"
+                    (click)="decideProposal(proposal.requestId, 'decline')"
+                  >
+                    {{ 'chat.voiceConversationView.routing.declineProposal' | transloco }}
+                  </button>
+                </div>
+              }
+              @if (work.proposalDecision; as decision) {
+                <p class="text-sm" role="status">{{ proposalStatus[decision] | transloco }}</p>
+              }
+            </div>
+          }
           @if (canCreate()) {
             @let creation = work.creation;
             @let locked = creation?.status === 'pending' || creation?.status === 'unknown';
@@ -392,6 +443,7 @@ export class VoiceWorkActivityPanel {
   protected readonly canCreate = () => !!this.routing?.createWork;
   protected readonly workTitle = signal('');
   protected readonly creationStatus = creationLabels;
+  protected readonly proposalStatus = proposalLabels;
   protected readonly workDraft = signal('');
   private workDraftVersion = 0;
   private readonly sendingWork = signal(false);
@@ -467,6 +519,10 @@ export class VoiceWorkActivityPanel {
       this.routing?.activity(ref).creation?.status === 'created'
     )
       this.workTitle.set('');
+  }
+
+  protected decideProposal(requestId: string, decision: 'approve' | 'decline'): void {
+    void this.routing?.decideProposal?.(this.ref(), requestId, decision);
   }
 
   protected async sendWork(): Promise<void> {

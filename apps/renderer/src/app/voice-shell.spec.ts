@@ -8,6 +8,8 @@ import {
   VOICE_CONTRACT_HASHES,
   VoiceWorkDeliverySavedStatusSchema,
   VoiceWorkDeliverySendSchema,
+  VoiceWorkProposalDecisionSchema,
+  VoiceWorkProposalRequestSchema,
   type VoiceChatRef,
   type VoiceRoutingCreateSchema,
 } from '@pi-kit/protocol';
@@ -48,8 +50,9 @@ describe('desktop voice shell', () => {
   const navigate = vi.fn();
   const start = vi.fn();
   const closePanel = vi.fn();
+  let hasPersistentTarget = false;
   const createWork = vi.fn<(body: z.input<typeof VoiceRoutingCreateSchema>) => unknown>();
-  const readRouting = vi.fn(({ call }: { call: { op: string; callId: string } }) => ({
+  const readRouting = vi.fn(({ call }: { call: { op: string; callId: string; params: { filter?: string } } }) => ({
     v: 1,
     ok: true,
     callId: call.callId,
@@ -59,12 +62,22 @@ describe('desktop voice shell', () => {
           ? [{ instanceId: owner, name: 'Local' }]
           : call.op === 'findChats'
             ? [workChat]
-            : [],
+            : hasPersistentTarget && call.op === 'listWorkingChats' && call.params.filter === 'visible'
+              ? [
+                  {
+                    isCurrent: true,
+                    use: 'selected',
+                    chat: workChat,
+                    lastSuccessfulAction: { kind: 'select', at: '2026-01-01T00:00:00.000Z' },
+                  },
+                ]
+              : [],
     },
   }));
 
   beforeEach(() => {
     vi.clearAllMocks();
+    hasPersistentTarget = false;
     TestBed.configureTestingModule({
       providers: [
         VoiceShell,
@@ -236,6 +249,66 @@ describe('desktop voice shell', () => {
         params: { requestId: expect.any(String), target: threadRef, text: 'Inspect this change', delivery: 'steer' },
       },
     });
+  });
+
+  it('shows a live work proposal and only observes the original delivery after a lost approval reply', async () => {
+    hasPersistentTarget = true;
+    const session = { voiceChatRef: ref, sessionId: '55555555-5555-4555-8555-555555555555', generation: 1 };
+    const handle = 'a'.repeat(64);
+    const proposal = {
+      requestId: '44444444-4444-4444-8444-444444444444',
+      text: 'Inspect this change',
+      target: { threadRef, title: workChat.title },
+      expiresAt: new Date(Date.now() + 30_000).toISOString(),
+    };
+    const decided = vi.fn();
+    const observed = vi.fn();
+    const backendFetch = vi.fn(async (path: string, init?: RequestInit) => {
+      if (path === '/api/instance')
+        return Response.json({
+          ...deliveryEnvironment,
+          workDelivery: { ...deliveryEnvironment.workDelivery, operations: ['voice', 'proposal'] },
+        });
+      const body = JSON.parse(init!.body as string);
+      if (path === '/api/voice-work-delivery/proposal') {
+        expect(VoiceWorkProposalRequestSchema.parse(body)).toEqual({ handle, session });
+        return Response.json({ proposal });
+      }
+      if (path === '/api/voice-work-delivery/proposal-decision') {
+        decided(VoiceWorkProposalDecisionSchema.parse(body));
+        throw new Error('Reply lost');
+      }
+      if (path === '/api/voice-work-delivery/saved-status') {
+        const { source, call } = VoiceWorkDeliverySavedStatusSchema.parse(body);
+        observed(source, call.params);
+        return Response.json({ v: 1, callId: call.callId, ok: true, result: { found: false, ...call.params } });
+      }
+      throw new Error(`Unexpected request to ${path}`);
+    });
+    TestBed.overrideProvider(BackendService, { useValue: { fetch: backendFetch } });
+    TestBed.overrideProvider(VoiceDesktopSurface, { useValue: { handle: () => handle } });
+    TestBed.overrideProvider(VoiceConversationStore, {
+      useValue: { active: signal({ session }), phase: signal('connected'), savedView: signal({ ref }) },
+    });
+    const routing = TestBed.inject(DesktopVoiceWorkRouting);
+    TestBed.tick();
+    await vi.waitFor(() => expect(routing.activity(ref).access).toBe('ready'));
+    TestBed.tick();
+    await vi.waitFor(() => expect(routing.activity(ref).proposal).toEqual(proposal));
+    expect(routing.activity(ref).canApproveProposal).toBe(true);
+    expect(decided).not.toHaveBeenCalled();
+    await routing.decideProposal(ref, proposal.requestId, 'approve');
+    await routing.decideProposal(ref, proposal.requestId, 'approve');
+    expect(decided).toHaveBeenCalledExactlyOnceWith({
+      handle,
+      session,
+      requestId: proposal.requestId,
+      decision: 'approve',
+    });
+    expect(observed).toHaveBeenCalledExactlyOnceWith(ref, { requestId: proposal.requestId, threadRef });
+    expect(routing.activity(ref).proposal).toBeUndefined();
+    expect(routing.activity(ref).proposalDecision).toBe('unknown');
+    expect(backendFetch.mock.calls.some(([path]) => path === '/api/voice-work-delivery/send')).toBe(false);
   });
 
   it('shows same-owner work in this view and leaves the active voice session untouched', async () => {

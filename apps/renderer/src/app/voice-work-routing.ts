@@ -11,6 +11,7 @@ import {
   VoiceWorkRouting,
   sameVoiceRef,
   type VoiceWorkActivity,
+  type VoiceProposalDecision,
   type VoiceWorkCandidate,
   type VoiceWorkCreation,
   type VoiceWorkReceipt,
@@ -25,10 +26,16 @@ import {
   ListWorkingChatsReplySchema,
   SendChatMessageReplySchema,
   SetCurrentChatReplySchema,
+  type SessionRef,
   type VoiceChatRef,
   VoiceRoutingReadSchema,
   VoiceWorkDeliverySavedStatusSchema,
   VoiceWorkDeliverySendSchema,
+  VoiceWorkProposalDecisionReplySchema,
+  VoiceWorkProposalDecisionSchema,
+  VoiceWorkProposalReplySchema,
+  VoiceWorkProposalRequestSchema,
+  type VoiceWorkProposal,
 } from '@pi-kit/protocol';
 import type { z } from 'zod';
 import { VoiceDesktopSurface } from './voice-conversation-adapters';
@@ -49,6 +56,7 @@ type VoiceHandoff = {
   threadRef: Pick<VoiceWorkRef, 'instanceId' | 'threadId'>;
   receipt?: VoiceWorkReceipt;
 };
+type WorkCatalog = VoiceWorkActivity & { canPollProposal?: boolean };
 
 @Injectable()
 export class DesktopVoiceWorkRouting extends VoiceWorkRouting {
@@ -60,9 +68,14 @@ export class DesktopVoiceWorkRouting extends VoiceWorkRouting {
   private readonly selected = computed(() => this.voice.savedView()?.ref, {
     equal: (before, after) => before === after || (!!after && sameVoiceRef(before, after)),
   });
-  private readonly state = signal<{ ref: VoiceChatRef; work: VoiceWorkActivity } | undefined>(undefined);
+  private readonly state = signal<{ ref: VoiceChatRef; work: WorkCatalog } | undefined>(undefined);
   private readonly handoffs = signal<VoiceHandoff[]>([]);
   private readonly creations = signal(new Map<string, { requestId: string; view: VoiceWorkCreation }>());
+  private readonly proposal = signal<{ session: SessionRef; value: VoiceWorkProposal } | undefined>(undefined);
+  private readonly decision = signal<
+    { session: SessionRef; requestId: string; status: VoiceProposalDecision } | undefined
+  >(undefined);
+  private readonly decidedProposals = new Set<string>();
   private request?: AbortController;
   private readonly lifetime = new AbortController();
 
@@ -74,6 +87,47 @@ export class DesktopVoiceWorkRouting extends VoiceWorkRouting {
         if (ref) this.refresh(ref);
         else this.request?.abort();
       });
+    });
+    effect((onCleanup) => {
+      const session = this.voice.active()?.session;
+      const catalog = this.state();
+      const view = this.selected();
+      if (
+        !session ||
+        !catalog?.work.canPollProposal ||
+        !view ||
+        !sameVoiceRef(catalog.ref, view) ||
+        !this.canSelect(view)
+      )
+        return;
+      const controller = new AbortController();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      onCleanup(() => {
+        controller.abort();
+        clearTimeout(timer);
+        this.proposal.set(undefined);
+      });
+      const poll = async (): Promise<void> => {
+        let proposal: VoiceWorkProposal | null = null;
+        try {
+          const body = VoiceWorkProposalRequestSchema.parse({ handle: this.surface.handle(), session });
+          const signal = AbortSignal.any([controller.signal, this.lifetime.signal, AbortSignal.timeout(3_000)]);
+          const reply = VoiceWorkProposalReplySchema.parse(await this.postHandoff('proposal', body, signal));
+          signal.throwIfAborted();
+          proposal = reply.proposal;
+        } catch {
+          // Hide offers whose validity cannot be established.
+        }
+        if (controller.signal.aborted || this.lifetime.signal.aborted || this.voice.active()?.session !== session)
+          return;
+        this.proposal.set(
+          proposal && Date.parse(proposal.expiresAt) > Date.now() && !this.decidedProposals.has(proposal.requestId)
+            ? { session, value: proposal }
+            : undefined,
+        );
+        timer = setTimeout(() => void poll(), 2_000);
+      };
+      void poll();
     });
     effect(() => {
       const view = this.voice.savedView();
@@ -114,11 +168,28 @@ export class DesktopVoiceWorkRouting extends VoiceWorkRouting {
   override activity(ref: VoiceChatRef): VoiceWorkActivity {
     const state = this.state();
     const work = state && sameVoiceRef(state.ref, ref) ? state.work : { ...emptyActivity, access: 'loading' as const };
+    const session = this.canSelect(ref) ? this.voice.active()?.session : undefined;
+    const offer = this.proposal();
+    const proposal = offer && offer.session === session ? offer.value : undefined;
+    const decision = this.decision();
+    const proposalDecision =
+      decision &&
+      decision.session === session &&
+      (decision.status === 'pending' || !proposal || proposal.requestId === decision.requestId)
+        ? decision.status
+        : undefined;
     return {
       ...work,
       canSetTarget: this.canSelect(ref),
       canDelegate: !!work.canDelegate && this.canSelect(ref),
       creation: this.creations().get(`${ref.instanceId}/${ref.voiceChatId}`)?.view,
+      proposal,
+      proposalDecision,
+      canApproveProposal:
+        !!proposal &&
+        work.target.status === 'ready' &&
+        work.target.chat.chatRef.instanceId === proposal.target.threadRef.instanceId &&
+        work.target.chat.chatRef.threadId === proposal.target.threadRef.threadId,
       receipts: this.handoffs()
         .filter(
           ({ source, threadRef }) =>
@@ -255,7 +326,7 @@ export class DesktopVoiceWorkRouting extends VoiceWorkRouting {
     });
     if (!body.success) return 'unavailable' as const;
     const handoff = { source: ref, requestId, threadRef };
-    this.handoffs.update((entries) => [handoff, ...entries].slice(0, 20));
+    this.rememberHandoff(handoff);
     try {
       const reply = SendChatMessageReplySchema.parse(
         await this.postHandoff('send', body.data, AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(10_000)])),
@@ -271,12 +342,72 @@ export class DesktopVoiceWorkRouting extends VoiceWorkRouting {
     return observed ? ('recorded' as const) : ('unknown' as const);
   }
 
+  override async decideProposal(ref: VoiceChatRef, requestId: string, decision: 'approve' | 'decline'): Promise<void> {
+    const session = this.voice.active()?.session;
+    const { proposal, canApproveProposal, proposalDecision } = this.activity(ref);
+    if (
+      !session ||
+      !sameVoiceRef(this.selected(), ref) ||
+      !proposal ||
+      proposal.requestId !== requestId ||
+      this.decidedProposals.has(requestId) ||
+      Date.parse(proposal.expiresAt) <= Date.now() ||
+      proposalDecision === 'pending' ||
+      (decision === 'approve' && !canApproveProposal)
+    )
+      return;
+    let body;
+    try {
+      body = VoiceWorkProposalDecisionSchema.parse({ handle: this.surface.handle(), session, requestId, decision });
+    } catch {
+      return;
+    }
+    this.decidedProposals.add(requestId);
+    this.proposal.set(undefined);
+    const setDecision = (status: VoiceProposalDecision) => {
+      if (this.voice.active()?.session === session) this.decision.set({ session, requestId, status });
+    };
+    setDecision('pending');
+    const handoff = { source: ref, requestId, threadRef: proposal.target.threadRef };
+    if (decision === 'approve') this.rememberHandoff(handoff);
+    try {
+      const signal = AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(10_000)]);
+      const reply = VoiceWorkProposalDecisionReplySchema.parse(
+        await this.postHandoff('proposal-decision', body, signal),
+      );
+      if (decision === 'decline' && reply.decision === 'declined') return setDecision('declined');
+      if (
+        decision === 'approve' &&
+        reply.decision === 'approved' &&
+        reply.reply.ok &&
+        this.recordReceipt(handoff, reply.reply.result)
+      )
+        return setDecision('recorded');
+    } catch {
+      // A decision may already have been applied. The original request can only be observed.
+    }
+    const observed =
+      decision === 'approve' &&
+      (await this.observeHandoff(handoff, AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(10_000)])).catch(
+        () => false,
+      ));
+    setDecision(observed ? 'recorded' : 'unknown');
+  }
+
+  private rememberHandoff(handoff: VoiceHandoff): void {
+    this.handoffs.update((entries) => [handoff, ...entries].slice(0, 20));
+  }
+
   private async canHandoff(ref: VoiceChatRef, signal: AbortSignal): Promise<boolean> {
     const capability = await readWorkDeliveryCapability(this.backend, ref.instanceId, signal);
     return capability !== 'legacy' && capability?.state === 'ready' && capability.operations.includes('voice');
   }
 
-  private async postHandoff(action: 'send' | 'saved-status', body: unknown, signal: AbortSignal): Promise<unknown> {
+  private async postHandoff(
+    action: 'send' | 'saved-status' | 'proposal' | 'proposal-decision',
+    body: unknown,
+    signal: AbortSignal,
+  ): Promise<unknown> {
     const response = await this.backend.fetch(`/api/voice-work-delivery/${action}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -346,8 +477,8 @@ export class DesktopVoiceWorkRouting extends VoiceWorkRouting {
     return reply;
   }
 
-  private async load(source: VoiceChatRef, signal: AbortSignal): Promise<VoiceWorkActivity> {
-    const [instances, visible, inactive, canDelegate] = await Promise.all([
+  private async load(source: VoiceChatRef, signal: AbortSignal): Promise<WorkCatalog> {
+    const [instances, visible, inactive, capability] = await Promise.all([
       this.pages((cursor) => this.read(source, 'listInstances', { cursor }, ListInstancesReplySchema, signal)),
       this.pages((cursor) =>
         this.read(
@@ -367,7 +498,7 @@ export class DesktopVoiceWorkRouting extends VoiceWorkRouting {
           signal,
         ),
       ),
-      this.canHandoff(source, signal),
+      readWorkDeliveryCapability(this.backend, source.instanceId, signal),
     ]);
     if (!instances.ok) return { ...emptyActivity, access: 'unavailable' };
     const candidates: VoiceWorkCandidate[] = [];
@@ -397,12 +528,14 @@ export class DesktopVoiceWorkRouting extends VoiceWorkRouting {
     if (!visible.ok && !['NOT_FOUND', 'ACCESS_DENIED', 'INSTANCE_UNAVAILABLE'].includes(visible.code))
       return { ...emptyActivity, access: 'unavailable' };
     const current = visible.ok ? visible.items.find((item) => item.isCurrent) : undefined;
+    const operations = capability !== 'legacy' && capability?.state === 'ready' ? capability.operations : [];
     return {
       ...emptyActivity,
       access: 'ready',
       target: current ? { status: 'ready', chat: current.chat } : { status: visible.ok ? 'none' : 'revoked' },
       candidates,
-      canDelegate,
+      canDelegate: operations.includes('voice'),
+      canPollProposal: operations.includes('voice') && operations.includes('proposal'),
       assignments: visible.ok ? visible.items : [],
       inactiveAssignments: inactive.ok ? inactive.items : [],
     };
