@@ -156,6 +156,24 @@ it('authorizes work only from one fresh microphone final or accepted typed input
   expect((await (await f.post('text', body())).json()).ok).toBe(true);
   expect(f.work).toHaveBeenCalledTimes(2);
   expect(f.work.mock.calls[1][2]).toEqual({ id: `input:${inputId}`, text });
+  expect(adapter.seen).toEqual([expect.objectContaining({ inputId, text, contextOnly: true })]);
+  await vi.waitFor(() =>
+    expect(f.inputs.forResume(session.voiceChatRef).find((item) => item.inputId === inputId)).toMatchObject({
+      inputStatus: 'applied',
+      text,
+    }),
+  );
+
+  for (const question of ['How does this work?', 'Status of thread Build?']) {
+    const response = await f.post('text', {
+      handle: owner.handle,
+      session,
+      call: { v: 1, callId: randomUUID(), op: 'submitText', params: { inputId: randomUUID(), text: question } },
+    });
+    expect((await response.json()).ok).toBe(true);
+    expect(adapter.seen.at(-1)).toMatchObject({ text: question });
+    expect(adapter.seen.at(-1)).not.toHaveProperty('contextOnly');
+  }
 }, 20_000);
 
 it('creates and queues work from typed voice, then returns the originating question and exact reply', async () => {

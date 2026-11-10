@@ -117,7 +117,10 @@ export const VoiceProfileHostMessageSchema = z
     }),
     op('input', {
       callId: id,
-      input: VoiceSubmitTextResultSchema.extend({ text: VoiceSubmitTextParamsSchema.shape.text }),
+      input: VoiceSubmitTextResultSchema.extend({
+        text: VoiceSubmitTextParamsSchema.shape.text,
+        contextOnly: z.literal(true).optional(),
+      }),
     }),
     op('historyReply', { reply: GetChatHistoryReplySchema }),
     op('workReadReply', { reply: VoiceProfileWorkReadReplySchema }),

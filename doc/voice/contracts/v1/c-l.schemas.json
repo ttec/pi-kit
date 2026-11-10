@@ -2817,6 +2817,7 @@
                   "input": {
                     "additionalProperties": false,
                     "properties": {
+                      "contextOnly": { "const": true, "type": "boolean" },
                       "historySeq": { "maximum": 9007199254740991, "minimum": 1, "type": "integer" },
                       "inputId": {
                         "format": "uuid",
@@ -3711,6 +3712,7 @@
                   "input": {
                     "additionalProperties": false,
                     "properties": {
+                      "contextOnly": { "const": true, "type": "boolean" },
                       "historySeq": { "maximum": 9007199254740991, "minimum": 1, "type": "integer" },
                       "inputId": {
                         "format": "uuid",

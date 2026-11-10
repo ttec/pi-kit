@@ -241,9 +241,13 @@ class LiveProfileTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(backend.assistant_aggregator._event_handlers[name].is_sync)
 
             async def queue_exact_frame(frame):
-                self.assertFalse(backend._idle_announced)
-                self.assertEqual(backend._requests_pending, 1)
-                backend._requests_pending -= 1
+                if frame.run_llm:
+                    self.assertFalse(backend._idle_announced)
+                    self.assertEqual(backend._requests_pending, 1)
+                    backend._requests_pending -= 1
+                else:
+                    self.assertTrue(backend._idle_announced)
+                    self.assertEqual(backend._requests_pending, 0)
                 queued.append(frame.messages[0]["content"])
                 backend.context.messages.append(frame.messages[0])
                 session.observe_input(frame)
@@ -275,10 +279,20 @@ class LiveProfileTests(unittest.IsolatedAsyncioTestCase):
             live.accepting = True
             live.source = live._websocket = object()
             live._backend_attached.set()
+            backend._idle_announced = True
             task = asyncio.create_task(listen())
             live._backend_session_task = task
             try:
                 async with asyncio.timeout(5):
+                    quiet = {**receipt(0, "  Sende an Sprachtest: Sag Hallo.  "), "contextOnly": True}
+                    self.assertTrue(await session.input(quiet))
+                    self.assertTrue(await session.input(quiet))
+                    self.assertEqual(queued, [quiet["text"]])
+                    self.assertIsNone(live.typed_turn)
+                    self.assertFalse(backend.working)
+                    with self.assertRaisesRegex(RuntimeError, "identity conflict"):
+                        await session.input(receipt(0, quiet["text"]))
+                    queued.clear()
                     self.assertTrue(await session.input(receipt(1, "  Größer  ")))
                     self.assertFalse(backend.working)
                     first = live.typed_turn

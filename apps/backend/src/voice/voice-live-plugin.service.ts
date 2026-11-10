@@ -34,7 +34,7 @@ export interface VoiceLiveAdapter {
   onHostEvent?(event: VoiceHostSessionEvent): void;
   workFeedback?(feedback: VoiceProfileWorkFeedback, context?: VoiceProfileWorkContext): Promise<void>;
   start(bootstrap: VoiceSessionBootstrap): Promise<void>;
-  input(input: VoiceSubmitTextResult & { text: string }): Promise<unknown>;
+  input(input: VoiceSubmitTextResult & { text: string; contextOnly?: true }): Promise<unknown>;
   flush(input: {
     endId: string;
     writeId: string;

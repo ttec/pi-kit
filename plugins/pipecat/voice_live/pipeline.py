@@ -598,7 +598,8 @@ class LivePipeline:
     async def input(self, receipt):
         input_id = receipt["inputId"]
         text = receipt["text"]
-        identity = (receipt["messageId"], receipt["historySeq"], sha256(text.encode("utf-8")).digest())
+        context_only = receipt.get("contextOnly", False)
+        identity = (receipt["messageId"], receipt["historySeq"], sha256(text.encode("utf-8")).digest(), context_only)
         previous = self.inputs.get(input_id)
         if previous is not None:
             if previous[0] != identity:
@@ -612,14 +613,17 @@ class LivePipeline:
         async with self.live.dispatch:
             if not self.active or self.backend.working:
                 return False
-            frame = LLMMessagesAppendFrame(messages=[{"role": "user", "content": text}], run_llm=True)
+            frame = LLMMessagesAppendFrame(messages=[{"role": "user", "content": text}], run_llm=not context_only)
             turn = self.live.reserve_typed(frame)
             if turn is None:
                 return False
             observed = asyncio.get_running_loop().create_future()
             self.pending_input = (turn, observed)
             try:
-                await self.backend.queue_exact(frame)
+                if context_only:
+                    await self.backend.queue_frame(frame)
+                else:
+                    await self.backend.queue_exact(frame)
                 async with asyncio.timeout(3):
                     applied = await observed
                 if not applied:
@@ -627,6 +631,9 @@ class LivePipeline:
                     return False
                 if not self.live.accepting:
                     return False
+                if context_only:
+                    # The append produces no run or BackendIdle event.
+                    self.live.typed_turn = None
                 self.inputs[input_id] = (identity, True)
                 return True
             except asyncio.CancelledError:

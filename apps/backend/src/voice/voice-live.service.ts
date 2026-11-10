@@ -322,7 +322,10 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
       const claim = this.records.claimApplication(runtime.authority, stored.inputId);
       if (claim.claimed) {
         this.rememberWorkContext(runtime, 'user', input.call.params.text);
-        this.dispatchWorkTurn(runtime, { id: `input:${stored.inputId}`, text: input.call.params.text });
+        const contextOnly = this.dispatchWorkTurn(runtime, {
+          id: `input:${stored.inputId}`,
+          text: input.call.params.text,
+        });
         this.notify(runtime, 'textAccepted', {
           inputId: stored.inputId,
           messageId: stored.messageId,
@@ -334,7 +337,11 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
           this.assertRuntime(runtime);
           let output: unknown;
           try {
-            output = await runtime.adapter!.input({ ...stored, text: input.call.params.text });
+            output = await runtime.adapter!.input({
+              ...stored,
+              text: input.call.params.text,
+              ...(contextOnly ? { contextOnly: true } : {}),
+            });
           } catch {
             // A lost connected reply remains unknown. Actual ending failure must precede producer settlement.
             if (!runtime.fenced) this.latchEndingFailure(runtime);
@@ -582,15 +589,18 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
     return result;
   }
 
-  private dispatchWorkTurn(runtime: Runtime, turn: { id: string; text: string }): void {
+  private dispatchWorkTurn(runtime: Runtime, turn: { id: string; text: string }): boolean {
     const answer = workAnswer.exec(turn.text.trim());
     const intent = parseVoiceWorkIntent(turn.text);
     const confirmed = parseConfirmedVoiceIntent(turn.text) || spokenConfirmation(turn.text);
-    if ((!intent && !answer && !confirmed) || runtime.ending || this.hasSecret(runtime, turn.text)) return;
-    if (!runtime.adapter?.workFeedback) return;
+    if ((!intent && !answer && !confirmed) || runtime.ending || this.hasSecret(runtime, turn.text)) return false;
+    if (!runtime.adapter?.workFeedback) return false;
+    if (confirmed ? !this.confirmedActions : !answer && !this.workActions) return false;
+    // The model still answers focus questions using the newly selected work context.
+    const contextOnly = intent?.op !== 'focus';
     if (runtime.workActive) {
       this.publishWorkFeedback(runtime, { status: 'command', outcome: 'unavailable' });
-      return;
+      return contextOnly;
     }
     const lease = this.runtimeLease(runtime);
     const controller = new AbortController();
@@ -645,6 +655,7 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
           unlisten();
         }),
     );
+    return contextOnly;
   }
 
   private async answerWorkQuestion(runtime: Runtime, answer: RegExpExecArray, signal: AbortSignal): Promise<void> {

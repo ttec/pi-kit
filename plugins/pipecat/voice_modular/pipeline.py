@@ -71,19 +71,22 @@ class ModularPipeline:
             self.require_current()
             input_id = receipt["inputId"]
             text = receipt["text"]
+            context_only = receipt.get("contextOnly", False)
             identity = (
-                receipt["messageId"], receipt["historySeq"], sha256(text.encode("utf-8")).digest(),
+                receipt["messageId"], receipt["historySeq"], sha256(text.encode("utf-8")).digest(), context_only,
             )
             if input_id in self._applied:
                 if self._applied[input_id] != identity:
                     raise RuntimeError("Typed input identity conflict.")
                 return
-            frame = self._text_frame(messages=[{"role": "user", "content": text}], run_llm=True)
+            frame = self._text_frame(messages=[{"role": "user", "content": text}], run_llm=not context_only)
             applied = asyncio.get_running_loop().create_future()
-            self._pending = (frame.id, applied)
+            self._pending = (frame, applied)
             try:
                 await self.worker.queue_frame(frame)
-                await applied
+                if not await applied:
+                    self.retire()
+                    return False
                 self.require_current()
                 self._applied[input_id] = identity
             except BaseException:
@@ -93,12 +96,12 @@ class ModularPipeline:
             finally:
                 self._pending = None
 
-    def observe_user_frame(self, frame):
+    def observe_user_frame(self, frame, messages):
         if self._pending is None:
             return
-        frame_id, applied = self._pending
-        if frame.id == frame_id and not applied.done():
-            applied.set_result(None)
+        pending, applied = self._pending
+        if frame is pending and not applied.done():
+            applied.set_result(bool(messages and messages[-1] is frame.messages[0]))
 
 
 @asynccontextmanager
@@ -256,8 +259,8 @@ async def open_pipeline(config, api_key, messages, events):
             session.observe_capture(frame)
 
         @user.event_handler("on_after_process_frame")
-        async def observed(_processor, frame):
-            session.observe_user_frame(frame)
+        async def observed(processor, frame):
+            session.observe_user_frame(frame, processor.context.messages)
 
         @user.event_handler("on_user_turn_message_added")
         async def user_message(_processor, message):

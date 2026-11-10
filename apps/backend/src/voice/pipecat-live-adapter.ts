@@ -9,7 +9,6 @@ import {
   type VoiceProfileWorkFeedback,
   type VoiceProfileWorkContext,
   type VoiceSessionBootstrap,
-  type VoiceSubmitTextResult,
 } from '@pi-kit/protocol';
 import type { AudioSessionService } from './audio-session.service';
 import { AudioCredit, audioText, type AudioSocket } from './audio-socket';
@@ -82,7 +81,7 @@ export class PipecatLiveAdapter implements VoiceLiveAdapter {
     }
   }
 
-  input(input: VoiceSubmitTextResult & { text: string }): Promise<unknown> {
+  input(input: Parameters<VoiceLiveAdapter['input']>[0]): Promise<unknown> {
     return this.request({ v: 1, kind: 'input', callId: randomUUID(), input }, 'applied');
   }
 
