@@ -98,7 +98,7 @@ import { VoiceShellCatalog } from './voice-shell-catalog';
                     }
                   </select>
                   <label class="flex items-center gap-2">
-                    <input #defaults class="checkbox checkbox-sm" type="checkbox" checked />
+                    <input #defaults class="checkbox checkbox-sm" type="checkbox" />
                     {{ 'shell.voiceSetup.useDefaults' | transloco }}
                   </label>
                   <button class="btn btn-sm btn-primary" type="submit" [disabled]="busy() || !projects().length">

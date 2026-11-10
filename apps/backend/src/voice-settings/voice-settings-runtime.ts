@@ -39,7 +39,8 @@ export function installVoiceSettingsRuntime(target: Window): void {
   ]) {
     Object.defineProperty(target, name, { value: undefined, writable: false, configurable: false });
   }
-  const dialogId = target.name.replace(/^voice-settings-/, '');
+  // An opaque sandbox may clear window.name during navigation. The fragment stays local to this document.
+  const dialogId = target.location.hash.slice(1);
   let port: MessagePort | undefined;
   let listener: ((message: VoiceSettingsHostMessage) => void) | undefined;
   let initialized = false;

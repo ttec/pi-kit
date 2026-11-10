@@ -47,7 +47,7 @@ export class VoiceSettingsGuard {
     const state = this.windows.get(contents.id);
     const backend = this.backendUrl();
     if (
-      !state ||
+      state?.contents !== contents ||
       !backend ||
       sender !== contents.mainFrame ||
       typeof dialogId !== 'string' ||
@@ -57,17 +57,10 @@ export class VoiceSettingsGuard {
       state.dialogs.has(dialogId)
     )
       return false;
-    const candidates = contents.mainFrame.framesInSubtree.filter(
-      (frame) => frame.name === `voice-settings-${dialogId}`,
-    );
+    const expectedUrl = `${backend}/api/voice-settings/${resourceId}/frame.html#${dialogId}`;
+    const candidates = contents.mainFrame.framesInSubtree.filter((frame) => frame.url === expectedUrl);
     const frame = candidates[0];
-    if (
-      candidates.length !== 1 ||
-      !frame ||
-      frame.parent !== contents.mainFrame ||
-      frame.origin !== 'null' ||
-      frame.url !== `${backend}/api/voice-settings/${resourceId}/frame.html`
-    )
+    if (candidates.length !== 1 || !frame || frame.parent !== contents.mainFrame || frame.origin !== 'null')
       return false;
     state.frames.add(frame.frameTreeNodeId);
     state.dialogs.add(dialogId);

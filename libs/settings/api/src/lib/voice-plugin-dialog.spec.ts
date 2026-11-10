@@ -51,7 +51,9 @@ describe('VoicePluginDialog', () => {
     expect(frame.getAttribute('sandbox')).toBe('allow-scripts');
     expect(frame.getAttribute('allow')).toContain("microphone 'none'");
     expect(frame.hidden).toBe(true);
-    expect(frame.src).not.toContain('present');
+    const dialogId = f.debugElement.injector.get(VoiceSettingsDialogStore).dialogId();
+    expect(frame.src).toBe(`http://127.0.0.1:9911/api/voice-settings/fixture/frame.html#${dialogId}`);
+    expect(frame.name).toBe('');
     const closed = vi.fn();
     f.componentInstance.closed.subscribe(closed);
     const dialog = f.nativeElement.querySelector('[role=dialog]') as HTMLElement;

@@ -6,7 +6,7 @@ const dialogId = '6d36de21-24cb-4ac4-bc94-08f6a893a9bb';
 const url = 'http://127.0.0.1:9911/api/voice-settings/test/frame.html';
 function setup() {
   const main = { frameTreeNodeId: 1, url: 'app://pi-kit/', framesInSubtree: [] };
-  const frame = { frameTreeNodeId: 2, name: `voice-settings-${dialogId}`, url, parent: main, origin: 'null' };
+  const frame = { frameTreeNodeId: 2, name: '', url: `${url}#${dialogId}`, parent: main, origin: 'null' };
   main.framesInSubtree = [main, frame] as never;
   const listeners = new Map<string, (event: unknown) => void>();
   const contents = {
@@ -36,12 +36,14 @@ describe('VoiceSettingsGuard', () => {
     expect(s.guard.blocksPopups(s.contents)).toBe(true);
   });
 
-  it('rejects duplicate names and same-origin or substituted bootstrap documents', () => {
-    for (const change of ['duplicate', 'origin', 'query', 'parent']) {
+  it('rejects duplicate URLs and same-origin or substituted bootstrap documents', () => {
+    for (const change of ['duplicate', 'origin', 'query', 'missing-fragment', 'wrong-fragment', 'parent']) {
       const s = setup();
       if (change === 'duplicate') s.main.framesInSubtree.push({ ...s.frame, frameTreeNodeId: 3 } as never);
       if (change === 'origin') s.frame.origin = 'http://127.0.0.1:9911';
-      if (change === 'query') s.frame.url += '?secret=oops';
+      if (change === 'query') s.frame.url = `${url}?substitution=yes#${dialogId}`;
+      if (change === 'missing-fragment') s.frame.url = url;
+      if (change === 'wrong-fragment') s.frame.url = `${url}#${crypto.randomUUID()}`;
       if (change === 'parent') s.frame.parent = {} as never;
       expect(s.guard.confirm(s.contents, s.main as unknown as WebFrameMain, dialogId, 'test')).toBe(false);
     }

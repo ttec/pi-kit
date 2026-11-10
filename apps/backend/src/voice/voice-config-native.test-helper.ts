@@ -61,7 +61,7 @@ export async function probeVoiceConfig(input: {
     response
       .type('html')
       .send(
-        `<script>window.frameId=${JSON.stringify(frameId)};</script><script src="/native-host.js"></script><iframe sandbox="allow-scripts" name="voice-settings-${frameId}" src="/api/voice-settings/fake-editor/frame.html"></iframe>`,
+        `<script>window.frameId=${JSON.stringify(frameId)};</script><script src="/native-host.js"></script><iframe sandbox="allow-scripts" src="/api/voice-settings/fake-editor/frame.html#${frameId}"></iframe>`,
       ),
   );
   input.serveFrame(document);
@@ -80,7 +80,7 @@ export async function probeVoiceConfig(input: {
       session.defaultSession.webRequest.onBeforeRequest((d,cb)=>cb({cancel:guard.blocksRequest(d)}));
       win.webContents.on('console-message',(_event,level,message)=>{if(level>=2)console.error('BROWSER',message);});
       await win.loadURL(${JSON.stringify(input.url + '/native-parent')});
-      const frame=await wait(()=>win.webContents.mainFrame.frames.find(f=>f.name==='voice-settings-${frameId}'));
+      const frame=await wait(()=>win.webContents.mainFrame.frames.find(f=>f.url===${JSON.stringify(input.url + '/api/voice-settings/fake-editor/frame.html#' + frameId)}));
       if(!guard.confirm(win.webContents,win.webContents.mainFrame,'${frameId}','fake-editor'))throw Error('Frame rejected');
       await win.webContents.executeJavaScript('window.connect()');
       try { await wait(()=>frame.executeJavaScript('!!document.getElementById("model")')); }

@@ -48,7 +48,7 @@ describe.skipIf(process.env['PI_KIT_ELECTRON_PROBE'] !== '1')('real Electron cre
         if (req.url.startsWith('/leak') || req.url.startsWith('/redirect')) { leaks.push(req.url); res.writeHead(302, {Location:'/leak/redirected'}); res.end(); return; }
         if (req.url === '/api/voice-settings/fixture/frame.html') { res.setHeader('Content-Security-Policy',doc.csp); res.setHeader('X-DNS-Prefetch-Control','off'); res.setHeader('Content-Type','text/html'); res.end(doc.html); return; }
         res.setHeader('Content-Type','text/html');
-        res.end('<script>window.received=[];window.addEventListener("message",e=>window.received.push(e.data));</script><iframe sandbox="allow-scripts" name="voice-settings-'+dialogId+'" src="/api/voice-settings/fixture/frame.html"></iframe>');
+        res.end('<script>window.received=[];window.addEventListener("message",e=>window.received.push(e.data));</script><iframe sandbox="allow-scripts" src="/api/voice-settings/fixture/frame.html#'+dialogId+'"></iframe>');
       });
       const sleep = ms => new Promise(r=>setTimeout(r,ms));
       const wait = async fn => { for(let i=0;i<100;i++){const result=await fn();if(result)return result;await sleep(30);}throw Error('Probe timed out'); };
@@ -64,7 +64,7 @@ describe.skipIf(process.env['PI_KIT_ELECTRON_PROBE'] !== '1')('real Electron cre
         win.webContents.setWindowOpenHandler(()=>{if(!confinement.blocksPopups(win.webContents))externalOpened++;return {action:'deny'};});
         win.webContents.on('will-frame-navigate',d=>{if(d.defaultPrevented)prevented++;});
         await win.loadURL(origin+'/parent');
-        const frame=await wait(()=>win.webContents.mainFrame.frames.find(f=>f.name==='voice-settings-'+dialogId));
+        const frame=await wait(()=>win.webContents.mainFrame.frames.find(f=>f.url===origin+'/api/voice-settings/fixture/frame.html#'+dialogId));
         if(!confinement.confirm(win.webContents,win.webContents.mainFrame,dialogId,'fixture'))throw Error('Main guard refused expected frame');
         await win.webContents.executeJavaScript("window.port=new MessageChannel();port.port1.onmessage=e=>received.push(e.data);document.querySelector('iframe').contentWindow.postMessage({type:'pi-kit:voice-settings-port',dialogId:'"+dialogId+"'},'*',[port.port2]);");
         await wait(()=>win.webContents.executeJavaScript('received.some(m=>m.type==="ready")'));

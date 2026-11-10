@@ -114,7 +114,6 @@ export class VoicePluginDialog implements OnDestroy {
       const frame = this.frame().nativeElement;
       const receive = this.state.start(source, this.language.code(), (message) => channel.post(message));
       const dialogId = this.state.dialogId();
-      frame.name = `voice-settings-${dialogId}`;
       const channel = connectVoiceSettingsChannel({
         frame,
         dialogId,
@@ -128,7 +127,7 @@ export class VoicePluginDialog implements OnDestroy {
         frame.remove();
         this.state.close();
       };
-      frame.src = `${backend}/api/voice-settings/${source.resourceId}/frame.html`;
+      frame.src = `${backend}/api/voice-settings/${source.resourceId}/frame.html#${dialogId}`;
     } catch {
       void source.close?.().catch(() => undefined);
       if (!this.disposed) this.state.fail();
