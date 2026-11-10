@@ -177,6 +177,16 @@ export class VoiceWorkActions {
       };
       const ref = (threadId: string): ThreadRef => ({ instanceId: source.instanceId, threadId });
       if (command.thread_id) target = ref(command.thread_id);
+      if (intent.op === 'focus') {
+        if (!target) return result('unavailable');
+        this.assertTarget(target, command.project_cwd);
+        if (command.mutation_done) return result('done');
+        if (!start('mutation')) return result('unknown');
+        if (!(await this.select(binding, lease, target, assertCurrent))) return result('unavailable');
+        const focused = target.threadId;
+        transaction(() => publishMutation(focused));
+        return result('done');
+      }
       let changeTarget = false;
       if (intent.op !== 'send' && !command.mutation_done) {
         const authority = { source, assertCurrent };
@@ -322,8 +332,8 @@ export class VoiceWorkActions {
     lease: VoiceRuntimeLease,
     threadRef: ThreadRef,
     assertCurrent: () => void,
-  ): Promise<void> {
-    await this.routing.execute(
+  ): Promise<boolean> {
+    const reply = await this.routing.execute(
       { v: 1, callId: randomUUID(), op: 'setCurrentChat', params: { threadRef } },
       {
         source: lease.session.voiceChatRef,
@@ -333,5 +343,6 @@ export class VoiceWorkActions {
         assertCurrent,
       },
     );
+    return reply.ok;
   }
 }

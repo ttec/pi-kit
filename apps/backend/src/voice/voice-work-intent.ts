@@ -4,6 +4,7 @@ export type VoiceWorkIntent =
   | { op: 'create'; title?: string; project?: string; worktree: boolean; text?: string }
   | { op: 'send'; target: Destination; text: string }
   | { op: 'rename'; target: Destination; title: string }
+  | { op: 'focus'; target: Extract<Destination, { kind: 'named' }> }
   | { op: 'fork' | 'clone'; target: Destination };
 
 export type VoiceRoutineOp = VoiceWorkIntent['op'];
@@ -17,6 +18,9 @@ const renameCommand = indexed(
   /^(?:rename thread\s+(.+?)\s+to\s+(.+)|benenne thread\s+(.+?)\s+in\s+(.+?)(?:\s+um)?)$/iu,
 );
 const copyCommand = indexed(/^(fork|clone|forke|klone)\s+thread\s+(.+)$/iu);
+const namedStatus = indexed(
+  /^(?:(?:what is the )?status of|(?:wie ist der )?status von)\s+thread\s+(.{1,200}?)\s*\??$/iu,
+);
 const createCommand = indexed(
   /^(?:create (?:a )?(?:work )?thread|erstelle (?:einen )?(?:arbeits)?thread)(?:\s+(?:named|namens)\s+(.{1,200}?))?(?:\s+(?:in project|in projekt|im projekt)\s+(.{1,200}?))?(?:\s+(in (?:a )?worktree|im worktree|in einem worktree))?$/iu,
 );
@@ -54,10 +58,15 @@ function target(name: string, quoted: boolean): Destination {
     : { kind: 'named', name };
 }
 
-/** Parse only a complete imperative from the actual user turn. No inferred action or model-supplied operands. */
+/** Parse explicit commands and named status questions from the actual user turn. */
 export function parseVoiceWorkIntent(text: string): VoiceWorkIntent | undefined {
   const input = text.trim().replace(/^(?:please|bitte)\s+/iu, '');
   const masked = maskQuoted(input);
+  const status = namedStatus.exec(masked);
+  if (status) {
+    const name = operand(input, status, 1);
+    return name ? { op: 'focus', target: { kind: 'named', name } } : undefined;
+  }
   const send = sendCommand.exec(masked);
   if (send) {
     const name = operand(input, send, 1);

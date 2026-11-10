@@ -116,7 +116,8 @@ function commandFixture() {
   const surfaceId = randomUUID();
   const binding = { session, surfaceId, pluginId: 'fixture', fixedConfigHash: 'a'.repeat(64) };
   const lease = { session, surfaceId, principalId: 'owner', assertCurrent: vi.fn(), onRevoke: () => () => undefined };
-  const select = vi.fn();
+  const select = vi.fn().mockResolvedValue({ ok: true });
+  const current = vi.fn();
   const send = vi.fn();
   const status = vi.fn();
   const actions = new VoiceWorkActions(
@@ -128,16 +129,50 @@ function commandFixture() {
     f.threads,
     f.drafts,
     f.voiceChats,
-    { current: vi.fn() } as unknown as ConstructorParameters<typeof VoiceWorkActions>[8],
+    { current } as unknown as ConstructorParameters<typeof VoiceWorkActions>[8],
     { execute: select } as unknown as ConstructorParameters<typeof VoiceWorkActions>[9],
     f.service,
     { send, status } as unknown as ConstructorParameters<typeof VoiceWorkActions>[11],
   );
   const execute = (turn: { id: string; text: string }) => actions.execute(lease, new AbortController().signal, turn);
-  return { ...f, execute, lease, send, status, select };
+  return { ...f, execute, lease, send, status, select, current };
 }
 
 describe('spoken work actions', () => {
+  it('anchors a subsequent current send to the exact thread named in a status question', async () => {
+    const f = commandFixture();
+    const ref = (threadId: string) => ({ instanceId: f.instance.instanceId, threadId });
+    const add = (title: string) => {
+      const id = randomUUID();
+      f.threads.insertDraft({ id, title, cwd: f.projectRef.cwd, sessionPath: f.sessionPath(id) });
+      return ref(id);
+    };
+    const initial = add('Initial');
+    const intended = add('Diagnose');
+    add('Duplicate');
+    add('Duplicate');
+    f.current.mockReturnValue({ chat: { chatRef: initial } });
+    f.select.mockImplementation(async ({ params: { threadRef } }) => {
+      f.current.mockReturnValue({ chat: { chatRef: threadRef } });
+      return { ok: true };
+    });
+    const execute = (text: string) => f.execute({ id: randomUUID(), text });
+    expect(await execute('Status of thread Duplicate')).toMatchObject({ op: 'focus', status: 'ambiguous' });
+    expect(await execute('Status of thread Unknown')).toMatchObject({ op: 'focus', status: 'unavailable' });
+    expect(await execute('Find thread Diagnose')).toEqual({ status: 'instructionRequired' });
+    expect(f.select).not.toHaveBeenCalled();
+    expect(await execute('Wie ist der Status von Thread Diagnose?')).toMatchObject({
+      op: 'focus',
+      status: 'done',
+      target: intended,
+    });
+    expect(f.select.mock.calls[0][0]).toMatchObject({ op: 'setCurrentChat', params: { threadRef: intended } });
+    expect(f.send).not.toHaveBeenCalled();
+    f.send.mockResolvedValue({ ok: true, result: { status: 'queued', retry: 'notNeeded' } });
+    expect(await execute('Send to current: Check the build')).toMatchObject({ status: 'done', target: intended });
+    expect(f.send.mock.calls[0][2].params.target).toEqual(intended);
+  });
+
   it('parses a punctuation-free German command and refuses quoted or hypothetical instructions', () => {
     expect(
       parseVoiceWorkIntent(
