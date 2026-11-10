@@ -324,6 +324,9 @@ class ProfileSession:
         if lane is not None and lane is self.audio_lane:
             try:
                 await lane.play(pcm)
+            except AudioOverflow:
+                # The lane reader reports capture overflow before retiring.
+                return
             except (ConnectionClosed, ContractError, TimeoutError):
                 lane.close()
 
@@ -334,6 +337,8 @@ class ProfileSession:
         if self.ready and lane is not None and lane is self.audio_lane:
             try:
                 await lane.finish_segment()
+            except AudioOverflow:
+                return
             except (ConnectionClosed, ContractError, TimeoutError):
                 lane.close()
 
@@ -376,9 +381,12 @@ class ProfileAudio:
         self.socket.transport.abort()
 
     def check(self):
+        self.check_authority()
+        self.socket.check_audio()
+
+    def check_authority(self):
         self.current()
         self.profile.current()
-        self.socket.check_audio()
 
     async def run(self):
         try:
@@ -398,7 +406,7 @@ class ProfileAudio:
                 await self.sidecar._send(self.socket, {
                     "kind": "audioDiscontinuity", "direction": "capture", "code": "AUDIO_DISCONTINUITY",
                     "streamEpoch": self.capture["streamEpoch"],
-                }, self.current)
+                }, self.check_authority)
             async with asyncio.timeout(1):
                 await self.socket.wait_closed()
         finally:
@@ -414,8 +422,12 @@ class ProfileAudio:
         self.remainder = None
         if self.capture is None:
             raise ContractError("Profile capture position exhausted.")
-        async with asyncio.timeout(1):
-            await self.profile.pipeline.capture(pcm)
+        try:
+            async with asyncio.timeout(1):
+                await self.profile.pipeline.capture(pcm)
+        except TimeoutError:
+            self.socket.check_audio()
+            raise
 
     async def _control(self, message):
         self.controls.spend(1)
@@ -435,8 +447,15 @@ class ProfileAudio:
         elif kind == "advanceEpoch" and command["direction"] == "capture" and self.capture is not None:
             if self.remainder is not None:
                 raise ContractError("Unfinished profile capture remainder.")
-            self.capture = advance_epoch(self.contracts, self.capture, command)
-            await self._ready("captureEpochReady", self.capture)
+            capture = advance_epoch(self.contracts, self.capture, command)
+            ready = self.sidecar.validate("VoiceSidecarCaptureEpochReady", {
+                "kind": "captureEpochReady", "streamEpoch": capture["streamEpoch"],
+            })
+            async with self.writer:
+                self.check()
+                # Publish the new cursor only after its ready message drains.
+                await self.sidecar._send(self.socket, ready, self.check_authority)
+                self.capture = capture
         elif kind == "advanceEpoch" and command["direction"] == "playback" and self.playback is not None:
             if not self.muted:
                 self.muted = True
@@ -449,22 +468,16 @@ class ProfileAudio:
                     self.desktop_interrupt = None
             async with self.writer:
                 self.playback = advance_epoch(self.contracts, self.playback, command)
-                await self._send_ready("playbackEpochReady", self.playback)
+                ready = self.sidecar.validate("VoiceSidecarPlaybackEpochReady", {
+                    "kind": "playbackEpochReady", "streamEpoch": self.playback["streamEpoch"],
+                })
+                await self.sidecar._send(self.socket, ready, self.check)
                 self.segment_open = False
                 self.next_send = 0
                 self.muted = False
         else:
             raise ContractError("Unexpected profile audio control.")
         return False
-
-    async def _ready(self, kind, cursor):
-        async with self.writer:
-            await self._send_ready(kind, cursor)
-
-    async def _send_ready(self, kind, cursor):
-        schema = "VoiceSidecarCaptureEpochReady" if kind == "captureEpochReady" else "VoiceSidecarPlaybackEpochReady"
-        value = self.sidecar.validate(schema, {"kind": kind, "streamEpoch": cursor["streamEpoch"]})
-        await self.sidecar._send(self.socket, value, self.check)
 
     async def play(self, pcm):
         if len(pcm) % 2:
@@ -479,10 +492,11 @@ class ProfileAudio:
             async with self.writer:
                 if self.closed or self.muted or self.playback is None or epoch != self.playback["streamEpoch"]:
                     return
+                self.check()
                 block = pcm[start:start + maximum]
                 header = {**self.playback, "framingVersion": 1, "sampleCount": len(block) // 2}
                 self.playback = advance_cursor(self.contracts, self.playback, header)
-                await self.sidecar._send(self.socket, encode_frame(self.contracts, header, block), self.check)
+                await self.sidecar._send(self.socket, encode_frame(self.contracts, header, block), self.check_authority)
                 self.segment_open = True
                 self.next_send = self.sidecar.loop.time() + len(block) / rate
                 if self.playback is None:
@@ -495,5 +509,6 @@ class ProfileAudio:
                 return
             cursor = {k: self.playback[k] for k in ("streamEpoch", "sequence", "sampleOffset")}
             end = self.sidecar.validate("VoiceAudioStreamControl", {"kind": "playbackEnd", "version": 1, **cursor})
-            await self.sidecar._send(self.socket, end, self.check)
+            self.check()
+            await self.sidecar._send(self.socket, end, self.check_authority)
             self.segment_open = False

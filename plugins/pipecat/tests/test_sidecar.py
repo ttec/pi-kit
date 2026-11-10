@@ -12,6 +12,7 @@ from websockets.frames import Frame, Opcode
 from voice_transport.bounded_socket import BoundedTransport
 from voice_transport.contracts import Contracts
 from voice_transport.framing import decode_frame, encode_frame
+from voice_transport.profile import ProfileSession
 from voice_transport.sidecar import EchoSidecar, pairing_proof
 
 
@@ -305,6 +306,49 @@ class SidecarTests(unittest.IsolatedAsyncioTestCase):
         await self.refuses(audio)
         fresh = await self.bind(control, paired)
         self.assertEqual(json.loads(await self.receive(await self.redeem(fresh))), fresh["binding"]["audio"])
+
+    async def test_profile_playback_leaves_capture_overflow_reporting_to_the_reader(self):
+        control, paired = await self.pairing()
+        command = await self.bind(control, paired)
+        admission = command["binding"]["audio"]
+        entered, release = asyncio.Event(), asyncio.Event()
+
+        class ContinuousPipeline:
+            continuous = True
+
+            async def capture(self, pcm):
+                entered.set()
+                await release.wait()
+
+        profile = ProfileSession(self.sidecar, None, admission["session"], lambda: None)
+        profile.pipeline = ContinuousPipeline()
+        profile.ready = True
+        self.sidecar._echo = profile.run_audio
+        audio = await self.redeem(command)
+        await self.receive(audio)
+        physical = self.sidecar.records[admission["connectionId"]].physical
+
+        def capture(sequence):
+            raw = encode_frame(self.sidecar.contracts, {
+                "direction": "capture", "sequence": sequence, "streamEpoch": 0, "framingVersion": 1,
+                "sampleCount": 480, "sampleOffset": str(sequence * 480),
+            }, bytes(960))
+            return Frame(Opcode.BINARY, raw).serialize(mask=True)
+
+        try:
+            physical.data_received(capture(0))
+            await asyncio.wait_for(entered.wait(), 2)
+            physical.data_received(b"".join(capture(sequence) for sequence in range(1, 11)))
+            self.assertTrue(physical.overflowed)
+            await profile.audio(bytes(960))
+        finally:
+            release.set()
+
+        self.assertEqual(json.loads(await self.receive(audio)), {
+            "kind": "audioDiscontinuity", "direction": "capture", "streamEpoch": 0, "code": "AUDIO_DISCONTINUITY",
+        })
+        await audio.close()
+        self.assertTrue(profile.ready)
 
     async def test_overflow_during_capture_ready_orders_report_or_retires_on_uncertain_drain(self):
         control, paired = await self.pairing()
