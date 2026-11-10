@@ -499,6 +499,88 @@ class OfflineBackend(LLMService):
 
 
 class WorkerProbe(unittest.IsolatedAsyncioTestCase):
+    async def test_busy_exact_text_stays_unknown_without_retrying_ingress(self):
+        contracts = Contracts()
+        accepted = contracts.fixture("host-forwards-exact-text-after-storing-it")
+        accepted["seq"] = 1
+        accepted["payload"]["text"] = EXACT_TEXT
+        session = accepted["session"]
+        ledger = SessionLedger(contracts, session)
+        llm = OfflineBackend()
+        worker = BackendLLMWorker(llm=llm, name="offline-busy-exact")
+        ingress = ExactWorkerIngress(worker)
+        apply = AsyncMock(wraps=ingress.apply)
+        ready = asyncio.Event()
+        settled = asyncio.Event()
+
+        @worker.event_handler("on_pipeline_started")
+        async def started(_worker, _frame):
+            ready.set()
+
+        @worker.assistant_aggregator.event_handler("on_after_process_frame")
+        async def processed(_aggregator, frame):
+            if isinstance(frame, LLMFullResponseEndFrame):
+                settled.set()
+
+        runner = WorkerRunner(handle_sigint=False)
+        await runner.add_workers(worker)
+        running = asyncio.create_task(runner.run())
+        try:
+            async with asyncio.timeout(8):
+                await ready.wait()
+                prior_text = "Run the retirement fixture."
+                await ingress.apply(prior_text)
+                prior_context = await llm.received.get()
+                self.assertEqual(prior_context[-1], {"role": "user", "content": prior_text})
+                self.assertTrue(worker.working)
+
+                with self.assertRaisesRegex(Rejected, "APPLICATION_UNKNOWN"):
+                    await ledger.accept_text(accepted, apply)
+                self.assertEqual(ledger.output_seq, 0)
+                state = ledger.state()
+                input_id = accepted["payload"]["inputId"]
+                self.assertEqual(state["inputs"][input_id], {"payload": accepted["payload"], "applied": False})
+                self.assertEqual(state["messages"], {})
+
+                llm.release_delegation.set()
+                self.assertEqual(await llm.delegation_outcome.get(), "released")
+                await settled.wait()
+                self.assertFalse(worker.working)
+
+                replay = deepcopy(accepted)
+                replay["seq"] = 2
+                with self.assertRaisesRegex(Rejected, "APPLICATION_UNKNOWN"):
+                    await ledger.accept_text(replay, apply)
+                conflict = deepcopy(replay)
+                conflict["seq"] = 3
+                conflict["payload"]["inputId"] = "77777777-7777-4777-8777-777777777777"
+                with self.assertRaisesRegex(Rejected, "ID_CONFLICT"):
+                    await ledger.accept_text(conflict, apply)
+                ledger.close()
+
+                successor = {**session, "sessionId": "77777777-7777-4777-8777-777777777777",
+                             "generation": session["generation"] + 1}
+                restored = SessionLedger(contracts, successor, confirmed_checkpoint(state))
+                self.assertEqual(restored.seed_context().messages, [])
+                replay.update(session=successor, seq=1)
+                with self.assertRaisesRegex(Rejected, "APPLICATION_UNKNOWN"):
+                    await restored.accept_text(replay, apply)
+                self.assertEqual((ledger.output_seq, restored.output_seq), (0, 0))
+                apply.assert_awaited_once_with(EXACT_TEXT)
+
+                sentinel = " \t Idle sentinel with ä.\n\u00a0"
+                await ingress.apply(sentinel)
+                observed = await llm.received.get()
+                self.assertEqual([message for message in observed if message["role"] == "user"], [
+                    {"role": "user", "content": prior_text},
+                    {"role": "user", "content": sentinel},
+                ])
+        finally:
+            llm.release_delegation.set()
+            async with asyncio.timeout(8):
+                await runner.cancel()
+                await running
+
     async def test_exact_text_reaches_real_same_worker_context(self):
         llm = OfflineBackend()
         worker = BackendLLMWorker(llm=llm, name="offline-probe")
