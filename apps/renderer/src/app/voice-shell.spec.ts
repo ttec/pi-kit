@@ -1,5 +1,6 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { provideMockApi, voiceRoutingRead } from '@pi-kit/api';
 import { VoiceConversationStore } from '@pi-kit/chat/data';
 import { EnvironmentsStore, ToastStore, UiStore } from '@pi-kit/data-access';
 import { Language } from '@pi-kit/i18n';
@@ -9,6 +10,7 @@ import { OpenWorkbench } from '@pi-kit/threads/api';
 import { ShellStore } from './shell.store';
 import { VoiceShell } from './voice-shell';
 import { VoiceShellCatalog } from './voice-shell-catalog';
+import { DesktopVoiceWorkRouting } from './voice-work-routing';
 
 const owner = '11111111-1111-4111-8111-111111111111';
 const peer = '22222222-2222-4222-8222-222222222222';
@@ -22,12 +24,20 @@ describe('desktop voice shell', () => {
   const navigate = vi.fn();
   const start = vi.fn();
   const closePanel = vi.fn();
+  const readRouting = vi.fn(({ call }: { call: { op: string; callId: string } }) => ({
+    v: 1,
+    ok: true,
+    callId: call.callId,
+    result: { items: call.op === 'listInstances' ? [{ instanceId: owner, name: 'Local' }] : [] },
+  }));
 
   beforeEach(() => {
     vi.clearAllMocks();
     TestBed.configureTestingModule({
       providers: [
         VoiceShell,
+        DesktopVoiceWorkRouting,
+        ...provideMockApi([[voiceRoutingRead, readRouting, ({ body }) => [body]]]),
         { provide: Language, useValue: { t: (key: string) => key, code: () => 'en' } },
         {
           provide: VoiceConversationStore,
@@ -55,6 +65,18 @@ describe('desktop voice shell', () => {
     TestBed.inject(VoiceShell).openVoiceChat(ref);
     expect(openVoiceChat).toHaveBeenCalledWith(ref);
     expect(start).not.toHaveBeenCalled();
+  });
+
+  it('loads the work target catalog for the selected voice chat without a manual refresh', async () => {
+    const routing = TestBed.inject(DesktopVoiceWorkRouting);
+    TestBed.tick();
+    await vi.waitFor(() => expect(routing.activity(ref).access).toBe('ready'));
+    expect(readRouting).toHaveBeenCalledWith(expect.objectContaining({ source: ref }));
+    expect(readRouting).toHaveBeenCalledWith(
+      expect.objectContaining({
+        call: expect.objectContaining({ op: 'findChats', params: expect.objectContaining({ instanceId: owner }) }),
+      }),
+    );
   });
 
   it('shows same-owner work in this view and leaves the active voice session untouched', async () => {

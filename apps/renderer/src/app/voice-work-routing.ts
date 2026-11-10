@@ -1,4 +1,4 @@
-import { DestroyRef, Injectable, inject, signal } from '@angular/core';
+import { DestroyRef, Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
 import { ApiClient, voiceRoutingRead, voiceRoutingSelect, unwrap } from '@pi-kit/api';
 import {
   VoiceWorkRouting,
@@ -36,12 +36,22 @@ export class DesktopVoiceWorkRouting extends VoiceWorkRouting {
   private readonly surface = inject(VoiceDesktopSurface);
   private readonly voice = inject(VoiceConversationStore);
   private readonly shell = inject(VoiceShell);
+  private readonly selected = computed(() => this.voice.savedView()?.ref, {
+    equal: (before, after) => before === after || (!!after && sameVoiceRef(before, after)),
+  });
   private readonly state = signal<{ ref: VoiceChatRef; work: VoiceWorkActivity } | undefined>(undefined);
   private request?: AbortController;
   private readonly lifetime = new AbortController();
 
   constructor() {
     super();
+    effect(() => {
+      const ref = this.selected();
+      untracked(() => {
+        if (ref) this.refresh(ref);
+        else this.request?.abort();
+      });
+    });
     inject(DestroyRef).onDestroy(() => {
       this.lifetime.abort();
       this.request?.abort();
