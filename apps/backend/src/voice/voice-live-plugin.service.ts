@@ -9,6 +9,8 @@ import type {
   VoiceHostSessionEvent,
   VoiceProfileWorkReadCall,
   VoiceProfileWorkReadReply,
+  VoiceProfileWorkFeedback,
+  VoiceProfileWorkContext,
 } from '@pi-kit/protocol';
 import { z } from 'zod';
 import { VoicePluginRegistry } from './plugin-registry';
@@ -17,6 +19,8 @@ export interface VoiceLiveHost {
   assertCurrent(ending?: boolean): void;
   failed(): void;
   event(value: unknown): unknown;
+  microphoneFinal?(value: unknown): unknown;
+  workReadbackSent?(readbackId: string): void;
   beginCheckpoint(writeId: string): (value: unknown) => VoiceSavePluginStateResult;
   history(call: GetChatHistoryCall): Promise<GetChatHistoryReply>;
   currentWorkHistory(request: { callId: string; count: number }): Promise<() => GetChatHistoryReply>;
@@ -28,6 +32,7 @@ export interface VoiceLiveHost {
 }
 export interface VoiceLiveAdapter {
   onHostEvent?(event: VoiceHostSessionEvent): void;
+  workFeedback?(feedback: VoiceProfileWorkFeedback, context?: VoiceProfileWorkContext): Promise<void>;
   start(bootstrap: VoiceSessionBootstrap): Promise<void>;
   input(input: VoiceSubmitTextResult & { text: string }): Promise<unknown>;
   flush(input: {

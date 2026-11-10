@@ -58,6 +58,7 @@ import { ThreadsService } from '../threads/threads.service';
 import { VOICE_ROUTING_PEER_CONTRACTS, VoiceRoutingPeer } from './voice-routing-peer.service';
 import { WorkChatCreationService } from './work-chat-creation.service';
 import { WorkRoutingService } from './work-routing.service';
+import type { VoiceWorkActions } from './voice-work-actions.service';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -108,6 +109,46 @@ function audioClient(endpoint: string, headers: Record<string, string>) {
 }
 
 const python = process.env['PI_KIT_TEST_PYTHON'];
+
+it('authorizes work only from one fresh microphone final or accepted typed input', async () => {
+  const f = await fixture();
+  const owner = await f.surface();
+  const started = VoiceStartSessionReplySchema.parse(await f.start(owner));
+  if (!started.ok || started.result.kind !== 'assigned') throw new Error('Fixture voice session unavailable.');
+  const { session } = started.result.status;
+  const adapter = await f.connected(session);
+  const text = 'Create a work thread named Build';
+  const make = (role: 'assistant' | 'user') => ({
+    v: 1,
+    session,
+    eventId: randomUUID(),
+    seq: ++adapter.seq,
+    type: 'transcriptUpdated',
+    payload: { role, phase: 'final', revision: 1, utteranceId: randomUUID(), text },
+  });
+  adapter.host.event(make('assistant'));
+  adapter.host.event(make('user'));
+  expect(f.work).not.toHaveBeenCalled();
+
+  const microphone = make('user');
+  adapter.host.microphoneFinal!(microphone);
+  await vi.waitFor(() => expect(adapter.adapter.workFeedback).toHaveBeenCalledTimes(1));
+  adapter.host.microphoneFinal!(microphone);
+  expect(f.work).toHaveBeenCalledTimes(1);
+  expect(f.work.mock.calls[0][2]).toEqual({ id: `microphone:${microphone.payload.utteranceId}`, text });
+
+  const inputId = randomUUID();
+  const body = () => ({
+    handle: owner.handle,
+    session,
+    call: { v: 1, callId: randomUUID(), op: 'submitText', params: { inputId, text } },
+  });
+  expect((await (await f.post('text', body())).json()).ok).toBe(true);
+  await vi.waitFor(() => expect(adapter.adapter.workFeedback).toHaveBeenCalledTimes(2));
+  expect((await (await f.post('text', body())).json()).ok).toBe(true);
+  expect(f.work).toHaveBeenCalledTimes(2);
+  expect(f.work.mock.calls[1][2]).toEqual({ id: `input:${inputId}`, text });
+}, 20_000);
 
 function gate() {
   let resolve!: () => void;
@@ -268,6 +309,7 @@ async function fixture(
     ],
   );
   const plugins = new VoiceLivePluginRegistry(configuration);
+  const work = vi.fn<VoiceWorkActions['execute']>().mockResolvedValue({ status: 'done' });
   const adapters = new Map<
     string,
     {
@@ -370,6 +412,7 @@ async function fixture(
         },
         close: vi.fn(),
         onHostEvent: vi.fn(),
+        workFeedback: vi.fn().mockResolvedValue(undefined),
       };
       runtime.adapter = adapter;
       return adapter;
@@ -410,6 +453,8 @@ async function fixture(
     new VoiceCurrentWorkHistory(assignments, f.voiceReader, f.proxy),
     routing,
     new VoiceRoutingPeer(f.proxy),
+    undefined,
+    { execute: work },
   );
   @Global()
   @Module({ providers: [{ provide: CONFIG, useValue: f.config }], exports: [CONFIG] })
@@ -514,6 +559,7 @@ async function fixture(
     gatewayFixture: f,
     app,
     live,
+    work,
     surfaces,
     sessions,
     states,

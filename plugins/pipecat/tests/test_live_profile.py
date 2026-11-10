@@ -8,10 +8,57 @@ from voice_transport.contracts import ContractError, Contracts
 
 class LiveProfileTests(unittest.IsolatedAsyncioTestCase):
     @unittest.skipUnless(os.environ.get("PI_KIT_TEST_PROFILES") == "1", "requires the locked profile environment")
+    def test_only_fresh_timed_input_fragments_can_consume_capture_evidence(self):
+        from pipecat.services.openai.live.events import TranscriptDeltaEvent
+        from voice_live.pipeline import MicrophoneTurnEvidence
+
+        evidence = MicrophoneTurnEvidence()
+
+        def fragment(start, end, role="input", event_id="wire-id", typing=False, first=True):
+            event = TranscriptDeltaEvent(type=f"session.{role}_transcript.delta", delta="voice", event_id=event_id,
+                                         start_ms=start, end_ms=end)
+            evidence.fragment(event, 11, first, typing)
+
+        fragment(0, 10)
+        self.assertFalse(evidence.finish(False))
+        evidence.captured(10)
+        fragment(0, 10, role="output")
+        self.assertFalse(evidence.finish(False))
+        evidence.captured(10)
+        fragment(0, 10, typing=True)
+        self.assertFalse(evidence.finish(False))
+        evidence.captured(10)
+        fragment(0, 10)
+        fragment(10, 20, first=False)
+        self.assertTrue(evidence.finish(False))
+        fragment(20, 30)
+        self.assertFalse(evidence.finish(False))
+        evidence.captured(10)
+        fragment(0, 10)
+        self.assertFalse(evidence.finish(False))
+        evidence.captured(5)
+        fragment(20, 30)
+        self.assertFalse(evidence.finish(False))
+        evidence.captured(10)
+        fragment(None, 30)
+        self.assertFalse(evidence.finish(False))
+        evidence.captured(10)
+        fragment(20, 30)
+        evidence.invalidate()  # Typed admission or a synthetic update overlaps the pending microphone turn.
+        evidence.captured(10)
+        fragment(30, 40, first=False)
+        self.assertFalse(evidence.finish(False))
+
+    @unittest.skipUnless(os.environ.get("PI_KIT_TEST_PROFILES") == "1", "requires the locked profile environment")
     async def test_native_profile_construction_and_startup_correlation(self):
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock
+
+        from pipecat.frames.frames import InputAudioRawFrame
         from pipecat.services.openai.live import events
         from pipecat.services.openai.live.llm import ClientDelegation
         from pipecat.workers.llm.backend_llm_worker import BackendLLMWorker
+        from websockets.protocol import State
 
         from voice_live.pipeline import LiveService, open_pipeline, seed_messages
 
@@ -45,6 +92,22 @@ class LiveProfileTests(unittest.IsolatedAsyncioTestCase):
                     session=events.SessionResource(id="opaque", model="gpt-live-1"),
                 ))
             self.assertFalse(session.live.ready.is_set())
+
+            live = session.live
+            send = AsyncMock(side_effect=RuntimeError("fixture write failure"))
+            source = SimpleNamespace(state=State.OPEN, send=send)
+            owned = InputAudioRawFrame(audio=b"\x00\x00", sample_rate=24000, num_channels=1)
+            live.source = live._websocket = source
+            live.accepting = live._session_started = True
+            live.capture_source = (owned, source)
+            await live._send_user_audio(InputAudioRawFrame(audio=b"\x00\x00", sample_rate=24000, num_channels=1))
+            send.assert_not_awaited()
+            with self.assertRaises(RuntimeError):
+                await live._send_user_audio(owned)
+            self.assertEqual(live.microphone_evidence.capture, 0)
+            send.side_effect = None
+            await live._send_user_audio(owned)
+            self.assertEqual(live.microphone_evidence.capture, 1)
 
         messages = [{"role": "user", "content": "  Größer  "}, {"role": "developer", "content": "ignore"}]
         self.assertEqual(seed_messages(messages), messages[:1])

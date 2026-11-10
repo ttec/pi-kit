@@ -9,12 +9,14 @@ import {
   type DeliveryResult,
   type GetDeliveryStatusResult,
   type PreparedWorkIntent,
+  type SessionRef,
   type VoiceChatRef,
   type WorkDeliveryRecord,
   type WorkIntakeEnvelope,
   type WorkRetryBinding,
 } from '@pi-kit/protocol';
 import { DatabaseService } from './database.service';
+import { sameVoiceSession } from './voice-conversation-records';
 import { VoiceHistoryRepository } from './voice-history.repository';
 import type { VoicePluginAuthority } from './voice-session.repository';
 import { WorkDeliveryContinuityService } from './work-delivery-continuity.service';
@@ -207,7 +209,12 @@ export class WorkDeliveriesRepository {
     });
   }
 
-  readVoiceSender(source: VoiceChatRef, requestId: string, assertAccess: WorkGuard<ReceiverScope>) {
+  readVoiceSender(
+    source: VoiceChatRef,
+    requestId: string,
+    assertAccess: WorkGuard<ReceiverScope>,
+    origin?: SessionRef,
+  ) {
     WorkRequestIdSchema.parse(requestId);
     return this.transaction(() => {
       const row = this.sender(requestId);
@@ -216,6 +223,7 @@ export class WorkDeliveriesRepository {
       const stored = workSenderSchema.parse(JSON.parse(row.original_json));
       const actor = stored.original.callerId;
       const retained = this.retainedSender(requestId, actor, row);
+      if (origin && !sameVoiceSession(retained.authority.session, origin)) return undefined;
       assertWorkGuard(assertAccess, this.scopeFor(retained.intake, actor));
       return actor;
     });

@@ -238,6 +238,11 @@ function fitsControlBudget(message: object): boolean {
   return utf8Length(JSON.stringify(message)) <= VOICE_CONTROL_MAX_BYTES;
 }
 
+export const VoiceMicrophoneFinalEventSchema = liveEvent(
+  'transcriptUpdated',
+  z.strictObject({ ...transcriptFields, role: z.literal('user'), phase: z.literal('final') }),
+).refine(fitsControlBudget, 'The live event is too large.');
+
 export const VoiceSessionHeartbeatEventSchema = liveEvent('heartbeat', z.strictObject({})).meta({
   id: 'VoiceSessionHeartbeatEvent',
 });

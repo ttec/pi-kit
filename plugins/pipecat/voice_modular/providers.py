@@ -40,6 +40,22 @@ async def open_services(config, api_key):
                 self._output_ready = asyncio.Condition()
                 self._output_bytes = 0
                 self._output_frames = {}
+                self._readback_to_bind = None
+                self.readback_context = None
+
+            async def _handle_tts_speak(self, frame):
+                # The pinned TTS handler creates a fresh context for this exact frame.
+                self._readback_to_bind = frame.metadata.get("pi-kit-readback")
+                try:
+                    await super()._handle_tts_speak(frame)
+                finally:
+                    self._readback_to_bind = None
+
+            async def on_turn_context_created(self, context_id):
+                if self._readback_to_bind is not None:
+                    self.readback_context = (context_id, self._readback_to_bind)
+                    self._readback_to_bind = None
+                await super().on_turn_context_created(context_id)
 
             @property
             def chunk_size(self):

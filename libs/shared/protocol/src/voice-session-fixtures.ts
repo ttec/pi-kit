@@ -71,8 +71,64 @@ const workReadReply = {
   kind: 'workReadReply',
   reply: { ...reply, result: { items: [{ instanceId, name: 'Laptop' }] } },
 };
+const microphoneFinal = {
+  v: 1,
+  kind: 'microphoneFinal',
+  event: {
+    ...event,
+    type: 'transcriptUpdated',
+    payload: { utteranceId: startId, revision: 1, role: 'user', text: input.text, phase: 'final' },
+  },
+};
+const workFeedback = {
+  v: 1,
+  kind: 'workFeedback',
+  context: [{ role: 'user', text: 'Tell me which environment the build needs.' }],
+  feedback: {
+    status: 'inputNeeded',
+    threadRef: { instanceId, threadId: 'work-origin' },
+    title: 'Build',
+    questions: [{ number: 2, text: 'Which environment?', options: ['test', 'staging'] }],
+  },
+};
 
 export const VOICE_SESSION_CONTRACT_FIXTURES = [
+  {
+    name: 'profile-work-readback-sent',
+    schema: 'VoiceProfileSidecarMessage',
+    valid: true,
+    input: { v: 1, kind: 'workReadbackSent', readbackId: eventId },
+    expected: { v: 1, kind: 'workReadbackSent', readbackId: eventId },
+  },
+  {
+    name: 'profile-microphone-final',
+    schema: 'VoiceProfileSidecarMessage',
+    valid: true,
+    input: microphoneFinal,
+    expected: microphoneFinal,
+  },
+  {
+    name: 'profile-microphone-final-rejects-typed-echo',
+    schema: 'VoiceProfileSidecarMessage',
+    valid: false,
+    input: { ...microphoneFinal, event: { ...microphoneFinal.event, payload: transcript } },
+  },
+  {
+    name: 'profile-work-feedback',
+    schema: 'VoiceProfileHostMessage',
+    valid: true,
+    input: workFeedback,
+    expected: workFeedback,
+  },
+  {
+    name: 'profile-work-feedback-rejects-unbounded-questions',
+    schema: 'VoiceProfileHostMessage',
+    valid: false,
+    input: {
+      ...workFeedback,
+      feedback: { ...workFeedback.feedback, questions: Array(5).fill(workFeedback.feedback.questions[0]) },
+    },
+  },
   {
     name: 'profile-work-search',
     schema: 'VoiceProfileSidecarMessage',

@@ -29,6 +29,8 @@ import { VoiceRoutingController } from './voice-routing.controller';
 import { VoiceRoutingPeer } from './voice-routing-peer.service';
 import { VoiceWorkProposals } from './voice-work-proposals';
 import { VoiceWorkDelivery } from './voice-work-delivery';
+import { VoiceWorkActions } from './voice-work-actions.service';
+import { VoiceConfirmedActions } from './voice-confirmed-actions.service';
 import { VoiceWorkDeliveryController } from './voice-work-delivery.controller';
 import { WorkRoutingService } from './work-routing.service';
 import { WorkChatCreationService } from './work-chat-creation.service';
@@ -61,6 +63,8 @@ import { PipecatSettingsRegistration } from './pipecat-settings-registration';
     VoiceWorkAssignmentsRepository,
     VoiceCurrentWorkHistory,
     VoiceWorkDelivery,
+    VoiceWorkActions,
+    VoiceConfirmedActions,
     VoiceWorkProposals,
     WorkRoutingService,
     VoiceRoutingPeer,

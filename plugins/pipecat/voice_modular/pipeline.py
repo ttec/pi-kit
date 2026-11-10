@@ -105,16 +105,19 @@ class ModularPipeline:
 async def open_pipeline(config, api_key, messages, events):
     """Build a worker from confirmed context. The session owner runs and drains it."""
     from pipecat.adapters.llm.schemas.function_schema import FunctionSchema
-    from voice_transport.work_proposal import proposal_tool, propose_work
     from voice_transport.work_discovery import discovery_tools, register_discovery
+    from voice_transport.work_feedback import WORK_COMMAND_HELP, register_work_updates, work_feedback_speech
     from pipecat.audio.utils import create_stream_resampler
     from pipecat.audio.vad.silero import SileroVADAnalyzer
     from pipecat.frames.frames import (
         InputAudioRawFrame,
         InterruptionFrame,
         LLMFullResponseEndFrame,
+        LLMFullResponseStartFrame,
         LLMMessagesAppendFrame,
         TTSAudioRawFrame,
+        TTSSpeakFrame,
+        TTSStoppedFrame,
     )
     from pipecat.pipeline.pipeline import Pipeline
     from pipecat.pipeline.worker import PipelineParams, PipelineWorker
@@ -123,20 +126,47 @@ async def open_pipeline(config, api_key, messages, events):
     from pipecat.processors.audio.vad_processor import VADProcessor
     from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 
+    user_speaking = responding = False
+
     class Playback(FrameProcessor):
+        exact_audio = None
+
         async def process_frame(self, frame, direction):
+            nonlocal responding
             await super().process_frame(frame, direction)
             if direction is FrameDirection.DOWNSTREAM and session.active:
                 if isinstance(frame, TTSAudioRawFrame):
                     if frame.sample_rate != AUDIO_RATE or frame.num_channels != 1:
                         raise RuntimeError("Unsupported modular playback format.")
                     try:
-                        await events.audio(frame.audio)
+                        sent = await events.audio(frame.audio)
+                        if tts.readback_context and frame.context_id == tts.readback_context[0]:
+                            if self.exact_audio is None:
+                                self.exact_audio = (frame.context_id, bool(sent))
+                            elif not sent:
+                                self.exact_audio = (frame.context_id, False)
                     finally:
                         await tts.release_audio(frame.id)
-                elif isinstance(frame, LLMFullResponseEndFrame):
-                    await events.segment_end()
+                elif isinstance(frame, LLMFullResponseStartFrame):
+                    responding = True
+                elif isinstance(frame, (LLMFullResponseEndFrame, TTSStoppedFrame)):
+                    if isinstance(frame, LLMFullResponseEndFrame):
+                        responding = False
+                    ended = await events.segment_end()
+                    if isinstance(frame, TTSStoppedFrame) and tts.readback_context and frame.context_id == tts.readback_context[0]:
+                        context, readback = tts.readback_context
+                        tts.readback_context = None
+                        if not readback.done():
+                            readback.set_result(bool(ended) and self.exact_audio == (context, True))
+                        self.exact_audio = None
                 elif isinstance(frame, InterruptionFrame):
+                    responding = False
+                    if tts.readback_context:
+                        _, readback = tts.readback_context
+                        tts.readback_context = None
+                        if not readback.done():
+                            readback.set_result(False)
+                    self.exact_audio = None
                     await events.interrupt()
             await self.push_frame(frame, direction)
 
@@ -178,16 +208,14 @@ async def open_pipeline(config, api_key, messages, events):
         async def read_work_history(params):
             await send_history(params, events.latest_work_history, messages_only=True)
 
-        async def propose(params):
-            await propose_work(params, events, lambda: session.active)
-
-        proposal = proposal_tool(FunctionSchema)
-        llm.register_function(proposal.name, propose)
         llm.register_function(history.name, read_history)
         llm.register_function(work_history.name, read_work_history)
         register_discovery(llm, events, lambda: session if session.active else None)
-        tools = [history, work_history, proposal, *discovery_tools(FunctionSchema)]
-        user, assistant = LLMContextAggregatorPair(LLMContext(messages=messages, tools=tools))
+        updates = register_work_updates(llm, FunctionSchema, events)
+        tools = [history, work_history, updates, *discovery_tools(FunctionSchema)]
+        user, assistant = LLMContextAggregatorPair(LLMContext(
+            messages=[{"role": "system", "content": WORK_COMMAND_HELP}, *messages], tools=tools,
+        ))
         vad = VADProcessor(vad_analyzer=SileroVADAnalyzer(sample_rate=STT_RATE))
         worker = PipelineWorker(
             Pipeline([vad, stt, user, llm, tts, Playback(), assistant]),
@@ -198,6 +226,30 @@ async def open_pipeline(config, api_key, messages, events):
         session = ModularPipeline(
             worker, create_stream_resampler(), InputAudioRawFrame, LLMMessagesAppendFrame, InterruptionFrame,
         )
+
+        feedback_client = llm.create_client()
+        model = config["fixedConfig"]["llm"]["model"]
+        language = {"de": "German", "en": "English"}[config["mutableConfig"]["language"]]
+
+        async def work_feedback(feedback, context):
+            text = await work_feedback_speech(feedback_client, model, language, feedback, context)
+            if not text:
+                return
+            while user_speaking or responding or events.segment_active or session._pending is not None:
+                session.require_current()
+                await asyncio.sleep(0.05)
+            session.require_current()
+            # Speak via TTS without appending a user turn or invoking conversation tools.
+            frame = TTSSpeakFrame(text=text, append_to_context=False)
+            if feedback.get("readbackId"):
+                sent = asyncio.get_running_loop().create_future()
+                frame.metadata["pi-kit-readback"] = sent
+                await worker.queue_frame(frame)
+                return await sent
+            await worker.queue_frame(frame)
+            await asyncio.sleep(0.75)
+
+        session.work_feedback = work_feedback
 
         @stt.event_handler("on_after_process_frame")
         async def capture_consumed(_processor, frame):
@@ -210,7 +262,18 @@ async def open_pipeline(config, api_key, messages, events):
         @user.event_handler("on_user_turn_message_added")
         async def user_message(_processor, message):
             if message.content and session.active:
-                await events.transcript("user", str(uuid4()), message.content)
+                # Pipecat emits this for aggregated TranscriptionFrames, not LLMMessagesAppendFrame.
+                await events.transcript("user", str(uuid4()), message.content, microphone=True)
+
+        @user.event_handler("on_user_turn_started")
+        async def user_started(_processor, _strategy):
+            nonlocal user_speaking
+            user_speaking = True
+
+        @user.event_handler("on_user_turn_stopped")
+        async def user_stopped(_processor, _strategy, _message):
+            nonlocal user_speaking
+            user_speaking = False
 
         @assistant.event_handler("on_assistant_turn_stopped")
         async def assistant_message(_processor, message):

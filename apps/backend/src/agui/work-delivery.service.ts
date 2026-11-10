@@ -4,6 +4,7 @@ import {
   WorkRetryBindingSchema,
   type DeliveryResult,
   type PreparedWorkIntent,
+  type SessionRef,
   type WorkIntakeEnvelope,
   type WorkRetryBinding,
   type VoiceChatRef,
@@ -105,9 +106,14 @@ export class WorkDeliveryService implements OnModuleDestroy {
     return this.repository.readOriginalSender(requestId, actor, assertAccess);
   }
 
-  readVoiceSender(source: VoiceChatRef, requestId: string, assertAccess: WorkGuard<ReceiverScope>) {
+  readVoiceSender(
+    source: VoiceChatRef,
+    requestId: string,
+    assertAccess: WorkGuard<ReceiverScope>,
+    origin?: SessionRef,
+  ) {
     this.admit();
-    return this.repository.readVoiceSender(source, requestId, assertAccess);
+    return this.repository.readVoiceSender(source, requestId, assertAccess, origin);
   }
 
   statusForCaller(scope: ReceiverScope, assertAccess: WorkGuard<ReceiverScope>, absence?: VerifiedOriginal) {

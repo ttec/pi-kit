@@ -6,6 +6,8 @@ import {
   type GetChatHistoryReply,
   type VoiceHostSessionEvent,
   type VoiceProfileHostMessage,
+  type VoiceProfileWorkFeedback,
+  type VoiceProfileWorkContext,
   type VoiceSessionBootstrap,
   type VoiceSubmitTextResult,
 } from '@pi-kit/protocol';
@@ -84,6 +86,11 @@ export class PipecatLiveAdapter implements VoiceLiveAdapter {
     return this.request({ v: 1, kind: 'input', callId: randomUUID(), input }, 'applied');
   }
 
+  workFeedback(feedback: VoiceProfileWorkFeedback, context?: VoiceProfileWorkContext): Promise<void> {
+    if (this.ending) return Promise.resolve();
+    return this.send({ v: 1, kind: 'workFeedback', feedback, ...(context?.length ? { context } : {}) });
+  }
+
   flush(input: Parameters<VoiceLiveAdapter['flush']>[0]): Promise<unknown> {
     this.ending = true;
     return this.request({ v: 1, kind: 'flush', callId: randomUUID(), ...input }, 'flushed');
@@ -126,9 +133,16 @@ export class PipecatLiveAdapter implements VoiceLiveAdapter {
     const message = VoiceProfileSidecarMessageSchema.parse(value);
     this.host.assertCurrent(true);
     switch (message.kind) {
+      case 'workReadbackSent':
+        this.host.workReadbackSent?.(message.readbackId);
+        return;
+      case 'microphoneFinal':
       case 'event': {
         if (message.event.type === 'inputApplied') throw new Error('Unsolicited profile input receipt.');
-        const receipt = this.host.event(message.event);
+        const receipt =
+          message.kind === 'microphoneFinal' && this.host.microphoneFinal
+            ? this.host.microphoneFinal(message.event)
+            : this.host.event(message.event);
         if (
           message.event.type === 'transcriptUpdated' &&
           message.event.payload.phase === 'final' &&

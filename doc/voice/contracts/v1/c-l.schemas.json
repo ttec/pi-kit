@@ -2874,6 +2874,120 @@
               {
                 "additionalProperties": false,
                 "properties": {
+                  "context": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "role": { "enum": ["user", "assistant"], "type": "string" },
+                        "text": { "maxLength": 300, "minLength": 1, "type": "string" }
+                      },
+                      "required": ["role", "text"],
+                      "type": "object"
+                    },
+                    "maxItems": 4,
+                    "type": "array"
+                  },
+                  "feedback": {
+                    "oneOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "message": { "maxLength": 1500, "minLength": 1, "type": "string" },
+                          "readbackId": {
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                            "type": "string"
+                          },
+                          "status": { "const": "readback", "type": "string" }
+                        },
+                        "required": ["status", "message"],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "status": { "const": "completed", "type": "string" },
+                          "summary": { "maxLength": 500, "type": "string" },
+                          "threadRef": { "$ref": "#/$defs/VoiceThreadRef" },
+                          "title": { "maxLength": 200, "minLength": 1, "type": "string" }
+                        },
+                        "required": ["status", "threadRef", "title", "summary"],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "status": { "const": "failed", "type": "string" },
+                          "summary": { "maxLength": 500, "type": "string" },
+                          "threadRef": { "$ref": "#/$defs/VoiceThreadRef" },
+                          "title": { "maxLength": 200, "minLength": 1, "type": "string" }
+                        },
+                        "required": ["status", "threadRef", "title", "summary"],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "questions": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "number": { "exclusiveMinimum": 0, "maximum": 9007199254740991, "type": "integer" },
+                                "options": {
+                                  "items": { "maxLength": 120, "minLength": 1, "type": "string" },
+                                  "maxItems": 12,
+                                  "minItems": 1,
+                                  "type": "array"
+                                },
+                                "text": { "maxLength": 500, "type": "string" }
+                              },
+                              "required": ["number", "text"],
+                              "type": "object"
+                            },
+                            "maxItems": 4,
+                            "minItems": 1,
+                            "type": "array"
+                          },
+                          "status": { "const": "inputNeeded", "type": "string" },
+                          "threadRef": { "$ref": "#/$defs/VoiceThreadRef" },
+                          "title": { "maxLength": 200, "minLength": 1, "type": "string" }
+                        },
+                        "required": ["status", "threadRef", "title", "questions"],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "outcome": {
+                            "enum": [
+                              "done",
+                              "queued",
+                              "delivered",
+                              "unavailable",
+                              "ambiguous",
+                              "unknown",
+                              "placementPending",
+                              "answered"
+                            ],
+                            "type": "string"
+                          },
+                          "status": { "const": "command", "type": "string" },
+                          "title": { "maxLength": 200, "minLength": 1, "type": "string" }
+                        },
+                        "required": ["status", "outcome"],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "kind": { "const": "workFeedback", "type": "string" },
+                  "v": { "const": 1, "type": "number" }
+                },
+                "required": ["v", "kind", "feedback"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
                   "callId": {
                     "format": "uuid",
                     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
@@ -3654,6 +3768,120 @@
               {
                 "additionalProperties": false,
                 "properties": {
+                  "context": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "role": { "enum": ["user", "assistant"], "type": "string" },
+                        "text": { "maxLength": 300, "minLength": 1, "type": "string" }
+                      },
+                      "required": ["role", "text"],
+                      "type": "object"
+                    },
+                    "maxItems": 4,
+                    "type": "array"
+                  },
+                  "feedback": {
+                    "oneOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "message": { "maxLength": 1500, "minLength": 1, "type": "string" },
+                          "readbackId": {
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                            "type": "string"
+                          },
+                          "status": { "const": "readback", "type": "string" }
+                        },
+                        "required": ["status", "message"],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "status": { "const": "completed", "type": "string" },
+                          "summary": { "maxLength": 500, "type": "string" },
+                          "threadRef": { "$ref": "#/$defs/VoiceThreadRef" },
+                          "title": { "maxLength": 200, "minLength": 1, "type": "string" }
+                        },
+                        "required": ["status", "threadRef", "title", "summary"],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "status": { "const": "failed", "type": "string" },
+                          "summary": { "maxLength": 500, "type": "string" },
+                          "threadRef": { "$ref": "#/$defs/VoiceThreadRef" },
+                          "title": { "maxLength": 200, "minLength": 1, "type": "string" }
+                        },
+                        "required": ["status", "threadRef", "title", "summary"],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "questions": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "number": { "exclusiveMinimum": 0, "maximum": 9007199254740991, "type": "integer" },
+                                "options": {
+                                  "items": { "maxLength": 120, "minLength": 1, "type": "string" },
+                                  "maxItems": 12,
+                                  "minItems": 1,
+                                  "type": "array"
+                                },
+                                "text": { "maxLength": 500, "type": "string" }
+                              },
+                              "required": ["number", "text"],
+                              "type": "object"
+                            },
+                            "maxItems": 4,
+                            "minItems": 1,
+                            "type": "array"
+                          },
+                          "status": { "const": "inputNeeded", "type": "string" },
+                          "threadRef": { "$ref": "#/$defs/VoiceThreadRef" },
+                          "title": { "maxLength": 200, "minLength": 1, "type": "string" }
+                        },
+                        "required": ["status", "threadRef", "title", "questions"],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "outcome": {
+                            "enum": [
+                              "done",
+                              "queued",
+                              "delivered",
+                              "unavailable",
+                              "ambiguous",
+                              "unknown",
+                              "placementPending",
+                              "answered"
+                            ],
+                            "type": "string"
+                          },
+                          "status": { "const": "command", "type": "string" },
+                          "title": { "maxLength": 200, "minLength": 1, "type": "string" }
+                        },
+                        "required": ["status", "outcome"],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "kind": { "const": "workFeedback", "type": "string" },
+                  "v": { "const": 1, "type": "number" }
+                },
+                "required": ["v", "kind", "feedback"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
                   "callId": {
                     "format": "uuid",
                     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
@@ -4239,6 +4467,61 @@
                   "v": { "const": 1, "type": "number" }
                 },
                 "required": ["v", "kind", "event"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "event": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "eventId": {
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                        "type": "string"
+                      },
+                      "payload": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "phase": { "const": "final", "type": "string" },
+                          "revision": { "maximum": 9007199254740991, "minimum": 1, "type": "integer" },
+                          "role": { "const": "user", "type": "string" },
+                          "text": { "maxLength": 65536, "minLength": 0, "type": "string" },
+                          "utteranceId": {
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                            "type": "string"
+                          }
+                        },
+                        "required": ["utteranceId", "revision", "text", "phase", "role"],
+                        "type": "object"
+                      },
+                      "seq": { "maximum": 9007199254740991, "minimum": 1, "type": "integer" },
+                      "session": { "$ref": "#/$defs/SessionRef" },
+                      "type": { "const": "transcriptUpdated", "type": "string" },
+                      "v": { "const": 1, "type": "number" }
+                    },
+                    "required": ["v", "eventId", "session", "seq", "type", "payload"],
+                    "type": "object"
+                  },
+                  "kind": { "const": "microphoneFinal", "type": "string" },
+                  "v": { "const": 1, "type": "number" }
+                },
+                "required": ["v", "kind", "event"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": { "const": "workReadbackSent", "type": "string" },
+                  "readbackId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "v": { "const": 1, "type": "number" }
+                },
+                "required": ["v", "kind", "readbackId"],
                 "type": "object"
               },
               {
@@ -4915,6 +5198,61 @@
                   "v": { "const": 1, "type": "number" }
                 },
                 "required": ["v", "kind", "event"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "event": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "eventId": {
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                        "type": "string"
+                      },
+                      "payload": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "phase": { "const": "final", "type": "string" },
+                          "revision": { "maximum": 9007199254740991, "minimum": 1, "type": "integer" },
+                          "role": { "const": "user", "type": "string" },
+                          "text": { "maxLength": 65536, "minLength": 0, "type": "string" },
+                          "utteranceId": {
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                            "type": "string"
+                          }
+                        },
+                        "required": ["utteranceId", "revision", "text", "phase", "role"],
+                        "type": "object"
+                      },
+                      "seq": { "maximum": 9007199254740991, "minimum": 1, "type": "integer" },
+                      "session": { "$ref": "#/$defs/SessionRef" },
+                      "type": { "const": "transcriptUpdated", "type": "string" },
+                      "v": { "const": 1, "type": "number" }
+                    },
+                    "required": ["v", "eventId", "session", "seq", "type", "payload"],
+                    "type": "object"
+                  },
+                  "kind": { "const": "microphoneFinal", "type": "string" },
+                  "v": { "const": 1, "type": "number" }
+                },
+                "required": ["v", "kind", "event"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": { "const": "workReadbackSent", "type": "string" },
+                  "readbackId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "v": { "const": 1, "type": "number" }
+                },
+                "required": ["v", "kind", "readbackId"],
                 "type": "object"
               },
               {

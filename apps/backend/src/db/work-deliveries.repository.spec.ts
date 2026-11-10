@@ -204,6 +204,13 @@ describe('durable work register', () => {
     voice.sessions.recover();
     expect(voice.sessions.status(voice.ref)).toMatchObject({ state: 'failed' });
     expect(f.repository.readVoiceSender(other.ref, requestId, () => true)).toBeUndefined();
+    expect(f.repository.readVoiceSender(voice.ref, requestId, () => true, authority.session)).toBe(original.callerId);
+    expect(
+      f.repository.readVoiceSender(voice.ref, requestId, () => true, {
+        ...authority.session,
+        generation: authority.session.generation + 1,
+      }),
+    ).toBeUndefined();
     expect(
       f.repository.readVoiceSender(voice.ref, requestId, ({ threadRef: exact }) => {
         expect(exact).toEqual(threadRef);

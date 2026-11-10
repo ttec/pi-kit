@@ -164,6 +164,7 @@ export class VoiceHistoryRepository {
             revision,
             messageId: row.message_id,
             historySeq: prior.history_seq,
+            ...(event ? { freshFinal: update.phase === 'final' && prior.final_json === null } : {}),
           };
         })
         .immediate(),

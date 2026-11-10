@@ -1,5 +1,6 @@
 import {
   Injectable,
+  Inject,
   ServiceUnavailableException,
   ConflictException,
   ForbiddenException,
@@ -9,7 +10,9 @@ import {
 import { randomUUID } from 'node:crypto';
 import type { Request } from 'express';
 import { z } from 'zod';
+import type { Subscription } from 'rxjs';
 import {
+  redact,
   GetChatHistoryCallSchema,
   GetChatHistoryReplySchema,
   VoiceSessionBootstrapSchema,
@@ -29,12 +32,16 @@ import {
   VoiceHostSessionEventSchema,
   VoiceProfileWorkReadCallSchema,
   VoiceProfileWorkReadReplySchema,
+  VoiceProfileWorkFeedbackSchema,
+  VoiceMicrophoneFinalEventSchema,
   VoiceRoutingPeerCallSchema,
   type VoiceHostSessionEvent,
   type SessionRef,
   type HistoryPage,
   type VoiceChatRef,
   type VoicePluginConfigSnapshot,
+  type VoiceProfileWorkFeedback,
+  type VoiceProfileWorkContext,
 } from '@pi-kit/protocol';
 import {
   VoiceSessionRepository,
@@ -63,6 +70,16 @@ import { VoiceRoutingPeer } from './voice-routing-peer.service';
 import { WorkRoutingService } from './work-routing.service';
 import { VoicePluginRegistry } from './plugin-registry';
 import { VoiceSurfaceService, type VoiceSurface } from './voice-surface.service';
+import { VoiceWorkActions } from './voice-work-actions.service';
+import { parseVoiceWorkIntent } from './voice-work-intent';
+import { VoiceConfirmedActions } from './voice-confirmed-actions.service';
+import { parseConfirmedVoiceIntent, spokenConfirmation } from './voice-confirmed-intent';
+import { AguiService } from '../agui/agui.service';
+import { WorkDeliveryService } from '../agui/work-delivery.service';
+import { WorkDeliveryHost } from '../agui/work-delivery-host';
+import type { TrackedWorkQuestion, TrackedWorkResult, TrackedWorkRunRef } from '../agui/tracked-work-result';
+import { ThreadsRepository } from '../db/threads.repository';
+import { RedactionService } from '../db/redaction.service';
 
 type Start = z.infer<typeof VoiceLiveStartSchema>;
 class LiveRuntimeError extends Error {
@@ -74,6 +91,10 @@ const flushSchema = z.strictObject({
   checkpoint: VoiceSavePluginStateParamsSchema,
   finish: VoiceFinishSessionParamsSchema,
 });
+const workAnswer =
+  /^(?:answer|antwort)(?:\s+(?:(?:work question|question|frage)\s+)?([1-9][0-9]*|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|eins|zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn|elf|zwölf))?(?:\s*:\s*|\s+(?:with|is|mit|lautet)\s+)(\S[\s\S]*)$/iu;
+const englishQuestionNumbers = 'one two three four five six seven eight nine ten eleven twelve'.split(' ');
+const germanQuestionNumbers = 'eins zwei drei vier fünf sechs sieben acht neun zehn elf zwölf'.split(' ');
 interface Runtime {
   authority: VoicePluginAuthority;
   surface: VoiceSurface;
@@ -90,6 +111,12 @@ interface Runtime {
   pending: Set<Promise<unknown>>;
   heartbeat?: { seq: number; eventId: string };
   hostSeq: number;
+  workActive: boolean;
+  nextQuestion: number;
+  questions: Map<number, TrackedWorkRunRef & TrackedWorkQuestion>;
+  announcedWorkRuns: Set<string>;
+  workContext: VoiceProfileWorkContext;
+  workReadback?: { id: string; turnId: string };
 }
 interface SurfaceReservation {
   surface: VoiceSurface;
@@ -114,6 +141,7 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
   private readonly starts = new Map<string, Promise<unknown>>();
   private timer?: ReturnType<typeof setInterval>;
   private ready = false;
+  private workResults?: Subscription;
 
   constructor(
     private readonly sessions: VoiceSessionRepository,
@@ -134,12 +162,20 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
     private readonly routing: WorkRoutingService,
     private readonly routingPeer: VoiceRoutingPeer,
     private readonly workProposals?: VoiceWorkProposals,
+    @Inject(VoiceWorkActions) private readonly workActions?: Pick<VoiceWorkActions, 'execute'>,
+    private readonly agui?: AguiService,
+    private readonly workDelivery?: WorkDeliveryService,
+    private readonly deliveryHost?: WorkDeliveryHost,
+    private readonly threads?: ThreadsRepository,
+    private readonly confirmedActions?: VoiceConfirmedActions,
+    private readonly redaction?: RedactionService,
   ) {}
 
   onModuleInit(): void {
     this.sessions.recover();
     this.historyRecords.discardTerminalReservations();
     this.ready = true;
+    this.workResults = this.agui?.trackedWorkResults$.subscribe((result) => this.routeWorkResult(result));
     this.timer = setInterval(() => this.maintain(), 250);
     this.timer.unref();
   }
@@ -285,6 +321,8 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
       const stored = this.records.submitText(runtime.authority, input.call.params);
       const claim = this.records.claimApplication(runtime.authority, stored.inputId);
       if (claim.claimed) {
+        this.rememberWorkContext(runtime, 'user', input.call.params.text);
+        this.dispatchWorkTurn(runtime, { id: `input:${stored.inputId}`, text: input.call.params.text });
         this.notify(runtime, 'textAccepted', {
           inputId: stored.inputId,
           messageId: stored.messageId,
@@ -396,6 +434,11 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
       revoke: new Set(),
       pending: new Set(),
       hostSeq: 0,
+      workActive: false,
+      nextQuestion: 0,
+      questions: new Map(),
+      announcedWorkRuns: new Set(),
+      workContext: [],
     };
     this.runtimes.set(session.sessionId, runtime);
     const boot = Promise.resolve().then(async () => {
@@ -460,6 +503,14 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
         this.endRuntime(runtime, 'failure');
       },
       event: (value: unknown) => this.event(runtime, value),
+      microphoneFinal: (value: unknown) => this.event(runtime, VoiceMicrophoneFinalEventSchema.parse(value), true),
+      workReadbackSent: (id: string) => {
+        const readback = runtime.workReadback;
+        if (readback?.id !== id) return;
+        this.assertRuntime(runtime);
+        runtime.workReadback = undefined;
+        this.confirmedActions?.noteReadbackSent(this.runtimeLease(runtime), readback.turnId);
+      },
       beginCheckpoint: (writeId: string) => this.beginCheckpoint(runtime, writeId),
       history: async (call: Parameters<VoiceLiveHost['history']>[0]) => {
         const reply = await this.readHistory(runtime, call);
@@ -488,7 +539,7 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  private event(runtime: Runtime, value: unknown) {
+  private event(runtime: Runtime, value: unknown, microphone = false) {
     this.assertRuntime(runtime, true);
     const event = VoicePluginSessionEventSchema.parse(value);
     if (!sameVoiceSession(event.session, runtime.authority.session)) throw new VoiceWriteRejected('stale');
@@ -507,6 +558,17 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
       return result;
     }
     const result = this.records.acceptRecordEvent(runtime.authority, event);
+    if (microphone && event.type === 'transcriptUpdated' && 'freshFinal' in result && result.freshFinal) {
+      this.dispatchWorkTurn(runtime, { id: `microphone:${event.payload.utteranceId}`, text: event.payload.text });
+    }
+    if (
+      event.type === 'transcriptUpdated' &&
+      'freshFinal' in result &&
+      result.freshFinal &&
+      (event.payload.role === 'assistant' || !event.payload.inputId)
+    ) {
+      this.rememberWorkContext(runtime, event.payload.role, event.payload.text);
+    }
     if (event.type === 'transcriptUpdated' && event.payload.phase === 'final')
       this.notify(runtime, 'transcriptStored', {
         utteranceId: event.payload.utteranceId,
@@ -515,6 +577,199 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
         historySeq: result.historySeq,
       });
     return result;
+  }
+
+  private dispatchWorkTurn(runtime: Runtime, turn: { id: string; text: string }): void {
+    const answer = workAnswer.exec(turn.text.trim());
+    const intent = parseVoiceWorkIntent(turn.text);
+    const confirmed = parseConfirmedVoiceIntent(turn.text) || spokenConfirmation(turn.text);
+    if ((!intent && !answer && !confirmed) || runtime.ending || this.hasSecret(runtime, turn.text)) return;
+    if (!runtime.adapter?.workFeedback) return;
+    if (runtime.workActive) {
+      this.publishWorkFeedback(runtime, { status: 'command', outcome: 'unavailable' });
+      return;
+    }
+    const lease = this.runtimeLease(runtime);
+    const controller = new AbortController();
+    const unlisten = lease.onRevoke(() => controller.abort());
+    runtime.workActive = true;
+    const run = async () => {
+      if (confirmed) {
+        runtime.workReadback = undefined;
+        const result = await this.confirmedActions?.handle(lease, controller.signal, turn, {
+          allowConfirmation: runtime.config.pluginId === 'pipecat' && runtime.config.profileId === 'modular',
+        });
+        if (!result) return;
+        const exact = this.workDisplayText(runtime, result.message, 1500) === result.message;
+        const readbackId = exact && result.status === 'confirmationRequired' ? randomUUID() : undefined;
+        if (readbackId) runtime.workReadback = { id: readbackId, turnId: turn.id };
+        this.publishWorkFeedback(runtime, {
+          status: 'readback',
+          message: exact ? result.message : 'Use Pi-Kit to review this work action.',
+          ...(readbackId ? { readbackId } : {}),
+        });
+        return;
+      }
+      if (answer) {
+        await this.answerWorkQuestion(runtime, answer, controller.signal);
+        return;
+      }
+      if (!this.workActions) return;
+      const result = await this.workActions.execute(lease, controller.signal, turn, intent?.op);
+      if (result.status === 'instructionRequired') return;
+      const title = result.title && this.workDisplayText(runtime, result.title, 200);
+      const delivery = result.delivery?.status;
+      const outcome =
+        result.status === 'done' && delivery
+          ? ({ queued: 'queued', visible: 'delivered', unknown: 'unknown', failed: 'unavailable' } as const)[delivery]
+          : result.status;
+      this.publishWorkFeedback(runtime, {
+        status: 'command',
+        outcome,
+        ...(title ? { title } : {}),
+      });
+    };
+    this.track(
+      runtime,
+      Promise.resolve()
+        .then(run)
+        .catch(() => {
+          this.publishWorkFeedback(runtime, { status: 'command', outcome: 'unavailable' });
+        })
+        .finally(() => {
+          runtime.workActive = false;
+          unlisten();
+        }),
+    );
+  }
+
+  private async answerWorkQuestion(runtime: Runtime, answer: RegExpExecArray, signal: AbortSignal): Promise<void> {
+    const label = answer[1]?.toLowerCase();
+    const number = label
+      ? Number(label) || Math.max(englishQuestionNumbers.indexOf(label), germanQuestionNumbers.indexOf(label)) + 1
+      : runtime.questions.size === 1
+        ? runtime.questions.keys().next().value
+        : undefined;
+    const question = number && runtime.questions.get(number);
+    if (!question || !this.agui) {
+      this.publishWorkFeedback(runtime, {
+        status: 'command',
+        outcome: runtime.questions.size > 1 && !answer[1] ? 'ambiguous' : 'unavailable',
+      });
+      return;
+    }
+    const value = answer[2];
+    if (value.length > 2000 || (question.answer.type === 'select' && !question.answer.options.includes(value))) {
+      this.publishWorkFeedback(runtime, { status: 'command', outcome: 'unavailable' });
+      return;
+    }
+    const assertAccess = () => {
+      if (!this.ownsWorkResult(runtime, question)) throw new VoiceWriteRejected('stale');
+    };
+    const accepted = await this.agui.resumeTrackedWork({ ...question, value }, signal, assertAccess);
+    if (accepted && number) runtime.questions.delete(number);
+    this.publishWorkFeedback(runtime, { status: 'command', outcome: accepted ? 'answered' : 'unavailable' });
+  }
+
+  private routeWorkResult(result: TrackedWorkResult): void {
+    for (const runtime of this.runtimes.values()) {
+      if (
+        !runtime.adapter?.workFeedback ||
+        runtime.announcedWorkRuns.has(result.runId) ||
+        !this.ownsWorkResult(runtime, result)
+      )
+        continue;
+      if (runtime.announcedWorkRuns.size === 128) {
+        const oldest = runtime.announcedWorkRuns.values().next().value;
+        if (oldest) runtime.announcedWorkRuns.delete(oldest);
+      }
+      runtime.announcedWorkRuns.add(result.runId);
+      const row = this.threads?.get(result.threadRef.threadId);
+      const title = this.workDisplayText(runtime, row?.title || 'Work thread', 200) || 'Work thread';
+      for (const [number, question] of runtime.questions) {
+        if (question.requestId === result.requestId) runtime.questions.delete(number);
+      }
+      if (result.status === 'inputNeeded') {
+        const questions = [];
+        for (const question of result.questions) {
+          const options = question.answer.type === 'select' ? question.answer.options : undefined;
+          if (options?.some((value) => this.workDisplayText(runtime, value, 120) !== value)) continue;
+          if (runtime.questions.size >= 12) break;
+          const number = ++runtime.nextQuestion;
+          runtime.questions.set(number, { ...result, ...question });
+          questions.push({
+            number,
+            text: this.workDisplayText(runtime, question.text, 500),
+            ...(options ? { options } : {}),
+          });
+        }
+        if (questions.length)
+          this.publishWorkFeedback(runtime, { status: result.status, threadRef: result.threadRef, title, questions });
+      } else {
+        this.publishWorkFeedback(runtime, {
+          status: result.status,
+          threadRef: result.threadRef,
+          title,
+          summary: this.workDisplayText(runtime, result.summary, 500),
+        });
+      }
+    }
+  }
+
+  private ownsWorkResult(runtime: Runtime, result: TrackedWorkRunRef): boolean {
+    try {
+      this.assertRuntime(runtime);
+      this.assertAudioRuntime(runtime);
+      if (!this.deliveryHost?.ownsWorkTarget(result.threadRef)) return false;
+      return !!this.workDelivery?.readVoiceSender(
+        runtime.authority.session.voiceChatRef,
+        result.requestId,
+        ({ threadRef }) => {
+          if (threadRef.instanceId !== result.threadRef.instanceId || threadRef.threadId !== result.threadRef.threadId)
+            throw new VoiceWriteRejected('stale');
+          return true;
+        },
+        runtime.authority.session,
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  private publishWorkFeedback(runtime: Runtime, feedback: VoiceProfileWorkFeedback): void {
+    try {
+      this.assertRuntime(runtime);
+      this.assertAudioRuntime(runtime);
+      const parsed = VoiceProfileWorkFeedbackSchema.safeParse(feedback);
+      if (parsed.success && !this.hasSecret(runtime, parsed.data)) {
+        const context =
+          parsed.data.status === 'completed'
+            ? runtime.workContext.flatMap(({ role, text }) => {
+                const safe = this.workDisplayText(runtime, text, 300);
+                return safe && !this.hasSecret(runtime, safe) ? [{ role, text: safe }] : [];
+              })
+            : undefined;
+        void runtime.adapter?.workFeedback?.(parsed.data, context).catch(() => undefined);
+      }
+    } catch {
+      // Feedback is only admissible while the originating conversation owns the live surface.
+    }
+  }
+
+  private rememberWorkContext(runtime: Runtime, role: 'user' | 'assistant', text: string): void {
+    const safe = this.workDisplayText(runtime, text, 300);
+    if (!safe || this.hasSecret(runtime, safe)) return;
+    if (runtime.workContext.length === 4) runtime.workContext.shift();
+    runtime.workContext.push({ role, text: safe });
+  }
+
+  private hasSecret(runtime: Runtime, value: unknown): boolean {
+    return [...runtime.secrets].some((secret) => containsSecret(value, secret));
+  }
+
+  private workDisplayText(runtime: Runtime, text: string, maxLength: number): string {
+    for (const secret of runtime.secrets) text = text.replaceAll(secret, '[redacted]');
+    return redact(text, this.redaction?.extraPatterns()).slice(0, maxLength);
   }
 
   private beginCheckpoint(runtime: Runtime, writeId: string) {
@@ -871,6 +1126,7 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
 
   async onModuleDestroy(): Promise<void> {
     this.ready = false;
+    this.workResults?.unsubscribe();
     this.surfaces.stop();
     if (this.timer) clearInterval(this.timer);
     for (const reservation of this.reservations.values()) this.abandonAdmission(reservation);
