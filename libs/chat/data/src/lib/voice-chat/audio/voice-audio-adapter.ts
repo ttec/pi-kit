@@ -243,6 +243,7 @@ export class BrowserVoiceAudio {
           }
         },
         clearPlayback: () => attempt.playback?.clear(),
+        finishPlayback: () => attempt.playback?.finishSegment(),
         dropped: (count) => {
           counters.droppedFrames += count;
         },

@@ -1,22 +1,35 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
 import {
   VOICE_AUDIO_LIMITS,
+  VOICE_PROFILE_LIMITS,
   VoiceAudioConnectionSchema,
+  VoiceAudioHandshakeSchema,
   VoiceSidecarAudioBindingSchema,
   VoiceSidecarAudioControlSchema,
   VoiceSidecarPairedConnectionSchema,
   VoiceSidecarPairingHandshakeSchema,
+  VoiceSidecarProfileBindingSchema,
+  type SessionRef,
   type VoiceAudioConnection,
+  type VoiceSidecarProfileBinding,
   type VoiceAudioHandshake,
   type VoiceSidecarAudioBinding,
   type VoiceSidecarPairedConnection,
 } from '@pi-kit/protocol';
 import { AudioCredit, AudioSocket, audioText, connectSidecarSocket } from './audio-socket';
 
-const { firstControlBytes, firstControlDeadlineMs, maxFrameBytes, pairingProof, sidecarAudio, streamControl } =
-  VOICE_AUDIO_LIMITS;
+const {
+  profile,
+  grantBytes,
+  firstControlBytes,
+  firstControlDeadlineMs,
+  maxFrameBytes,
+  pairingProof,
+  sidecarAudio,
+  streamControl,
+} = VOICE_AUDIO_LIMITS;
 
 function reply(socket: AudioSocket, signal: AbortSignal): Promise<unknown> {
   return new Promise((resolve, reject) => {
@@ -55,13 +68,17 @@ function waitForAttempt(write: Promise<void>, attempt: AbortSignal): Promise<voi
   });
 }
 
+type SidecarBinding = VoiceSidecarAudioBinding | VoiceSidecarProfileBinding;
+const bindingId = (binding: SidecarBinding) =>
+  'audio' in binding ? binding.audio.connectionId : binding.profileConnectionId;
+
 export class PairedAudioSidecar {
   private readonly replies = new AudioCredit(streamControl.messageBurst, streamControl.messagesPerSecond);
   private readonly writes = new AudioCredit(streamControl.messageBurst, streamControl.messagesPerSecond);
   private writing: Promise<void> = Promise.resolve();
   private queued = 0;
-  private readonly acknowledgements = new Map<string, { binding: VoiceSidecarAudioBinding; accept(): void }>();
-  private readonly retiredBindings = new Map<string, VoiceSidecarAudioBinding>();
+  private readonly acknowledgements = new Map<string, { binding: SidecarBinding; accept(): void }>();
+  private readonly retiredBindings = new Map<string, SidecarBinding>();
   private bindingCount = 0;
 
   static async pair(endpoint: string, processStartId: string, code: string, signal: AbortSignal) {
@@ -102,8 +119,10 @@ export class PairedAudioSidecar {
   ) {
     control.listen((raw, binary) => {
       if (!this.replies.spend(1)) throw new Error('Sidecar control rate exceeded.');
-      const ack = VoiceSidecarAudioBindingSchema.parse(audioText(raw, binary));
-      const id = ack.audio.connectionId;
+      const value = audioText(raw, binary);
+      const audio = VoiceSidecarAudioBindingSchema.safeParse(value);
+      const ack = audio.success ? audio.data : VoiceSidecarProfileBindingSchema.parse(value);
+      const id = bindingId(ack);
       const pending = this.acknowledgements.get(id);
       const expected = pending?.binding ?? this.retiredBindings.get(id);
       if (!expected || !isDeepStrictEqual(ack, expected)) throw new Error('Unexpected sidecar audio acknowledgement.');
@@ -185,14 +204,81 @@ export class PairedAudioSidecar {
     }
   }
 
+  async openProfile(session: SessionRef, signal: AbortSignal, current: () => void): Promise<AudioSocket> {
+    const profileConnectionId = randomUUID();
+    const grant = randomBytes(grantBytes).toString('hex');
+    const binding = VoiceSidecarProfileBindingSchema.parse({ paired: this.paired, session, profileConnectionId });
+    const handshake = VoiceAudioHandshakeSchema.parse({ kind: 'redeemAudioGrant', grant });
+    const preparation = AbortSignal.any([signal, this.signal, AbortSignal.timeout(sidecarAudio.pendingLifetimeMs)]);
+    let acknowledgement: Promise<void> | undefined;
+    let announced = false;
+    let socket: AudioSocket | undefined;
+    try {
+      const write = this.sendControl(
+        { kind: 'bindProfile', binding, handshake },
+        () => {
+          current();
+          if (this.bindingCount >= sidecarAudio.identitiesPerProcess)
+            throw new Error('Sidecar identity capacity exhausted.');
+          this.bindingCount++;
+          announced = true;
+          acknowledgement = this.expectBinding(binding, preparation);
+          void acknowledgement.catch(() => undefined);
+        },
+        preparation,
+      );
+      await waitForAttempt(write, preparation);
+      await acknowledgement;
+      current();
+      preparation.throwIfAborted();
+      const endpoint = this.paired.endpoint.replace(/\/control$/, '/profile/' + profileConnectionId);
+      const maxPayload = VOICE_PROFILE_LIMITS.frameBytes;
+      socket = await connectSidecarSocket(
+        endpoint,
+        maxPayload,
+        preparation,
+        (response, nonce) => {
+          const proof = response.headersDistinct[profile.proofHeader];
+          if (proof?.length !== 1 || !/^[a-f0-9]{64}$/.test(proof[0])) return false;
+          const expected = createHmac('sha256', Buffer.from(grant, 'hex'))
+            .update([profile.proofDomain, endpoint, this.paired.backendConnectionId, nonce].join('\n'), 'utf8')
+            .digest();
+          return timingSafeEqual(expected, Buffer.from(proof[0], 'hex'));
+        },
+        maxPayload + 256,
+      );
+      const retire = () => {
+        if (!this.signal.aborted)
+          void this.sendControl({ kind: 'retireProfile', profileConnectionId }).catch(() => this.close());
+      };
+      socket.signal.addEventListener('abort', retire, { once: true });
+      announced = false;
+      const [value] = await Promise.all([
+        reply(socket, preparation),
+        socket.write([JSON.stringify(handshake)], current),
+      ]);
+      if (!isDeepStrictEqual(VoiceSidecarProfileBindingSchema.parse(value), binding))
+        throw new Error('Sidecar profile identity mismatch.');
+      preparation.throwIfAborted();
+      current();
+      socket.assertCurrent();
+      return socket;
+    } catch (error) {
+      socket?.close();
+      if (announced && !this.signal.aborted)
+        void this.sendControl({ kind: 'retireProfile', profileConnectionId }).catch(() => this.close());
+      throw error;
+    }
+  }
+
   retire(connectionId: string): void {
     if (!this.signal.aborted) void this.sendControl({ kind: 'retireAudio', connectionId }).catch(() => this.close());
   }
 
-  private expectBinding(binding: VoiceSidecarAudioBinding, deadline: AbortSignal): Promise<void> {
+  private expectBinding(binding: SidecarBinding, deadline: AbortSignal): Promise<void> {
     return new Promise((resolve, reject) => {
       const signal = AbortSignal.any([deadline, this.signal]);
-      const { connectionId } = binding.audio;
+      const connectionId = bindingId(binding);
       const fail = () => {
         if (this.acknowledgements.delete(connectionId) && !this.signal.aborted)
           this.retiredBindings.set(connectionId, binding);
@@ -215,7 +301,7 @@ export class PairedAudioSidecar {
     this.assertCurrent();
     const checked = VoiceSidecarAudioControlSchema.parse(command);
     // Reserve room to retire every already-sent admission when new binds fill the queue.
-    const capacity = sidecarAudio.concurrentConnections * (checked.kind === 'retireAudio' ? 2 : 1);
+    const capacity = sidecarAudio.concurrentConnections * (checked.kind.startsWith('retire') ? 2 : 1);
     if (this.queued >= capacity) throw new Error('Sidecar control limit exceeded.');
     const message = JSON.stringify(checked);
     this.queued++;

@@ -1,30 +1,28 @@
-# Local audio echo sidecar
+# Pipecat voice sidecar
 
-The echo process validates the local audio transport with synthetic PCM. Run it from this directory with Python 3.12 in a dedicated virtual environment.
+## Modular voice profile on Windows
+
+Use CPython 3.12 on Windows x64. Create a dedicated virtual environment and install the pinned profile lock. Its header identifies the exact docopt wheel to place in a local wheel directory. The other dependencies are published on PyPI.
 
 ```powershell
-$voiceVenv = Join-Path $env:TEMP 'pi-kit-voice-echo-venv'
+$voiceVenv = Join-Path $env:TEMP 'pi-kit-voice-profiles-venv'
 python -m venv $voiceVenv
-& "$voiceVenv/Scripts/python.exe" -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --only-binary=:all: -r requirements.lock
-& "$voiceVenv/Scripts/python.exe" -B -m voice_transport
+& "$voiceVenv/Scripts/python.exe" -m pip --isolated install --require-hashes --only-binary=:all: --find-links .wheelhouse -r requirements-profiles-win-amd64-py312.lock
+& "$voiceVenv/Scripts/python.exe" -B -m voice_transport --profiles
 ```
 
-On macOS and Linux, create the virtual environment in a temporary directory and use its `bin/python` executable in both commands. The process listens on one assigned `127.0.0.1` port and displays a setup bundle with an endpoint, process-start ID and one-use code. Keep the terminal private. Enter the bundle through the authenticated local desktop pairing action within 60 seconds. The desktop integration owns that action. The scratch test below exercises it against a real backend and process without a user profile.
+Run these commands from this directory. Enter the printed endpoint, process-start ID and one-use code in the local desktop pairing action within 60 seconds. Keep the terminal private. Set up the OpenAI credential in Pi-Kit voice settings and select the modular profile. A lost paired connection requires restarting the process and pairing again. Use Ctrl+C to stop it.
 
-The backend checks a nonce-bound proof of process origin before sending the pairing code on `/control`. Successful pairing keeps one physical control socket open for that process start. For each current live session, the desktop obtains a short-lived grant from the backend and sends it as the first text message on the exact backend stream endpoint. The backend binds and admits a separate physical `/audio` connection on the sidecar. A retired desktop connection requires a fresh grant. A lost control socket requires stopping and launching the sidecar again, then pairing with the new bundle. Use Ctrl+C to stop the process.
+The profile uses OpenAI `gpt-transcribe` for speech recognition, GPT-6 Luna by default for chat and the OpenAI Speech API for synthesis. The Speech API models in the settings are scheduled to stop on 6 January 2027. OpenAI's listed dated GPT-4.1 models are scheduled to stop on 14 January 2027. An unavailable fixed model causes the session to fail and retains the saved configuration. [OpenAI deprecations](https://developers.openai.com/api/docs/deprecations)
 
-The echo process forwards ordered capture back as playback when both directions are negotiated. It validates the generated C-A handshake, binding, header and stream control schemas used by the sidecar. Nested C-0 session references are validated through those generated schemas. Standalone C-0 and unconsumed C-A helpers are disabled. C-P, C-L and C-H artifacts are pinned for future adapters. Provider, chat history, tool, work and delivery operations stay disabled here. The process uses no model credentials or recorded audio.
+The profile resumes from its latest bounded, redacted voice history and accepts reads of its own visible voice conversation. A stored typed input without verified application stays out of the resumed model context. A spoken or typed session still needs field validation with the intended account. The app sends confirmed input and audio to the configured provider.
 
-## Scratch verification
+## Local transport checks
 
-Run the Python contract vectors and real local socket tests from this directory.
+The default entrypoint without `--profiles` runs the echo fixture with the smaller portable `requirements.lock`. It accepts synthetic PCM and uses no provider. The exact pairing and physical audio transport are shared with the profile entrypoint. Local contract and socket checks run from this directory.
 
 ```powershell
 & "$voiceVenv/Scripts/python.exe" -B -m unittest discover -s tests -v
 ```
 
-From `apps/backend`, point `PI_KIT_TEST_PYTHON` at the absolute path of this virtual environment's interpreter. The test launches the sidecar itself and captures its setup bundle in memory.
-
-```powershell
-node ../../node_modules/vitest/vitest.mjs run --config vitest.config.mts --maxWorkers=2 --testTimeout=30000 src/voice/voice-live.service.spec.ts src/voice/audio-relay.spec.ts src/voice/audio-socket.spec.ts src/app/http-body.spec.ts
-```
+The additional profile startup and flush check needs the profile lock and `PI_KIT_TEST_PROFILES=1`. It guards the external network and never submits audio or text to a provider.

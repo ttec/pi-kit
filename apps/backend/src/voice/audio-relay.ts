@@ -12,6 +12,7 @@ import {
   type VoiceAudioCursor,
   type VoiceAudioEpochAdvance,
   type VoiceAudioFrame,
+  type VoiceAudioPlaybackEnd,
   type VoiceAudioStreamControl,
 } from '@pi-kit/protocol';
 import { AudioCredit, AudioSocket, audioText } from './audio-socket';
@@ -30,6 +31,7 @@ const initial = (direction: Direction): VoiceAudioCursor => ({
 interface PendingWrite {
   readonly samples: number;
   readonly bytes: number;
+  readonly discardOnAdvance?: boolean;
   run(): Promise<void>;
 }
 
@@ -66,7 +68,7 @@ class AudioWriteQueue {
 
   clearAudio(): void {
     for (let i = this.entries.length - 1; i >= 0; i--) {
-      if (this.entries[i].samples) this.release(this.entries.splice(i, 1)[0]);
+      if (this.entries[i].samples || this.entries[i].discardOnAdvance) this.release(this.entries.splice(i, 1)[0]);
     }
   }
 
@@ -175,6 +177,33 @@ class AudioFlow {
         this.output = next;
         await this.target.write(marker ? [JSON.stringify(marker), pcm] : [pcm], this.current);
         if (!next || exhausted) this.ended();
+      },
+    });
+  }
+
+  endPlayback(control: VoiceAudioPlaybackEnd, discard: boolean): boolean {
+    const cursor = this.input;
+    if (
+      !cursor ||
+      cursor.direction !== 'playback' ||
+      control.streamEpoch !== cursor.streamEpoch ||
+      control.sequence !== cursor.sequence ||
+      control.sampleOffset !== cursor.sampleOffset
+    )
+      throw new Error('Unexpected playback boundary.');
+    if (discard) return true;
+    return this.queue.offer({
+      samples: 0,
+      bytes: 0,
+      discardOnAdvance: true,
+      run: async () => {
+        this.current();
+        const output = this.output;
+        if (!output || output.streamEpoch !== control.streamEpoch) return;
+        await this.target.write(
+          [JSON.stringify({ ...control, sequence: output.sequence, sampleOffset: output.sampleOffset })],
+          this.current,
+        );
       },
     });
   }
@@ -402,6 +431,12 @@ export class AudioRelay {
       if (control.streamEpoch !== epoch) throw new Error('Audio discontinuity is stale.');
       if (role === 'sidecar') this.claimSidecarTerminal();
       this.discontinuity(control.direction);
+      return;
+    }
+    if (control.kind === 'playbackEnd') {
+      if (role !== 'sidecar' || !this.playback) throw new Error('Invalid playback boundary sender.');
+      if (!this.playback.endPlayback(control, !!this.playbackAdvance && !this.playbackAdvance.ready))
+        this.discontinuity('playback');
       return;
     }
     if (role !== 'desktop' || !this.capture) throw new Error('Invalid physical audio control sender.');

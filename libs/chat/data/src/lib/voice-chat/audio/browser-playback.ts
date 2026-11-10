@@ -18,6 +18,7 @@ export class BrowserVoicePlayback {
   private waitingSamples = 0;
   private scheduled = new Set<ScheduledBlock>();
   private endSample: number | undefined;
+  private primed = false;
   private readonly ceilingSamples: number;
   private readonly reserveStep: number;
   private readonly maxReserve: number;
@@ -47,10 +48,13 @@ export class BrowserVoicePlayback {
     const now = this.nowSample();
     this.prune(now);
     if (this.endSample !== undefined && this.endSample <= now) {
-      this.underruns++;
       this.endSample = undefined;
-      this.reserveSamples = Math.min(this.maxReserve, this.reserveSamples + this.reserveStep);
-      this.resetDelivery();
+      if (this.primed) {
+        this.underruns++;
+        this.primed = false;
+        this.reserveSamples = Math.min(this.maxReserve, this.reserveSamples + this.reserveStep);
+        this.resetDelivery();
+      }
     }
 
     const incoming = pcm.byteLength / VOICE_AUDIO_LIMITS.sampleBytes;
@@ -64,13 +68,17 @@ export class BrowserVoicePlayback {
     this.observeDelivery(now, incoming);
     this.waiting.push(pcm);
     this.waitingSamples += incoming;
-    if (this.endSample === undefined && this.waitingSamples < this.reserveSamples) return true;
+    if (!this.primed && this.waitingSamples < this.reserveSamples) return true;
 
-    this.endSample ??= Math.ceil(this.context.currentTime * this.sampleRateHz);
-    for (const block of this.waiting) this.schedule(block);
-    this.waiting = [];
-    this.waitingSamples = 0;
+    this.drainWaiting();
+    this.primed = true;
     return true;
+  }
+
+  finishSegment(): void {
+    this.drainWaiting();
+    this.primed = false;
+    this.resetDelivery();
   }
 
   clear(): void {
@@ -79,6 +87,7 @@ export class BrowserVoicePlayback {
     this.waiting = [];
     this.waitingSamples = 0;
     this.endSample = undefined;
+    this.primed = false;
     this.resetDelivery();
     for (const { node } of this.scheduled) {
       node.onended = null;
@@ -86,6 +95,15 @@ export class BrowserVoicePlayback {
       node.disconnect();
     }
     this.scheduled.clear();
+  }
+
+  private drainWaiting(): void {
+    if (!this.waiting.length) return;
+    const start = Math.ceil(this.context.currentTime * this.sampleRateHz);
+    this.endSample = Math.max(this.endSample ?? start, start);
+    for (const block of this.waiting) this.schedule(block);
+    this.waiting = [];
+    this.waitingSamples = 0;
   }
 
   private observeDelivery(at: number, samples: number): void {

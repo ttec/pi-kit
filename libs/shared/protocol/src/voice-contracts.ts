@@ -1,3 +1,8 @@
+import {
+  VoiceProfileHostMessageSchema,
+  VoiceProfileSidecarMessageSchema,
+  VOICE_PROFILE_LIMITS,
+} from './voice-profile-transport';
 import { ProjectRefSchema, ThreadRefSchema } from './environments';
 import { VOICE_AUDIO_CONTRACT } from './voice-audio-contract';
 import { VOICE_ROUTING_CONTRACT } from './voice-routing-contract';
@@ -182,7 +187,7 @@ export const VOICE_CONTRACTS = [
   {
     name: 'C-L',
     version: 1,
-    limits: VOICE_SESSION_LIMITS,
+    limits: { ...VOICE_SESSION_LIMITS, profile: VOICE_PROFILE_LIMITS },
     semanticRules: [
       'Authenticate the control connection and bind the surface or plugin, instance, chat, full SessionRef, and generation before accepting events or writes. Event sequence is per sending connection and direction.',
       'The takeover token is an explicit confirmation for the same requesting surface and startId, exact observed SessionRef and statusRevision, and 30-second expiry. Only a start conflict carries the observed current status and may include a challenge for the authorized requesting surface. Only a checkpoint conflict may carry revision context. A reservation grants no new session or audio authority.',
@@ -225,6 +230,8 @@ export const VOICE_CONTRACTS = [
       VoicePluginSessionEvent: VoicePluginSessionEventSchema,
       VoiceHostSessionEvent: VoiceHostSessionEventSchema,
       VoiceSessionBootstrap: VoiceSessionBootstrapSchema,
+      VoiceProfileHostMessage: VoiceProfileHostMessageSchema,
+      VoiceProfileSidecarMessage: VoiceProfileSidecarMessageSchema,
       VoiceSessionWriteGuardRequest: VoiceSessionWriteGuardRequestSchema,
       VoiceSessionWriteGuardResult: VoiceSessionWriteGuardResultSchema,
       VoiceSessionTiming: VoiceSessionTimingSchema,

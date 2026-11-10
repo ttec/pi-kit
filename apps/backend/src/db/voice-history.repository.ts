@@ -211,6 +211,16 @@ export class VoiceHistoryRepository {
     return this.reservedHead(this.database.db, ref.voiceChatId);
   }
 
+  resumeAnchor(input: VoiceChatRef) {
+    const ref = VoiceChatRefSchema.parse(input);
+    this.assertLocalChat(ref);
+    return this.database.db
+      .prepare(
+        'SELECT COALESCE(MAX(history_seq), 0) AS head, CAST(COALESCE(SUM(row_revision), 0) AS TEXT) AS revision FROM voice_history WHERE chat_id = ?',
+      )
+      .get(ref.voiceChatId) as { head: number; revision: string };
+  }
+
   private reservedHead(connection: Database.Database, chatId: string): number {
     return (
       connection

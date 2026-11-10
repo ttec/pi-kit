@@ -2,7 +2,7 @@ import json
 import unittest
 from pathlib import Path
 
-from voice_transport.contracts import AUDIO_SCHEMAS, ContractError, Contracts
+from voice_transport.contracts import AUDIO_SCHEMAS, PROFILE_SCHEMAS, ContractError, Contracts
 from voice_transport.framing import advance_cursor, advance_epoch, decode_frame, encode_frame
 from voice_transport.sidecar import pairing_proof
 
@@ -11,12 +11,13 @@ ARTIFACTS = Path(__file__).resolve().parents[3] / "doc" / "voice" / "contracts" 
 
 
 class ContractTests(unittest.TestCase):
-    def test_published_vectors_for_enabled_audio_shapes(self):
+    def test_published_vectors_for_enabled_shapes(self):
         contracts = Contracts(ARTIFACTS)
         fixtures = json.loads((ARTIFACTS / "fixtures.json").read_text(encoding="utf-8"))
         for fixture in fixtures:
             contract = fixture["contract"]
-            if contract != "C-A" or fixture["schema"] not in AUDIO_SCHEMAS:
+            allowed = AUDIO_SCHEMAS if contract == "C-A" else PROFILE_SCHEMAS.get(contract, ())
+            if fixture["schema"] not in allowed:
                 continue
             with self.subTest(vector=fixture["name"]):
                 if fixture["valid"]:

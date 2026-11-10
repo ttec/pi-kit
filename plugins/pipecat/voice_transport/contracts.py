@@ -14,21 +14,27 @@ DIALECT = "https://json-schema.org/draft/2020-12/schema"
 PINS = {
     "C-0": ("9e2fbe42b5bdc6132852cd042cdd3beef1e59a2923b91bb01e80dd94347ab501",
             "ae178391c3c006b283aa5f7f152c104c9a8b7e2ee713bf1c1637572fce0ce68f"),
-    "C-A": ("057c5c593a94edaf5be4c95efa13e1f9918c531842301033e4bf156b48eebf68",
-            "8c7b90a99fed7ff13043afb5bebabf6ea8492494b3dd2f010d9916a3908582ef"),
+    "C-A": ("704c05bc550acda9cb228c70c9d1a6ffc748f2eca63cf138da8ae0eac8c4c49a",
+            "e4f7aafbee81c426800f767b6a740aa73f65221e421e13271021d086674cd24c"),
     "C-H": ("8605fdd12bf3f82221fd0cb51805e5aabc2de10c1f3a3815f61c3c287e4708f3",
             "6159b98bf375f7923dbfdc1f30e0d5c99090862367fc06c70324664c824d0f21"),
-    "C-L": ("6f49b3647d048e510f30f36d5e0fd0112dd43bd78074e106a0ac46d714514cab",
-            "e20164e06223d49f4c5d19885e3b3e26949aabd586c7195d10961ecbb25d50f1"),
-    "C-P": ("764de049d93e0bbfb1702afd398ad8f7ed68852175e5a53c96ab07bb807922c8",
-            "e71c19592506827853babaa93bfc2194e95a4fd7900ce6d09ca6124c36ee194f"),
+    "C-L": ("0853ce591f288d64d4f673289097ed41e95d23d4f91620cbc78ad922d39fb86d",
+            "e3bdb5f2771c55ff27ddc9b42668f33efee7fa3f24477b00c8444f2e38e3faf7"),
+    "C-P": ("5a8542475bf4d2eb1cd37cbd158ee7fd9c3c34d488c7f1cee1c54b45eaf11852",
+            "09fb27564ae42c11d67d71b65a28b10f24b346fb713a290071d180694b95b64d"),
 }
 AUDIO_SCHEMAS = frozenset({
     "VoiceAudioConnection", "VoiceAudioHandshake", "VoiceAudioHeader", "VoiceAudioStreamControl",
     "VoiceSidecarAudioBinding", "VoiceSidecarAudioControl", "VoiceSidecarPairedConnection",
     "VoiceSidecarPairingBinding", "VoiceSidecarPairingHandshake", "VoiceSidecarPlaybackEpochReady",
-    "VoiceSidecarCaptureEpochReady",
+    "VoiceSidecarCaptureEpochReady", "VoiceSidecarProfileBinding",
 })
+
+
+PROFILE_SCHEMAS = {
+    "C-P": frozenset({"PipecatModularConfig"}),
+    "C-L": frozenset({"VoiceSessionBootstrap", "VoiceProfileHostMessage", "VoiceProfileSidecarMessage"}),
+}
 
 
 class ContractError(ValueError):
@@ -68,9 +74,13 @@ class Contracts:
                 raise ContractError("Unexpected contract bundle.")
             self._bundles[name] = bundle
         self.audio_limits = self._bundles["C-A"]["limits"]
+        self.profile_limits = self._bundles["C-L"]["limits"].get("profile", {})
+        self.live_limits = self._bundles["C-L"]["limits"]
+        self.history_limits = self._bundles["C-H"]["limits"]
 
     def validate(self, contract, schema, value, *, version=1):
-        if type(version) is not int or version != 1 or contract != "C-A" or schema not in AUDIO_SCHEMAS:
+        allowed = AUDIO_SCHEMAS if contract == "C-A" else PROFILE_SCHEMAS.get(contract, ())
+        if type(version) is not int or version != 1 or schema not in allowed:
             raise ContractError("Unsupported contract boundary.")
         key = (contract, schema)
         if key not in self._validators:
@@ -81,10 +91,67 @@ class Contracts:
         try:
             json.dumps(value, ensure_ascii=False, allow_nan=False).encode("utf-8")
             self._validators[key].validate(value)
-            self._audio_semantics(schema, value)
+            if contract == "C-A":
+                self._audio_semantics(schema, value)
+            elif contract == "C-L":
+                self._profile_semantics(schema, value)
         except (UnicodeError, ValueError, ValidationError, RecursionError, TypeError):
             raise ContractError("Invalid contract value.") from None
         return value
+
+    def _profile_semantics(self, schema, value):
+        def bounded(item, limit):
+            if len(json.dumps(item, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode()) > limit:
+                raise ContractError("Profile value exceeds its byte budget.")
+
+        def history(page):
+            items = page["items"]
+            if (not items and "nextCursor" in page) or len({item["id"] for item in items}) != len(items):
+                raise ContractError("Invalid profile history page.")
+            bounded(page, self.history_limits["replyBytes"])
+
+        def checkpoint(value):
+            bounded(value["state"], self.live_limits["stateBytes"])
+            stack = [(1, value["state"])]
+            while stack:
+                depth, item = stack.pop()
+                if isinstance(item, (dict, list)):
+                    if depth > self.live_limits["jsonMaxDepth"] or isinstance(item, dict) and "__proto__" in item:
+                        raise ContractError("Invalid checkpoint state.")
+                    values = item.values() if isinstance(item, dict) else item
+                    stack.extend((depth + 1, child) for child in values)
+
+        if schema == "VoiceSessionBootstrap":
+            history(value["historySnapshot"])
+            ref = value["session"]["voiceChatRef"]
+            if value["historySnapshot"]["chatRef"] != {"type": "voice", **ref}:
+                raise ContractError("Bootstrap history has a different owner.")
+            if "state" in value:
+                checkpoint(value["state"])
+                if value["state"]["throughHistorySeq"] > value["historyHeadSeq"]:
+                    raise ContractError("Checkpoint exceeds bootstrap history.")
+            return
+        kind = value["kind"]
+        if kind == "historySnapshot":
+            history(value["page"])
+        elif kind == "historyReply":
+            bounded(value["reply"], self.history_limits["replyBytes"])
+            if value["reply"]["ok"]:
+                history(value["reply"]["result"])
+        elif kind in {"checkpointSnapshot", "flushed"}:
+            checkpoint(value["checkpoint"])
+        elif kind in {"event", "applied"}:
+            bounded(value["event"], self.live_limits["controlBytes"])
+            if value["event"]["type"] == "transcriptUpdated":
+                if len(value["event"]["payload"]["text"].encode("utf-8")) > self.live_limits["textBytes"]:
+                    raise ContractError("Invalid transcript size.")
+        elif kind == "input":
+            text = value["input"]["text"]
+            whitespace = "\t\n\v\f\r \xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"
+            if len(text.encode("utf-8")) > self.live_limits["textBytes"] or not text.strip(whitespace):
+                raise ContractError("Invalid typed input.")
+        else:
+            bounded(value, self.live_limits["controlBytes"])
 
     def _audio_semantics(self, schema, value):
         if schema in {"VoiceSidecarPairingBinding", "VoiceSidecarPairedConnection"}:
@@ -102,9 +169,13 @@ class Contracts:
         if schema == "VoiceSidecarAudioBinding":
             self._audio_semantics("VoiceSidecarPairedConnection", value["paired"])
             self._audio_semantics("VoiceAudioConnection", value["audio"])
+        if schema == "VoiceSidecarProfileBinding":
+            self._audio_semantics("VoiceSidecarPairedConnection", value["paired"])
+        if schema == "VoiceSidecarAudioControl" and value["kind"] == "bindProfile":
+            self._audio_semantics("VoiceSidecarProfileBinding", value["binding"])
         if schema == "VoiceSidecarAudioControl" and value["kind"] == "bindAudio":
             self._audio_semantics("VoiceSidecarAudioBinding", value["binding"])
-        if schema == "VoiceAudioHeader" or (schema == "VoiceAudioStreamControl" and value["kind"] == "captureFinal"):
+        if schema == "VoiceAudioHeader" or (schema == "VoiceAudioStreamControl" and value["kind"] in {"captureFinal", "playbackEnd"}):
             _offset(value["sampleOffset"])
 
 

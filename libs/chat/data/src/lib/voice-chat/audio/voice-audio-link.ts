@@ -20,6 +20,7 @@ export type AudioLinkIssue = 'connection-lost' | 'protocol-error' | 'audio-disco
 interface LinkEvents {
   playback(pcm: Uint8Array): boolean;
   clearPlayback(): void;
+  finishPlayback(): void;
   dropped(count: number): void;
   overflow(): void;
   failed(issue: AudioLinkIssue): void;
@@ -319,6 +320,17 @@ export class VoiceAudioLink {
         this.events.clearPlayback();
         this.playback = next;
         this.muted = false;
+        return;
+      }
+      if (control.kind === 'playbackEnd') {
+        const current = this.playback;
+        if (
+          current?.streamEpoch !== control.streamEpoch ||
+          current.sequence !== control.sequence ||
+          current.sampleOffset !== control.sampleOffset
+        )
+          throw new Error('Unexpected playback boundary.');
+        if (!this.muted) this.events.finishPlayback();
         return;
       }
       if (control.kind === 'audioDiscontinuity') {

@@ -59,7 +59,22 @@ const retireAudio = { kind: 'retireAudio', connectionId: connection.connectionId
 const playbackReady = { kind: 'playbackEpochReady', streamEpoch: 1 };
 const captureReady = { kind: 'captureEpochReady', streamEpoch: 1 };
 
+const playbackEnd = { kind: 'playbackEnd', version: 1, streamEpoch: 0, sequence: 3, sampleOffset: '1440' };
+
 export const VOICE_AUDIO_CONTRACT_FIXTURES = [
+  {
+    name: 'playback-end-v1',
+    schema: 'VoiceAudioStreamControl',
+    valid: true,
+    input: playbackEnd,
+    expected: playbackEnd,
+  },
+  {
+    name: 'playback-end-offset-overflow',
+    schema: 'VoiceAudioStreamControl',
+    valid: false,
+    input: { ...playbackEnd, sampleOffset: '18446744073709551616' },
+  },
   {
     name: 'audio-format-v1',
     schema: 'VoiceAudioFormat',

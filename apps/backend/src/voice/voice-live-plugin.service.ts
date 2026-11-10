@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type {
   GetChatHistoryCall,
   GetChatHistoryReply,
+  HistorySelection,
   VoiceSessionBootstrap,
   VoiceSubmitTextResult,
   VoiceSavePluginStateResult,
@@ -11,6 +12,8 @@ import { z } from 'zod';
 import { VoicePluginRegistry } from './plugin-registry';
 
 export interface VoiceLiveHost {
+  assertCurrent(ending?: boolean): void;
+  failed(): void;
   event(value: unknown): unknown;
   beginCheckpoint(writeId: string): (value: unknown) => VoiceSavePluginStateResult;
   history(call: GetChatHistoryCall): Promise<GetChatHistoryReply>;
@@ -35,6 +38,7 @@ export interface VoiceLivePlugin {
   readonly profileId: string;
   readonly configSchemaVersion: number;
   readonly stateFormats: readonly number[];
+  readonly resumeHistory?: HistorySelection;
   create(host: VoiceLiveHost): VoiceLiveAdapter;
 }
 

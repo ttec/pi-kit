@@ -104,11 +104,13 @@ class BoundedConnection(ServerConnection):
         native = limits["nativeControl"]
         self.native = Credit(native["messageBurst"], native["messagesPerSecond"], self.loop.time)
         self.audio_allowed = False
+        self.profile = False
         self.admitted = False
         self.overflowed = False
         self.held_samples = 0
         self.held_bytes = 0
         self.held_text = 0
+        self.profile_bytes = 0
         self.fragment_type = None
         self.fragment_bytes = 0
         self.fragment_count = 0
@@ -150,12 +152,21 @@ class BoundedConnection(ServerConnection):
         self.admitted = True
         self.audio_allowed = capture
 
+    def admit_profile(self):
+        self.admit()
+        self.profile = True
+        maximum = self.contracts.profile_limits["frameBytes"]
+        self.protocol.max_message_size = maximum
+        self.transport.limit = maximum + 256
+
     def release(self, message):
         if isinstance(message, bytes):
             self.held_samples -= self._samples(len(message))
             self.held_bytes -= len(message)
         else:
             self.held_text -= 1
+            if self.profile:
+                self.profile_bytes -= len(message.encode("utf-8"))
 
     def check_audio(self):
         if self.overflowed:
@@ -205,9 +216,16 @@ class BoundedConnection(ServerConnection):
             self.binary_fragments.extend(frame.data)
             return None
         elif first:
-            limit = self.limits["streamControl"]["messageBurst"] if self.admitted else 1
+            if self.profile:
+                limit = 4
+            else:
+                limit = self.limits["streamControl"]["messageBurst"] if self.admitted else 1
             if self.held_text >= limit:
                 raise ContractError("WebSocket text backlog exceeded.")
             self.held_text += 1
+        if self.profile:
+            self.profile_bytes += received
+            if self.profile_bytes > self.contracts.profile_limits["frameBytes"]:
+                raise ContractError("Profile text backlog exceeded.")
         self.fragment_bytes += received
         return frame

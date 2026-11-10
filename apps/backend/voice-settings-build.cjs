@@ -1,10 +1,10 @@
 const { build } = require('esbuild');
-const { resolve } = require('node:path');
+const { readFile } = require('node:fs/promises');
+const { dirname, resolve } = require('node:path');
 
-/** Bundle the same C-P parsers into the isolated document, without a browser network import. */
-async function bundleVoiceSettingsRuntime() {
+async function bundleSettingsScript(entryPoint) {
   const result = await build({
-    entryPoints: [resolve(__dirname, 'src/voice-settings/voice-settings-runtime.ts')],
+    entryPoints: [entryPoint],
     bundle: true,
     write: false,
     platform: 'browser',
@@ -17,6 +17,11 @@ async function bundleVoiceSettingsRuntime() {
   return result.outputFiles[0].text;
 }
 
+/** Bundle the same C-P parsers into the isolated document, without a browser network import. */
+function bundleVoiceSettingsRuntime() {
+  return bundleSettingsScript(resolve(__dirname, 'src/voice-settings/voice-settings-runtime.ts'));
+}
+
 module.exports = {
   bundleVoiceSettingsRuntime,
   voiceSettingsRuntimePlugin: {
@@ -26,6 +31,14 @@ module.exports = {
         contents: `export default ${JSON.stringify(await bundleVoiceSettingsRuntime())};`,
         loader: 'js',
       }));
+      backend.onLoad({ filter: /pipecat[\\/]modular[\\/]editor\.bundle\.ts$/ }, async ({ path }) => {
+        const directory = dirname(path);
+        const [script, style] = await Promise.all([
+          bundleSettingsScript(resolve(directory, 'editor.ts')),
+          readFile(resolve(directory, 'editor.css'), 'utf8'),
+        ]);
+        return { contents: `export default ${JSON.stringify({ script, style })};`, loader: 'js' };
+      });
     },
   },
 };

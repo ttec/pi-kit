@@ -28,6 +28,11 @@ export const VOICE_AUDIO_LIMITS = {
   },
   pairingProof: { header: 'x-pi-voice-pairing-proof', domain: 'pi-kit:voice-sidecar-pairing:v1' },
   sidecarAudio: { pendingLifetimeMs: 5000, concurrentConnections: 64, identitiesPerProcess: 4096 },
+  profile: {
+    connections: 4,
+    proofHeader: 'x-pi-voice-profile-proof',
+    proofDomain: 'pi-kit:voice-sidecar-profile:v1',
+  },
   firstControlDeadlineMs: 5000,
   firstControlBytes: audioControlMaxBytes,
   firstControlMessages: 1,
@@ -192,7 +197,15 @@ export const VoiceSidecarAudioBindingSchema = z
   .strictObject({ paired: VoiceSidecarPairedConnectionSchema, audio: VoiceAudioConnectionSchema })
   .meta({ id: 'VoiceSidecarAudioBinding' });
 
-/** Ordered commands on the paired backend control socket. Neither command is a wire authority. */
+export const VoiceSidecarProfileBindingSchema = z
+  .strictObject({
+    paired: VoiceSidecarPairedConnectionSchema,
+    session: SessionRefSchema,
+    profileConnectionId: z.uuid(),
+  })
+  .meta({ id: 'VoiceSidecarProfileBinding' });
+
+/** Ordered commands on the paired backend control socket carry no standalone authority. */
 export const VoiceSidecarAudioControlSchema = z
   .discriminatedUnion('kind', [
     z.strictObject({
@@ -201,6 +214,12 @@ export const VoiceSidecarAudioControlSchema = z
       handshake: VoiceAudioHandshakeSchema,
     }),
     z.strictObject({ kind: z.literal('retireAudio'), connectionId: z.uuid() }),
+    z.strictObject({
+      kind: z.literal('bindProfile'),
+      binding: VoiceSidecarProfileBindingSchema,
+      handshake: VoiceAudioHandshakeSchema,
+    }),
+    z.strictObject({ kind: z.literal('retireProfile'), profileConnectionId: z.uuid() }),
   ])
   .meta({ id: 'VoiceSidecarAudioControl' });
 
@@ -239,6 +258,12 @@ const captureFinal = z.strictObject({
   sampleOffset,
   sampleCount: sampleCount.max(captureBlockSamples - 1),
 });
+const playbackEnd = z.strictObject({
+  kind: z.literal('playbackEnd'),
+  version: z.literal(1),
+  ...sessionPosition,
+  sampleOffset,
+});
 const advanceEpoch = z.strictObject({
   kind: z.literal('advanceEpoch'),
   direction: audioDirection,
@@ -248,6 +273,7 @@ const advanceEpoch = z.strictObject({
 export const VoiceAudioStreamControlSchema = z
   .discriminatedUnion('kind', [
     captureFinal,
+    playbackEnd,
     advanceEpoch,
     z.strictObject({
       kind: z.literal('audioDiscontinuity'),
@@ -268,8 +294,10 @@ export type VoiceSidecarPairingBinding = z.infer<typeof VoiceSidecarPairingBindi
 export type VoiceSidecarPairingHandshake = z.infer<typeof VoiceSidecarPairingHandshakeSchema>;
 export type VoiceSidecarPairedConnection = z.infer<typeof VoiceSidecarPairedConnectionSchema>;
 export type VoiceSidecarAudioBinding = z.infer<typeof VoiceSidecarAudioBindingSchema>;
+export type VoiceSidecarProfileBinding = z.infer<typeof VoiceSidecarProfileBindingSchema>;
 export type VoiceAudioHeader = z.infer<typeof VoiceAudioHeaderSchema>;
 export type VoiceAudioCaptureFinal = z.infer<typeof captureFinal>;
+export type VoiceAudioPlaybackEnd = z.infer<typeof playbackEnd>;
 export type VoiceAudioEpochAdvance = z.infer<typeof advanceEpoch>;
 export type VoiceAudioStreamControl = z.infer<typeof VoiceAudioStreamControlSchema>;
 

@@ -5,6 +5,7 @@ import hashlib
 import hmac
 import json
 import logging
+import re
 import secrets
 import time
 import uuid
@@ -38,8 +39,19 @@ class AudioAdmission:
     physical: ServerConnection | None = None
 
 
+@dataclass
+class ProfileAdmission:
+    binding: dict
+    control: ServerConnection
+    grant: str | None
+    deadline: float
+    timer: asyncio.TimerHandle | None = None
+    physical: ServerConnection | None = None
+    runtime: object | None = None
+
+
 class EchoSidecar:
-    def __init__(self, contracts=None):
+    def __init__(self, contracts=None, *, profiles=False):
         self.contracts = contracts or Contracts()
         self.limits = self.contracts.audio_limits
         self.audio_limits = self.limits["sidecarAudio"]
@@ -54,6 +66,8 @@ class EchoSidecar:
         self.used_ids = set()
         self.used_secrets = set()
         self.upgrades = {}
+        self.profile_enabled = profiles
+        self.profiles = {}
 
     async def start(self):
         require_supported_websocket()
@@ -89,7 +103,7 @@ class EchoSidecar:
     def _authorize_upgrade(self, socket, request):
         limit = self.audio_limits["concurrentConnections"]
         allowed = (
-            request.path in {"/control", "/audio"}
+            (request.path in {"/control", "/audio"} or self._pending_profile(request.path) is not None)
             and not request.headers.get_all("Origin")
             and request.headers.get_all("Host") == [f"127.0.0.1:{self.port}"]
             and socket.remote_address[0] == socket.local_address[0] == "127.0.0.1"
@@ -103,6 +117,19 @@ class EchoSidecar:
         return (self.code is not None and self.loop.time() < self.pairing_deadline
                 and self.pairing["issuedAtMs"] <= wall < self.pairing["expiresAtMs"])
 
+    def _pending_profile(self, path):
+        if not self.profile_enabled:
+            return None
+        match = re.fullmatch(r"/profile/([a-f0-9-]{36})", path)
+        record = match and self.profiles.get(match[1])
+        if (
+            record and record.grant is not None and self.loop.time() < record.deadline
+            and record.control is self.control and record.control.state is State.OPEN
+            and not record.control.transport.is_closing()
+        ):
+            return record
+        return None
+
     def _prove_pairing(self, _socket, request, response):
         if response.status_code == HTTPStatus.SWITCHING_PROTOCOLS and request.path == "/control" and self._pairing_current():
             settings = self.limits["pairingProof"]
@@ -110,6 +137,15 @@ class EchoSidecar:
             response.headers[settings["header"]] = pairing_proof(
                 settings, self.code, self.endpoint, self.process_start_id, nonce,
             )
+        elif response.status_code == HTTPStatus.SWITCHING_PROTOCOLS:
+            record = self._pending_profile(request.path)
+            if record is not None:
+                profile = self.limits["profile"]
+                response.headers[profile["proofHeader"]] = pairing_proof(
+                    {"domain": profile["proofDomain"]}, record.grant,
+                    f"ws://127.0.0.1:{self.port}{request.path}",
+                    self.paired["backendConnectionId"], request.headers["Sec-WebSocket-Key"],
+                )
 
     async def _handle(self, socket):
         if len(self.upgrades) >= self.audio_limits["concurrentConnections"]:
@@ -119,8 +155,10 @@ class EchoSidecar:
         try:
             if socket.request.path == "/control":
                 await self._control(socket)
-            else:
+            elif socket.request.path == "/audio":
                 await self._audio(socket)
+            else:
+                await self._profile(socket)
         except (ConnectionClosed, TimeoutError):
             pass
         except ContractError:
@@ -181,17 +219,87 @@ class EchoSidecar:
                 if command["kind"] == "retireAudio":
                     self._retire(command["connectionId"])
                     continue
+                if command["kind"] == "retireProfile":
+                    self._retire_profile(command["profileConnectionId"])
+                    continue
                 binding = command["binding"]
-                self._bind(socket, binding, command["handshake"]["grant"])
+                grant = command["handshake"]["grant"]
+                if command["kind"] == "bindProfile":
+                    self._bind_profile(socket, binding, grant)
+                else:
+                    self._bind(socket, binding, grant)
                 await self._send(socket, binding, lambda: self._require_control(socket))
         finally:
             self.control = None
             for connection_id in list(self.records):
                 self._retire(connection_id)
+            for connection_id in list(self.profiles):
+                self._retire_profile(connection_id)
 
     def _require_control(self, socket):
         if self.control is not socket or socket.state is not State.OPEN or socket.transport.is_closing():
             raise ContractError("Paired control is unavailable.")
+
+    def _bind_profile(self, control, binding, grant):
+        self._require_control(control)
+        connection_id = binding["profileConnectionId"]
+        secret_hash = hashlib.sha256(grant.encode("ascii")).digest()
+        if (
+            not self.profile_enabled or binding["paired"] != self.paired
+            or connection_id in self.used_ids or secret_hash in self.used_secrets
+            or len(self.used_ids) >= self.audio_limits["identitiesPerProcess"]
+            or len(self.profiles) >= self.limits["profile"]["connections"]
+            or any(record.binding["session"] == binding["session"] for record in self.profiles.values())
+        ):
+            raise ContractError("Profile capability refused.")
+        deadline = self.loop.time() + self.audio_limits["pendingLifetimeMs"] / 1000
+        record = ProfileAdmission(binding, control, grant, deadline)
+        self.used_ids.add(connection_id)
+        self.used_secrets.add(secret_hash)
+        self.profiles[connection_id] = record
+        record.timer = self.loop.call_at(deadline, self._retire_profile, connection_id)
+
+    def _retire_profile(self, connection_id):
+        record = self.profiles.pop(connection_id, None)
+        if record is not None:
+            record.timer.cancel()
+            record.grant = None
+            if record.runtime is not None:
+                record.runtime.revoke()
+            if record.physical is not None:
+                record.physical.transport.abort()
+
+    async def _profile(self, socket):
+        record = self._pending_profile(socket.request.path)
+        if record is None:
+            raise ContractError("Profile capability unavailable.")
+        handshake = await self._first(socket, "VoiceAudioHandshake")
+        if self._pending_profile(socket.request.path) is not record or not hmac.compare_digest(
+            handshake["grant"], record.grant,
+        ):
+            raise ContractError("Profile capability unavailable.")
+        record.grant = None
+        record.timer.cancel()
+        record.physical = socket
+        connection_id = record.binding["profileConnectionId"]
+
+        def current():
+            self._require_control(record.control)
+            if (
+                self.profiles.get(connection_id) is not record or record.physical is not socket
+                or socket.state is not State.OPEN or socket.transport.is_closing()
+            ):
+                raise ContractError("Profile connection retired.")
+
+        from .profile import ProfileSession
+
+        try:
+            socket.admit_profile()
+            record.runtime = ProfileSession(self, socket, record.binding["session"], current)
+            await self._send(socket, record.binding, current)
+            await record.runtime.run()
+        finally:
+            self._retire_profile(connection_id)
 
     def _bind(self, control, binding, grant):
         self._require_control(control)
@@ -246,8 +354,18 @@ class EchoSidecar:
 
         try:
             socket.admit(capture="captureEpoch" in record.audio)
-            await self._send(socket, record.audio, current)
-            await self._echo(socket, record.audio, current)
+            if self.profile_enabled:
+                runtime = next((
+                    profile.runtime for profile in self.profiles.values()
+                    if profile.binding["session"] == record.audio["session"]
+                ), None)
+                if runtime is None or not runtime.ready:
+                    raise ContractError("Profile session unavailable.")
+                await self._send(socket, record.audio, current)
+                await runtime.run_audio(socket, record.audio, current)
+            else:
+                await self._send(socket, record.audio, current)
+                await self._echo(socket, record.audio, current)
         finally:
             if self.records.get(connection_id) is record:
                 self._retire(connection_id)
@@ -298,7 +416,7 @@ class EchoSidecar:
                     if cursor is None or command["streamEpoch"] != cursor["streamEpoch"]:
                         raise ContractError("Stale audio discontinuity.")
                     return True
-                elif command["direction"] == "capture" and capture is not None and final is None:
+                elif kind == "advanceEpoch" and command["direction"] == "capture" and capture is not None and final is None:
                     next_capture = advance_epoch(self.contracts, capture, command)
                     ready = self.validate("VoiceSidecarCaptureEpochReady", {
                         "kind": "captureEpochReady", "streamEpoch": next_capture["streamEpoch"],
@@ -311,7 +429,7 @@ class EchoSidecar:
                     except TimeoutError as error:
                         raise ContractError("Capture ready did not drain.") from error
                     capture = next_capture
-                elif command["direction"] == "playback" and playback is not None:
+                elif kind == "advanceEpoch" and command["direction"] == "playback" and playback is not None:
                     playback = advance_epoch(self.contracts, playback, command)
                     ready = self.validate("VoiceSidecarPlaybackEpochReady", {
                         "kind": "playbackEpochReady", "streamEpoch": playback["streamEpoch"],

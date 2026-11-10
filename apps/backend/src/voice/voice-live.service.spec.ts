@@ -679,6 +679,7 @@ it('retires an expired binding and absorbs its exact late ACK while another audi
       socket.on('message', (raw) => {
         const command = VoiceSidecarAudioControlSchema.parse(JSON.parse(raw.toString()));
         if (command.kind === 'retireAudio') retired.push(command.connectionId);
+        else if (command.kind !== 'bindAudio') socket.terminate();
         else if (!binding) binding = command.binding;
         else {
           successor = { binding: command.binding, grant: command.handshake.grant };
@@ -784,7 +785,7 @@ it.each(['queued', 'started'] as const)(
         socket.on('message', (raw) => {
           const command = VoiceSidecarAudioControlSchema.parse(JSON.parse(raw.toString()));
           if (command.kind === 'retireAudio') retired.push(command.connectionId);
-          else {
+          else if (command.kind === 'bindAudio') {
             bindings.set(command.handshake.grant, command.binding);
             if (command.binding.audio.connectionId !== heldBind) socket.send(JSON.stringify(command.binding));
           }

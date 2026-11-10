@@ -204,6 +204,43 @@ export class AudioSessionService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
+  isPaired(): boolean {
+    try {
+      this.paired?.assertCurrent();
+      return this.desktop.available && this.paired !== undefined;
+    } catch {
+      return false;
+    }
+  }
+
+  async connectProfile(session: SessionRef, signal: AbortSignal, current: () => void): Promise<AudioSocket> {
+    const paired = this.paired;
+    if (!paired || !this.desktop.available) throw unavailable();
+    const assertPair = () => {
+      if (this.paired !== paired || !this.desktop.available) throw unavailable();
+      current();
+    };
+    const lifetime = AbortSignal.any([signal, paired.signal, this.shutdown.signal]);
+    const socket = await paired.openProfile(session, lifetime, assertPair);
+    this.track(socket.closed);
+    try {
+      lifetime.throwIfAborted();
+      assertPair();
+      socket.handoff();
+      lifetime.addEventListener('abort', () => socket.close(), { once: true });
+      return socket;
+    } catch (error) {
+      socket.close();
+      throw error;
+    }
+  }
+
+  interruptProfile(session: SessionRef): void {
+    const admission = this.active.get(session.sessionId);
+    if (admission?.relay && sameVoiceSession(admission.connection.session, session))
+      admission.relay.interruptPlayback();
+  }
+
   interrupt(request: Request, input: z.infer<typeof VoiceAudioInterruptRequestSchema>) {
     this.owner(request, 'interrupt');
     const lease = this.lease(request, input.handle, input.session);

@@ -61,6 +61,7 @@ export class AudioSocket {
     private readonly socket: WebSocket,
     private readonly peer: IncomingMessage['socket'],
     private attempt?: AbortSignal,
+    private readonly pendingWireBytes: number = nativeControl.pendingWireBytes,
   ) {
     this.closed = new Promise((resolve) => socket.once('close', () => resolve()));
     socket.on('message', (raw: RawData, binary) => {
@@ -107,7 +108,7 @@ export class AudioSocket {
   }
 
   private assertWriteCapacity(bytes: number): void {
-    if (this.socket.bufferedAmount + bytes + maxFrameOverhead > nativeControl.pendingWireBytes - closeFrameReserve)
+    if (this.socket.bufferedAmount + bytes + maxFrameOverhead > this.pendingWireBytes - closeFrameReserve)
       throw new Error('Audio write backlog exceeded.');
   }
 
@@ -199,6 +200,7 @@ export function connectSidecarSocket(
   maxPayload: number,
   signal: AbortSignal,
   verifyUpgrade?: (response: IncomingMessage, websocketKey: string) => boolean,
+  pendingWireBytes?: number,
 ): Promise<AudioSocket> {
   return new Promise((resolve, reject) => {
     signal.throwIfAborted();
@@ -238,7 +240,7 @@ export function connectSidecarSocket(
         socket.terminate();
         return;
       }
-      const opened = new AudioSocket(socket, peer, signal);
+      const opened = new AudioSocket(socket, peer, signal, pendingWireBytes);
       signal.removeEventListener('abort', abort);
       resolve(opened);
     });

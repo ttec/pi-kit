@@ -1,0 +1,214 @@
+import { randomUUID } from 'node:crypto';
+import {
+  VoiceProfileHostMessageSchema,
+  VoiceProfileSidecarMessageSchema,
+  VOICE_PROFILE_LIMITS,
+  type VoiceHostSessionEvent,
+  type VoiceProfileHostMessage,
+  type VoiceSessionBootstrap,
+  type VoiceSubmitTextResult,
+} from '@pi-kit/protocol';
+import type { AudioSessionService } from './audio-session.service';
+import { AudioCredit, audioText, type AudioSocket } from './audio-socket';
+import type { VoiceLiveAdapter, VoiceLiveHost } from './voice-live-plugin.service';
+
+type Pending = {
+  kind: 'applied' | 'flushed';
+  accept(message: unknown): void;
+  refuse(): void;
+};
+
+export class PipecatLiveAdapter implements VoiceLiveAdapter {
+  private readonly lifetime = new AbortController();
+  private readonly pending = new Map<string, Pending>();
+  private readonly historyBudget = new AudioCredit(
+    VOICE_PROFILE_LIMITS.historyCallBurst,
+    VOICE_PROFILE_LIMITS.historyCallsPerSecond,
+  );
+  private readonly receiveBudget = new AudioCredit(40, 20);
+  private writes = Promise.resolve();
+  private queued = 0;
+  private historyCalls = 0;
+  private socket?: AudioSocket;
+  private bootstrap?: VoiceSessionBootstrap;
+  private ending = false;
+  private checkpointTimer?: ReturnType<typeof setTimeout>;
+  private confirmedHistorySeq = 0;
+  private checkpointRevision = 0;
+  private checkpointHistorySeq = 0;
+
+  constructor(
+    private readonly host: VoiceLiveHost,
+    private readonly audio: AudioSessionService,
+    private readonly credentialSlot: string,
+  ) {}
+
+  async start(bootstrap: VoiceSessionBootstrap): Promise<void> {
+    this.bootstrap = bootstrap;
+    this.checkpointRevision = bootstrap.state?.revision ?? 0;
+    this.checkpointHistorySeq = bootstrap.state?.throughHistorySeq ?? 0;
+    const credential = await this.host.credential(this.credentialSlot);
+    this.host.assertCurrent();
+    const socket = await this.audio.connectProfile(bootstrap.session, this.lifetime.signal, () =>
+      this.host.assertCurrent(),
+    );
+    this.socket = socket;
+    socket.signal.addEventListener(
+      'abort',
+      () => {
+        for (const call of this.pending.values()) call.refuse();
+        if (!this.lifetime.signal.aborted) this.host.failed();
+      },
+      { once: true },
+    );
+    socket.listen((raw, binary) => {
+      if (!this.receiveBudget.spend(1)) throw new Error('Profile receive limit exceeded.');
+      this.receive(audioText(raw, binary, VOICE_PROFILE_LIMITS.frameBytes));
+    });
+    const { historySnapshot, state, ...metadata } = bootstrap;
+    await this.send({ v: 1, kind: 'historySnapshot', page: historySnapshot });
+    if (state) await this.send({ v: 1, kind: 'checkpointSnapshot', checkpoint: state });
+    await this.send({ v: 1, kind: 'start', ...metadata, credential });
+  }
+
+  onHostEvent(event: VoiceHostSessionEvent): void {
+    if (event.type === 'sessionEnding') {
+      this.ending = true;
+      clearTimeout(this.checkpointTimer);
+    }
+  }
+
+  input(input: VoiceSubmitTextResult & { text: string }): Promise<unknown> {
+    return this.request({ v: 1, kind: 'input', callId: randomUUID(), input }, 'applied');
+  }
+
+  flush(input: Parameters<VoiceLiveAdapter['flush']>[0]): Promise<unknown> {
+    this.ending = true;
+    return this.request({ v: 1, kind: 'flush', callId: randomUUID(), ...input }, 'flushed');
+  }
+
+  async close(): Promise<void> {
+    clearTimeout(this.checkpointTimer);
+    this.lifetime.abort();
+    this.socket?.close();
+    await Promise.all([this.socket?.closed, this.writes]);
+  }
+
+  private request(message: Extract<VoiceProfileHostMessage, { callId: string }>, kind: Pending['kind']) {
+    if (this.pending.size >= VOICE_PROFILE_LIMITS.pendingCalls)
+      return Promise.reject(new Error('The Pipecat profile is busy.'));
+    const { callId } = message;
+    return new Promise<unknown>((resolve, reject) => {
+      const timer = setTimeout(refuse, 8_000);
+      const clear = () => {
+        clearTimeout(timer);
+        this.pending.delete(callId);
+      };
+      function refuse() {
+        clear();
+        reject(new Error('The Pipecat profile did not confirm the operation.'));
+      }
+      this.pending.set(callId, {
+        kind,
+        refuse,
+        accept: (value) => {
+          clear();
+          resolve(value);
+        },
+      });
+      void this.send(message).catch(refuse);
+    });
+  }
+
+  private receive(value: unknown): void {
+    const message = VoiceProfileSidecarMessageSchema.parse(value);
+    this.host.assertCurrent(true);
+    switch (message.kind) {
+      case 'event': {
+        if (message.event.type === 'inputApplied') throw new Error('Unsolicited profile input receipt.');
+        const receipt = this.host.event(message.event);
+        if (
+          message.event.type === 'transcriptUpdated' &&
+          message.event.payload.phase === 'final' &&
+          receipt &&
+          typeof receipt === 'object' &&
+          'historySeq' in receipt &&
+          typeof receipt.historySeq === 'number'
+        ) {
+          this.scheduleCheckpoint(receipt.historySeq);
+        }
+        return;
+      }
+      case 'readHistory':
+        if (this.ending || !this.historyBudget.spend(1) || this.historyCalls >= VOICE_PROFILE_LIMITS.pendingCalls)
+          throw new Error('Profile history limit exceeded.');
+        this.historyCalls++;
+        void this.host
+          .history(message.call)
+          .then((reply) => this.send({ v: 1, kind: 'historyReply', reply }))
+          .catch(() => this.socket?.close())
+          .finally(() => this.historyCalls--);
+        return;
+      case 'interrupt':
+        if (!this.ending && this.bootstrap) this.audio.interruptProfile(this.bootstrap.session);
+        return;
+      case 'applied':
+      case 'notApplied':
+      case 'flushed': {
+        const call = this.pending.get(message.callId);
+        if (!call || call.kind !== (message.kind === 'notApplied' ? 'applied' : message.kind))
+          throw new Error('Unexpected profile reply.');
+        if (message.kind === 'notApplied') call.refuse();
+        else if (message.kind === 'applied') call.accept(message.event);
+        else call.accept({ checkpoint: message.checkpoint, finish: message.finish });
+      }
+    }
+  }
+
+  private scheduleCheckpoint(position: number): void {
+    if (this.ending) return;
+    this.confirmedHistorySeq = Math.max(this.confirmedHistorySeq, position);
+    if (this.checkpointTimer || this.confirmedHistorySeq <= this.checkpointHistorySeq) return;
+    this.checkpointTimer = setTimeout(() => {
+      this.checkpointTimer = undefined;
+      const profileId = this.bootstrap?.effectiveConfig.profileId;
+      if (this.ending || this.lifetime.signal.aborted || !profileId) return;
+      const writeId = randomUUID();
+      const throughHistorySeq = this.confirmedHistorySeq;
+      try {
+        const save = this.host.beginCheckpoint(writeId);
+        const receipt = save({
+          writeId,
+          expectedRevision: this.checkpointRevision,
+          throughHistorySeq,
+          formatVersion: 1,
+          state: { profileId, historyHeadSeq: throughHistorySeq },
+        });
+        if (receipt.writeId !== writeId || receipt.throughHistorySeq !== throughHistorySeq)
+          throw new Error('Unexpected checkpoint receipt.');
+        this.checkpointRevision = receipt.revision;
+        this.checkpointHistorySeq = receipt.throughHistorySeq;
+      } catch {
+        // The last confirmed checkpoint remains usable. Finish has its own admitted write.
+      }
+    }, 1_000);
+    this.checkpointTimer.unref();
+  }
+
+  private async send(message: VoiceProfileHostMessage): Promise<void> {
+    const socket = this.socket;
+    if (!socket || this.queued >= VOICE_PROFILE_LIMITS.pendingCalls) throw new Error('Profile write limit exceeded.');
+    const text = JSON.stringify(VoiceProfileHostMessageSchema.parse(message));
+    if (Buffer.byteLength(text) > VOICE_PROFILE_LIMITS.frameBytes)
+      throw new Error('Profile message exceeds its limit.');
+    this.queued++;
+    const write = this.writes.then(() =>
+      socket.write([text], () => {
+        this.lifetime.signal.throwIfAborted();
+        this.host.assertCurrent(message.kind === 'flush');
+      }),
+    );
+    this.writes = write.catch(() => undefined).finally(() => this.queued--);
+    return write;
+  }
+}

@@ -1,0 +1,462 @@
+"""One admitted Pipecat session and its independently reconnectable PCM lane."""
+
+import asyncio
+import json
+import uuid
+
+from websockets.exceptions import ConnectionClosed
+
+from .bounded_socket import AudioOverflow, Credit
+from .contracts import ContractError
+from .framing import advance_cursor, advance_epoch, decode_frame, encode_frame, new_cursor
+
+
+class ProfileSession:
+    def __init__(self, sidecar, socket, session, current):
+        self.sidecar = sidecar
+        self.contracts = sidecar.contracts
+        self.socket = socket
+        self.session = session
+        self.current = current
+        self.limit = self.contracts.profile_limits
+        self.seq = 0
+        self.profile_id = None
+        self.pipeline = None
+        self.audio_lane = None
+        self.segment_active = False
+        self.segment_lane = None
+        self.ready = False
+        self.ending = False
+        self.revoked = False
+        self.snapshot = None
+        self.checkpoint = None
+        self.runner = None
+        self.started = asyncio.Event()
+        self.stopped = asyncio.Event()
+        self.commands = set()
+        self.calls = {}
+        self.writer = asyncio.Lock()
+        self.senders = 0
+
+    def revoke(self):
+        self.revoked = True
+        self.ready = False
+        self.stopped.set()
+        if self.pipeline is not None:
+            self.pipeline.retire()
+        if self.audio_lane is not None:
+            self.audio_lane.close()
+
+    async def run(self):
+        try:
+            async with asyncio.TaskGroup() as group:
+                try:
+                    await self._read(group)
+                finally:
+                    self.revoke()
+                    for task in list(self.commands):
+                        task.cancel()
+        except* (ConnectionClosed, ContractError, TimeoutError):
+            pass
+
+    async def _read(self, group):
+        budget = Credit(40, 20, self.sidecar.loop.time)
+        async for message in self.socket:
+            try:
+                self.current()
+                budget.spend(1)
+                if not isinstance(message, str):
+                    raise ContractError("Profile requires text messages.")
+                parsed = self.contracts.validate(
+                    "C-L", "VoiceProfileHostMessage", json.loads(message),
+                )
+                kind = parsed["kind"]
+                if kind == "historySnapshot" and self.profile_id is None and self.snapshot is None:
+                    self.snapshot = parsed["page"]
+                elif kind == "checkpointSnapshot" and self.profile_id is None and self.checkpoint is None:
+                    self.checkpoint = parsed["checkpoint"]
+                elif kind == "start" and self.profile_id is None and self.snapshot is not None:
+                    self.profile_id = parsed["effectiveConfig"]["profileId"]
+                    self._task(group, self._start(parsed))
+                elif kind == "historyReply":
+                    reply = parsed["reply"]
+                    future = self.calls.get(reply["callId"])
+                    if future is None or future.done():
+                        raise ContractError("Unexpected history reply.")
+                    future.set_result(reply)
+                elif kind in {"input", "flush"} and self.ready and not self.ending:
+                    if len(self.commands) > self.limit["pendingCalls"]:
+                        raise ContractError("Profile command limit exceeded.")
+                    if kind == "flush":
+                        self.ending = True
+                        self.ready = False
+                    self._task(group, self._input(parsed) if kind == "input" else self._flush(parsed))
+                else:
+                    raise ContractError("Unexpected profile command.")
+            except (ValueError, RecursionError):
+                raise ContractError("Invalid profile message.") from None
+            finally:
+                self.socket.release(message)
+
+    def _task(self, group, coroutine):
+        task = group.create_task(coroutine)
+        self.commands.add(task)
+        task.add_done_callback(self.commands.discard)
+
+    async def _start(self, message):
+        from pipecat.workers.runner import WorkerRunner
+        from voice_modular.pipeline import open_pipeline
+
+        if message["session"] != self.session or self.profile_id != "modular":
+            raise ContractError("Profile does not match this capability.")
+        config = self.contracts.validate("C-P", "PipecatModularConfig", message["effectiveConfig"])
+        bootstrap = {k: message[k] for k in ("session", "effectiveConfig", "configRevision", "historyHeadSeq")}
+        bootstrap["historySnapshot"] = self.snapshot
+        if self.checkpoint is not None:
+            bootstrap["state"] = self.checkpoint
+        self.contracts.validate("C-L", "VoiceSessionBootstrap", bootstrap)
+        if self.checkpoint is not None:
+            expected = {"profileId": self.profile_id, "historyHeadSeq": self.checkpoint["throughHistorySeq"]}
+            if self.checkpoint["formatVersion"] != 1 or self.checkpoint["state"] != expected:
+                raise ContractError("Unsupported profile checkpoint.")
+        messages = [
+            {"role": item["role"], "content": item["text"]}
+            for item in self.snapshot["items"]
+            if item["type"] == "message" and item["role"] in {"user", "assistant"} and item["text"]
+        ]
+        self.snapshot = self.checkpoint = None
+        try:
+            async with open_pipeline(config, message.pop("credential"), messages, self) as pipeline:
+                self.pipeline = pipeline
+                self.current()
+                self.runner = WorkerRunner(handle_sigint=False, handle_sigterm=False)
+
+                @pipeline.worker.event_handler("on_pipeline_started")
+                async def started(_worker, _frame):
+                    self.started.set()
+
+                await self.runner.add_workers(pipeline.worker)
+                self.runner_task = asyncio.create_task(self.runner.run())
+                self.runner_task.add_done_callback(lambda _task: self.stopped.set())
+                try:
+                    async with asyncio.timeout(15):
+                        await self.started.wait()
+                        initialize = getattr(pipeline, "start", None)
+                        if initialize is not None:
+                            await initialize()
+                    self.current()
+                    if self.runner_task.done() or not self.pipeline.active:
+                        raise ContractError("Profile worker failed to start.")
+                    self.ready = True
+                    await self._event("pluginReady", {"throughHistorySeq": message["historyHeadSeq"]})
+                    await self.stopped.wait()
+                    if not self.revoked and not self.ending:
+                        await self.failed()
+                finally:
+                    self.ready = False
+                    self.pipeline.retire()
+                    await self.runner.cancel()
+                    await self.runner_task
+        except (ConnectionClosed, ContractError, TimeoutError):
+            raise
+        except Exception:
+            await self.failed()
+            raise ContractError("Profile worker unavailable.") from None
+
+    async def _input(self, command):
+        receipt = command["input"]
+        try:
+            async with asyncio.timeout(7):
+                applied = await self.pipeline.input(receipt)
+        except (RuntimeError, TimeoutError):
+            applied = False
+        if applied is False:
+            await self._send({"kind": "notApplied", "callId": command["callId"]})
+            if not self.pipeline.active:
+                await self.failed()
+            return
+        await self._event("inputApplied", {k: receipt[k] for k in ("inputId", "messageId")}, command["callId"])
+
+    async def _flush(self, command):
+        if self.audio_lane is not None:
+            self.audio_lane.close()
+        await self.runner.stop_when_done()
+        async with asyncio.timeout(7):
+            await self.runner_task
+        position = command["throughHistorySeq"]
+        checkpoint = {
+            "formatVersion": 1,
+            "writeId": command["writeId"],
+            "expectedRevision": command["expectedRevision"],
+            "throughHistorySeq": position,
+            "state": {"profileId": self.profile_id, "historyHeadSeq": position},
+        }
+        await self._send({
+            "kind": "flushed", "callId": command["callId"], "checkpoint": checkpoint,
+            "finish": {
+                "endId": command["endId"], "finalStateRevision": command["expectedRevision"] + 1,
+                "throughHistorySeq": position, "lastEventSeq": self.seq,
+            },
+        })
+
+    async def history(self, call):
+        if not self.ready or len(self.calls) >= self.limit["pendingCalls"]:
+            raise ContractError("Profile history unavailable.")
+        call_id = call["callId"]
+        if call_id in self.calls:
+            raise ContractError("Repeated live history request.")
+        future = asyncio.get_running_loop().create_future()
+        self.calls[call_id] = future
+        try:
+            await self._send({"kind": "readHistory", "call": call})
+            async with asyncio.timeout(5):
+                return await future
+        finally:
+            self.calls.pop(call_id, None)
+
+    async def latest_history(self, count):
+        return await self.history({
+            "v": 1, "callId": str(uuid.uuid4()), "op": "getChatHistory",
+            "params": {
+                "chatRef": {"type": "voice", **self.session["voiceChatRef"]},
+                "selection": {"kind": "latest", "count": count},
+            },
+        })
+
+    async def _event(self, kind, payload, call_id=None):
+        self.seq += 1
+        event = {
+            "v": 1, "eventId": str(uuid.uuid4()), "session": self.session, "seq": self.seq,
+            "type": kind, "payload": payload,
+        }
+        envelope = {"kind": "event", "event": event}
+        if call_id is not None:
+            envelope.update(kind="applied", callId=call_id)
+        await self._send(envelope)
+
+    async def _send(self, message):
+        if self.senders >= self.limit["pendingCalls"]:
+            raise ContractError("Profile write queue exceeded.")
+        checked = self.contracts.validate("C-L", "VoiceProfileSidecarMessage", {"v": 1, **message})
+        self.senders += 1
+        try:
+            async with self.writer:
+                await self.sidecar._send(self.socket, checked, self.current)
+        finally:
+            self.senders -= 1
+
+    async def transcript(self, role, utterance_id, text):
+        if self.ready and text:
+            await self._event("transcriptUpdated", {
+                "utteranceId": utterance_id, "revision": 1, "role": role,
+                "text": text, "phase": "final",
+            })
+
+    async def failed(self):
+        if self.revoked or self.ending:
+            return
+        self.ready = False
+        try:
+            await self._event("pluginFailed", {
+                "error": {
+                    "code": "PLUGIN_UNAVAILABLE", "message": "The voice profile stopped.", "recovery": "refreshSession",
+                },
+            })
+        finally:
+            self.socket.transport.abort()
+
+    async def interrupt(self):
+        self.segment_active = False
+        self.segment_lane = None
+        lane = self.audio_lane
+        if lane is None:
+            return
+        if lane.desktop_interrupt is not None:
+            lane.desktop_interrupt.set()
+        elif not lane.muted:
+            lane.muted = True
+            await self._send({"kind": "interrupt"})
+
+    async def audio(self, pcm):
+        if not self.ready:
+            return
+        if not self.segment_active:
+            self.segment_active = True
+            self.segment_lane = self.audio_lane
+        lane = self.segment_lane
+        if lane is not None and lane is self.audio_lane:
+            try:
+                await lane.play(pcm)
+            except (ConnectionClosed, ContractError, TimeoutError):
+                lane.close()
+
+    async def segment_end(self):
+        lane = self.segment_lane
+        self.segment_active = False
+        self.segment_lane = None
+        if self.ready and lane is not None and lane is self.audio_lane:
+            try:
+                await lane.finish_segment()
+            except (ConnectionClosed, ContractError, TimeoutError):
+                lane.close()
+
+    async def run_audio(self, socket, audio, current):
+        if not self.ready or self.audio_lane is not None:
+            raise ContractError("Profile audio is unavailable.")
+        lane = ProfileAudio(self, socket, audio, current)
+        self.audio_lane = lane
+        try:
+            await lane.run()
+        finally:
+            if self.audio_lane is lane:
+                self.audio_lane = None
+
+
+class ProfileAudio:
+    def __init__(self, profile, socket, connection, current):
+        self.profile = profile
+        self.sidecar = profile.sidecar
+        self.contracts = profile.contracts
+        self.socket = socket
+        self.current = current
+        self.capture = new_cursor("capture") if "captureEpoch" in connection else None
+        self.playback = new_cursor("playback") if "playbackEpoch" in connection else None
+        self.remainder = None
+        self.muted = False
+        self.desktop_interrupt = None
+        self.writer = asyncio.Lock()
+        self.next_send = 0
+        self.segment_open = False
+        self.closed = False
+        clock = self.sidecar.loop.time
+        rate = self.sidecar.limits["ratePerDirection"]
+        self.samples = Credit(rate["sampleBurst"], rate["samplesPerSecond"], clock)
+        self.wire = Credit(rate["wireByteBurst"], rate["wireBytesPerSecond"], clock)
+        self.controls = self.sidecar._control_credit()
+
+    def close(self):
+        self.closed = True
+        self.socket.transport.abort()
+
+    def check(self):
+        self.current()
+        self.profile.current()
+        self.socket.check_audio()
+
+    async def run(self):
+        try:
+            async for message in self.socket:
+                try:
+                    self.check()
+                    if isinstance(message, bytes):
+                        await self._capture(message)
+                    elif await self._control(message):
+                        return
+                finally:
+                    self.socket.release(message)
+        except AudioOverflow:
+            if self.capture is None:
+                return
+            async with self.writer:
+                await self.sidecar._send(self.socket, {
+                    "kind": "audioDiscontinuity", "direction": "capture", "code": "AUDIO_DISCONTINUITY",
+                    "streamEpoch": self.capture["streamEpoch"],
+                }, self.current)
+            async with asyncio.timeout(1):
+                await self.socket.wait_closed()
+        finally:
+            self.closed = True
+
+    async def _capture(self, message):
+        header, pcm = decode_frame(self.contracts, message)
+        if self.capture is None or header["direction"] != "capture":
+            raise ContractError("Unexpected profile capture.")
+        self.samples.spend(header["sampleCount"])
+        self.wire.spend(len(message))
+        self.capture = advance_cursor(self.contracts, self.capture, header, self.remainder)
+        self.remainder = None
+        if self.capture is None:
+            raise ContractError("Profile capture position exhausted.")
+        async with asyncio.timeout(1):
+            await self.profile.pipeline.capture(pcm)
+
+    async def _control(self, message):
+        self.controls.spend(1)
+        command = self.sidecar.validate("VoiceAudioStreamControl", self.sidecar._text(message))
+        kind = command["kind"]
+        if kind == "captureFinal":
+            if self.capture is None or self.capture.get("closed") or self.remainder is not None or any(
+                self.capture[key] != command[key] for key in ("sequence", "sampleOffset", "streamEpoch")
+            ):
+                raise ContractError("Unexpected profile capture remainder.")
+            self.remainder = command
+        elif kind == "audioDiscontinuity":
+            cursor = self.capture if command["direction"] == "capture" else self.playback
+            if cursor is None or command["streamEpoch"] != cursor["streamEpoch"]:
+                raise ContractError("Stale profile discontinuity.")
+            return True
+        elif kind == "advanceEpoch" and command["direction"] == "capture" and self.capture is not None:
+            if self.remainder is not None:
+                raise ContractError("Unfinished profile capture remainder.")
+            self.capture = advance_epoch(self.contracts, self.capture, command)
+            await self._ready("captureEpochReady", self.capture)
+        elif kind == "advanceEpoch" and command["direction"] == "playback" and self.playback is not None:
+            if not self.muted:
+                self.muted = True
+                self.desktop_interrupt = asyncio.Event()
+                try:
+                    async with asyncio.timeout(0.8):
+                        await self.profile.pipeline.interrupt()
+                        await self.desktop_interrupt.wait()
+                finally:
+                    self.desktop_interrupt = None
+            async with self.writer:
+                self.playback = advance_epoch(self.contracts, self.playback, command)
+                await self._send_ready("playbackEpochReady", self.playback)
+                self.segment_open = False
+                self.next_send = 0
+                self.muted = False
+        else:
+            raise ContractError("Unexpected profile audio control.")
+        return False
+
+    async def _ready(self, kind, cursor):
+        async with self.writer:
+            await self._send_ready(kind, cursor)
+
+    async def _send_ready(self, kind, cursor):
+        schema = "VoiceSidecarCaptureEpochReady" if kind == "captureEpochReady" else "VoiceSidecarPlaybackEpochReady"
+        value = self.sidecar.validate(schema, {"kind": kind, "streamEpoch": cursor["streamEpoch"]})
+        await self.sidecar._send(self.socket, value, self.check)
+
+    async def play(self, pcm):
+        if len(pcm) % 2:
+            raise ContractError("Invalid profile PCM.")
+        if self.playback is None or self.muted or self.closed:
+            return
+        epoch = self.playback["streamEpoch"]
+        maximum = self.sidecar.limits["maxFrameBytes"] - self.sidecar.limits["headerBytes"]
+        rate = self.sidecar.limits["ratePerDirection"]["payloadBytesPerSecond"]
+        for start in range(0, len(pcm), maximum):
+            await asyncio.sleep(max(0, self.next_send - self.sidecar.loop.time()))
+            async with self.writer:
+                if self.closed or self.muted or self.playback is None or epoch != self.playback["streamEpoch"]:
+                    return
+                block = pcm[start:start + maximum]
+                header = {**self.playback, "framingVersion": 1, "sampleCount": len(block) // 2}
+                self.playback = advance_cursor(self.contracts, self.playback, header)
+                await self.sidecar._send(self.socket, encode_frame(self.contracts, header, block), self.check)
+                self.segment_open = True
+                self.next_send = self.sidecar.loop.time() + len(block) / rate
+                if self.playback is None:
+                    self.close()
+                    return
+
+    async def finish_segment(self):
+        async with self.writer:
+            if self.closed or self.muted or self.playback is None or not self.segment_open:
+                return
+            cursor = {k: self.playback[k] for k in ("streamEpoch", "sequence", "sampleOffset")}
+            end = self.sidecar.validate("VoiceAudioStreamControl", {"kind": "playbackEnd", "version": 1, **cursor})
+            await self.sidecar._send(self.socket, end, self.check)
+            self.segment_open = False

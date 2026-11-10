@@ -387,18 +387,33 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
       const plugin = this.plugins.get(runtime.config);
       if (!plugin) throw new LiveRuntimeError('PLUGIN_UNAVAILABLE');
       const state = this.states.load(session.voiceChatRef, runtime.authority, plugin.stateFormats);
+      const historyAnchor = this.historyRecords.resumeAnchor(session.voiceChatRef);
       const page = await this.readHistory(
         runtime,
         GetChatHistoryCallSchema.parse({
           v: 1,
           callId: randomUUID(),
           op: 'getChatHistory',
-          params: { chatRef: { type: 'voice', ...session.voiceChatRef }, selection: { kind: 'all' } },
+          params: {
+            chatRef: { type: 'voice', ...session.voiceChatRef },
+            selection: plugin.resumeHistory ?? { kind: 'all' },
+          },
         }),
       );
       this.assertRuntime(runtime);
       if (!page.ok) throw new LiveRuntimeError(page.error.code);
-      runtime.expectedReadyHistorySeq = this.historyRecords.head(session.voiceChatRef);
+      const currentAnchor = this.historyRecords.resumeAnchor(session.voiceChatRef);
+      if (currentAnchor.head !== historyAnchor.head || currentAnchor.revision !== historyAnchor.revision)
+        throw new LiveRuntimeError('HISTORY_CHANGED');
+      runtime.expectedReadyHistorySeq = historyAnchor.head;
+      const snapshot = page.result;
+      const pending = plugin.resumeHistory
+        ? this.inputs.unconfirmedMessages(
+            session.voiceChatRef,
+            snapshot.items.map(({ sourceEntryId }) => sourceEntryId),
+          )
+        : new Set<string>();
+      const items = snapshot.items.filter(({ sourceEntryId }) => !pending.has(sourceEntryId));
       const bootstrap = VoiceSessionBootstrapSchema.parse({
         session,
         effectiveConfig: {
@@ -409,7 +424,7 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
         configRevision: runtime.config.configRevision,
         ...(state ? { state } : {}),
         historyHeadSeq: runtime.expectedReadyHistorySeq,
-        historySnapshot: page.result,
+        historySnapshot: { ...snapshot, items, nextCursor: items.length ? snapshot.nextCursor : undefined },
       });
       runtime.adapter = plugin.create(this.host(runtime));
       try {
@@ -430,6 +445,12 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
 
   private host(runtime: Runtime): VoiceLiveHost {
     return Object.freeze({
+      assertCurrent: (ending?: boolean) => this.assertRuntime(runtime, ending),
+      failed: () => {
+        if (runtime.fenced) return;
+        this.latchEndingFailure(runtime);
+        this.endRuntime(runtime, 'failure');
+      },
       event: (value: unknown) => this.event(runtime, value),
       beginCheckpoint: (writeId: string) => this.beginCheckpoint(runtime, writeId),
       history: (call: Parameters<VoiceLiveHost['history']>[0]) => this.readHistory(runtime, call),

@@ -28,6 +28,11 @@
     "playbackQueueMs": 200,
     "playbackStartMs": 60,
     "playbackTargetMs": { "max": 100, "min": 40 },
+    "profile": {
+      "connections": 4,
+      "proofDomain": "pi-kit:voice-sidecar-profile:v1",
+      "proofHeader": "x-pi-voice-profile-proof"
+    },
     "ratePerDirection": {
       "payloadBytesPerSecond": 48000,
       "sampleBurst": 4800,
@@ -805,6 +810,18 @@
               {
                 "additionalProperties": false,
                 "properties": {
+                  "kind": { "const": "playbackEnd", "type": "string" },
+                  "sampleOffset": { "$ref": "#/$defs/VoiceAudioSampleOffset" },
+                  "sequence": { "maximum": 4294967295, "minimum": 0, "type": "integer" },
+                  "streamEpoch": { "maximum": 4294967295, "minimum": 0, "type": "integer" },
+                  "version": { "const": 1, "type": "number" }
+                },
+                "required": ["kind", "version", "sequence", "streamEpoch", "sampleOffset"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
                   "direction": { "enum": ["capture", "playback"], "type": "string" },
                   "kind": { "const": "advanceEpoch", "type": "string" },
                   "streamEpoch": { "maximum": 4294967295, "minimum": 1, "type": "integer" }
@@ -844,6 +861,18 @@
                   "streamEpoch": { "maximum": 4294967295, "minimum": 0, "type": "integer" }
                 },
                 "required": ["kind", "sequence", "streamEpoch", "sampleOffset", "sampleCount"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": { "const": "playbackEnd", "type": "string" },
+                  "sampleOffset": { "$ref": "#/$defs/VoiceAudioSampleOffset" },
+                  "sequence": { "maximum": 4294967295, "minimum": 0, "type": "integer" },
+                  "streamEpoch": { "maximum": 4294967295, "minimum": 0, "type": "integer" },
+                  "version": { "const": 1, "type": "number" }
+                },
+                "required": ["kind", "version", "sequence", "streamEpoch", "sampleOffset"],
                 "type": "object"
               },
               {
@@ -1233,6 +1262,29 @@
                 },
                 "required": ["kind", "connectionId"],
                 "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "binding": { "$ref": "#/$defs/VoiceSidecarProfileBinding" },
+                  "handshake": { "$ref": "#/$defs/VoiceAudioHandshake" },
+                  "kind": { "const": "bindProfile", "type": "string" }
+                },
+                "required": ["kind", "binding", "handshake"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": { "const": "retireProfile", "type": "string" },
+                  "profileConnectionId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  }
+                },
+                "required": ["kind", "profileConnectionId"],
+                "type": "object"
               }
             ]
           },
@@ -1256,6 +1308,20 @@
               }
             },
             "required": ["processStartId", "endpoint", "backendConnectionId"],
+            "type": "object"
+          },
+          "VoiceSidecarProfileBinding": {
+            "additionalProperties": false,
+            "properties": {
+              "paired": { "$ref": "#/$defs/VoiceSidecarPairedConnection" },
+              "profileConnectionId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              },
+              "session": { "$ref": "#/$defs/SessionRef" }
+            },
+            "required": ["paired", "session", "profileConnectionId"],
             "type": "object"
           }
         },
@@ -1390,6 +1456,29 @@
                 },
                 "required": ["kind", "connectionId"],
                 "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "binding": { "$ref": "#/$defs/VoiceSidecarProfileBinding" },
+                  "handshake": { "$ref": "#/$defs/VoiceAudioHandshake" },
+                  "kind": { "const": "bindProfile", "type": "string" }
+                },
+                "required": ["kind", "binding", "handshake"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": { "const": "retireProfile", "type": "string" },
+                  "profileConnectionId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  }
+                },
+                "required": ["kind", "profileConnectionId"],
+                "type": "object"
               }
             ]
           },
@@ -1413,6 +1502,20 @@
               }
             },
             "required": ["processStartId", "endpoint", "backendConnectionId"],
+            "type": "object"
+          },
+          "VoiceSidecarProfileBinding": {
+            "additionalProperties": false,
+            "properties": {
+              "paired": { "$ref": "#/$defs/VoiceSidecarPairedConnection" },
+              "profileConnectionId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              },
+              "session": { "$ref": "#/$defs/SessionRef" }
+            },
+            "required": ["paired", "session", "profileConnectionId"],
             "type": "object"
           }
         },
@@ -1649,6 +1752,154 @@
           }
         },
         "$ref": "#/$defs/VoiceSidecarPlaybackEpochReady",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "VoiceSidecarProfileBinding": {
+      "input": {
+        "$defs": {
+          "SessionRef": {
+            "additionalProperties": false,
+            "properties": {
+              "generation": { "maximum": 9007199254740991, "minimum": 1, "type": "integer" },
+              "sessionId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              },
+              "voiceChatRef": { "$ref": "#/$defs/VoiceChatRef" }
+            },
+            "required": ["voiceChatRef", "sessionId", "generation"],
+            "type": "object"
+          },
+          "VoiceChatRef": {
+            "additionalProperties": false,
+            "properties": {
+              "instanceId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              },
+              "voiceChatId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              }
+            },
+            "required": ["instanceId", "voiceChatId"],
+            "type": "object"
+          },
+          "VoiceSidecarPairedConnection": {
+            "additionalProperties": false,
+            "properties": {
+              "backendConnectionId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              },
+              "endpoint": {
+                "maxLength": 256,
+                "pattern": "^wss?:\\/\\/(?:127\\.0\\.0\\.1|\\[::1\\]):([1-9][0-9]{0,4})(?:\\/[a-zA-Z0-9_-]+)+(?![\\s\\S])",
+                "type": "string"
+              },
+              "processStartId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              }
+            },
+            "required": ["processStartId", "endpoint", "backendConnectionId"],
+            "type": "object"
+          },
+          "VoiceSidecarProfileBinding": {
+            "additionalProperties": false,
+            "properties": {
+              "paired": { "$ref": "#/$defs/VoiceSidecarPairedConnection" },
+              "profileConnectionId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              },
+              "session": { "$ref": "#/$defs/SessionRef" }
+            },
+            "required": ["paired", "session", "profileConnectionId"],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/VoiceSidecarProfileBinding",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "output": {
+        "$defs": {
+          "SessionRef": {
+            "additionalProperties": false,
+            "properties": {
+              "generation": { "maximum": 9007199254740991, "minimum": 1, "type": "integer" },
+              "sessionId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              },
+              "voiceChatRef": { "$ref": "#/$defs/VoiceChatRef" }
+            },
+            "required": ["voiceChatRef", "sessionId", "generation"],
+            "type": "object"
+          },
+          "VoiceChatRef": {
+            "additionalProperties": false,
+            "properties": {
+              "instanceId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              },
+              "voiceChatId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              }
+            },
+            "required": ["instanceId", "voiceChatId"],
+            "type": "object"
+          },
+          "VoiceSidecarPairedConnection": {
+            "additionalProperties": false,
+            "properties": {
+              "backendConnectionId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              },
+              "endpoint": {
+                "maxLength": 256,
+                "pattern": "^wss?:\\/\\/(?:127\\.0\\.0\\.1|\\[::1\\]):([1-9][0-9]{0,4})(?:\\/[a-zA-Z0-9_-]+)+(?![\\s\\S])",
+                "type": "string"
+              },
+              "processStartId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              }
+            },
+            "required": ["processStartId", "endpoint", "backendConnectionId"],
+            "type": "object"
+          },
+          "VoiceSidecarProfileBinding": {
+            "additionalProperties": false,
+            "properties": {
+              "paired": { "$ref": "#/$defs/VoiceSidecarPairedConnection" },
+              "profileConnectionId": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              },
+              "session": { "$ref": "#/$defs/SessionRef" }
+            },
+            "required": ["paired", "session", "profileConnectionId"],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/VoiceSidecarProfileBinding",
         "$schema": "https://json-schema.org/draft/2020-12/schema"
       }
     }
@@ -4127,6 +4378,7 @@
     "Each desktop grant or sidecar pairing upgrade admits exactly one first text application message, respectively redeemAudioGrant or redeemPairingCode. It must arrive before 5000 ms have elapsed from upgrade acceptance on an owner monotonic clock and contain at most 4096 raw UTF-8 bytes. Set the transport message cap before buffering and check raw bytes before UTF-8 or JSON decoding. Reject the connection on invalid UTF-8, oversized, extra, binary, late or invalid pre-redemption application messages. Wait for atomic redemption against the exact issued binding before any audio processing, forwarding or plugin effects.",
     "Issued/expiry metadata uses safe-integer Unix milliseconds. Issuance has positive lifetime at most 30000 ms for grants and 60000 ms for pairing, and expires at the deadline. Use issuer clocks and monotonic elapsed deadlines in the runtime, with valid redemption in [issued, expiry). Consume the opaque value at most once atomically. Keep issuance and replay state in memory. A redeemed desktop connection lives only while its physical connection, exact ownership and generation remain current. Ending, takeover and generation change revoke unused grants and active connections immediately. Reconnect always requires a fresh grant and physical connection identity.",
     "Sidecar pairing uses a separate random 32-byte lowercase-hex code from the manually launched process. Bind issuance to its random process-start ID and exact endpoint. Listen on loopback, verify the actual peer is loopback, and reject any Origin header including literal null. Capture the actual backend connection ID on successful atomic redemption. Allow one control connection per process start, with no transfer of the code or connection identity; process restart requires fresh pairing. Unknown process starts or expired codes report PLUGIN_UNAVAILABLE. Paired control alone authorizes no session audio or chat operations. Each admitted audio connection must also be explicitly bound to the exact paired process and backend control connection, physical audio connection, SessionRef and negotiation. Other capabilities must be explicitly scoped separately.",
+    "The private profile channel requires a separate one-use grant bound by the existing paired control to the exact SessionRef. Its upgrade proves grant custody against the new WebSocket nonce, and redemption consumes the grant. Larger profile messages are allowed only on this separate admitted connection. Retiring the profile or paired control immediately fences model input and credential access.",
     "Pending sidecar audio capabilities and active audio require the same live paired process and backend control connection, the exact physical audio connection and the current SessionRef including generation. Loss of control liveness or mismatch of any bound identity immediately invalidates pending capabilities and fences active audio. Discard queued audio before any further audio processing, forwarding, playback or plugin effects. Never re-pair automatically or reuse the former capability or connection.",
     "In VoiceAudioConnection and the nested VoiceSidecarAudioBinding.audio, captureEpoch must be present and equal to 0 for capture or duplex and must be absent for playback. playbackEpoch must be present and equal to 0 for playback or duplex and must be absent for capture.",
     "Framing and format versions are independent. Format v1 fixes PCM16 little-endian, 24000 Hz, mono and two bytes per sample for the life of an audio connection. Device changes adapt locally to this format. Changing negotiated format or framing requires a new connection; no reinterpretation of existing frames. Larger provider output blocks must be split by the adapter.",
@@ -4136,6 +4388,7 @@
     "For each negotiated direction, a new physical connection starts with sequence, epoch and offset zero. Accept only the exact next sequence and offset for the active epoch. Increment sequence once per admitted packet across epoch changes and increment offset by sample count. Trusted advanceEpoch control increments the epoch by exactly one and resets only the offset. Interruption discards scheduled unplayed output before the new playback epoch becomes active. Old, future, wrong-direction or out-of-order frames stay silent. A packet may end at the last representable u64 offset. Exhausted sequence/offset or a required epoch advance past u32 max requires reconnect; never wrap. Stale physical connections remain fenced after reset.",
     "Serialize epoch control and binary packets on the same ordered audio connection. Keep the production epoch on queued audio and discard stale blocks before allocating a wire sequence. Allocate the next sequence only when committing a current block to that connection in order. If the ordered send fails, retire that connection before another frame is sent.",
     "The desktop capture producer originates captureFinal and capture epoch advances. The backend validates their current binding, direction and order before relaying to the sidecar. The backend alone coordinates playback epochs. Authenticated interruption signals from the desktop or sidecar may inform its decision. Only the backend serializes authoritative playback advances to the sidecar and desktop. Each receiver clears or fences old output before activating the next epoch, and the sidecar produces playback only for the assigned epoch. Reject peer-assigned playback advances even when their positions are valid.",
+    "Only the authenticated sidecar originates playbackEnd v1. It follows the final PCM packet of a completed segment and names the next playback epoch, sequence and offset without consuming a cursor position. The relay verifies the source cursor and forwards the marker behind the audio at its own output cursor. Interruption discards unsent markers along with their audio. Intentional idle begins at the validated boundary.",
     "A bounded audioDiscontinuity report observes a failure in the reporter’s own queue for its bound direction and active epoch. The backend validates the current connection and session binding and coordinates the affected audio stop and reconnect. A report cannot assign an epoch, issue a grant or revive a connection.",
     "Admitted C-A stream-control text on an audio connection has a 4096-byte raw UTF-8 message cap and an independent message-count token budget of 20 messages per second with a 40-message burst. Apply the cap before buffering. Start the receiving budget full once at admission and refill with monotonic elapsed time up to capacity. Debit one token per received stream-control message before decoding or dispatch and reject oversized or over-budget input. Epoch changes and interruptions do not refill it. These are conservative unmeasured control defaults. Binary budgets remain separate. Future non-audio C-P operations have their own boundaries.",
     "For each admitted connection and direction use dual token budgets, starting full once and replenished by monotonic elapsed time up to their burst capacities. Debit the sample count and complete binary message bytes, including the PKAU header, before admission; reject if either budget lacks credit. The PCM rate is 24000 samples or 48000 payload bytes per second with a 4800-sample burst (200 ms). One-sample playback costs 30 binary message bytes; the worst legal overhead yields 720000 binary message bytes per second and a 144000-byte burst. These count message bytes and exclude WebSocket/TLS transport envelopes. Normal capture is 50 packets per second. Interruption and epoch changes do not refill the budgets.",

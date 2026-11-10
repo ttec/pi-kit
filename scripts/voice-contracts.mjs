@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { build } from 'esbuild';
 import prettier from 'prettier';
 import prettierConfig from '../prettier.config.mjs';
 
@@ -52,7 +53,8 @@ function checkedSemanticFixtures(fixtures) {
 }
 
 // Installed profile packages contribute their owned schemas and vectors to the C-P catalog.
-export async function createVoiceContractArtifacts(profileRegistrations = []) {
+export async function createVoiceContractArtifacts(profileRegistrations = undefined) {
+  profileRegistrations ??= await installedProfileRegistrations();
   const entry = join(compiled, 'voice-contracts.js');
   if (!existsSync(entry)) throw new Error('Build shared-protocol first (pnpm exec nx run shared-protocol:build).');
   const { VOICE_CONTRACTS: contracts } = require(entry);
@@ -175,6 +177,23 @@ export async function verifyOrWriteVoiceContractHashes(file, artifacts, check) {
   if (!check) writeFileSync(file, content);
   else if (!existsSync(file) || readFileSync(file, 'utf8') !== content)
     throw new Error('Runtime voice contract hashes are out of date. Run node scripts/voice-contracts.mjs.');
+}
+
+let installedProfiles;
+function installedProfileRegistrations() {
+  installedProfiles ??= build({
+    entryPoints: [join(root, 'plugins/pipecat/modular/config.ts')],
+    bundle: true,
+    write: false,
+    platform: 'node',
+    format: 'esm',
+  })
+    .then(
+      ({ outputFiles }) =>
+        import(`data:text/javascript;base64,${Buffer.from(outputFiles[0].contents).toString('base64')}`),
+    )
+    .then(({ pipecatModularRegistration }) => [pipecatModularRegistration]);
+  return installedProfiles;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

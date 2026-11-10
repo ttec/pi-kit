@@ -19,6 +19,7 @@ import { VoiceLivePluginRegistry } from './voice-live-plugin.service';
 import { ConversationRecordsService } from './conversation-records.service';
 import { AudioSessionController } from './audio-session.controller';
 import { AudioSessionService } from './audio-session.service';
+import { PipecatSettingsRegistration } from './pipecat-settings-registration';
 
 @Module({
   imports: [DbModule, SecretsModule, VoiceSettingsModule, ThreadsModule],
@@ -35,6 +36,7 @@ import { AudioSessionService } from './audio-session.service';
     VoiceLivePluginRegistry,
     ConversationRecordsService,
     AudioSessionService,
+    PipecatSettingsRegistration,
     { provide: HISTORY_APPLICATION_READER, useExisting: VoiceHistoryReaderService },
   ],
   exports: [VoicePluginRegistry, VoiceChatsService, VoiceLivePluginRegistry, VoiceHistoryReaderService],

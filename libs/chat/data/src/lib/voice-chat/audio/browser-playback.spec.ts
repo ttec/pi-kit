@@ -48,6 +48,19 @@ describe('browser voice playback', () => {
     expect(Array.from(output[0].subarray(0, 2))).toEqual([-1, 32767 / 32768]);
   });
 
+  it('drains a complete short segment and primes the next segment without counting idle as underrun', () => {
+    const { playback, nodes, arrive } = player();
+    arrive(0);
+    expect(nodes).toHaveLength(0);
+    playback.finishSegment();
+    expect(nodes[0].start).toHaveBeenCalledWith(0);
+    arrive(10_000);
+    expect(playback.underruns).toBe(0);
+    expect(nodes).toHaveLength(1);
+    playback.finishSegment();
+    expect(nodes[1].start).toHaveBeenCalledWith(10);
+  });
+
   it('counts scheduled output and the arriving packet against the local two-second ceiling', () => {
     const { playback, nodes, context } = player();
     for (let block = 0; block < 20; block++) expect(playback.push(pcm(2400))).toBe(true);

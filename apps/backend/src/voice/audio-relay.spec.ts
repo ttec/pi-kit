@@ -102,8 +102,10 @@ it('consumes old upstream wire positions silently and assigns fresh downstream p
   const { relay, desktop, sidecar } = fixture();
   try {
     sidecar.input(packet('playback', 0, 0, 1, 0));
+    sidecar.input('{"kind":"playbackEnd","version":1,"streamEpoch":0,"sequence":1,"sampleOffset":"1"}');
     expect(relay.interruptPlayback()).toBe(1);
     sidecar.input(packet('playback', 1, 0, 1, 1));
+    sidecar.input('{"kind":"playbackEnd","version":1,"streamEpoch":0,"sequence":2,"sampleOffset":"2"}');
     await nextTurn();
     expect(sidecar.sent).toEqual(['{"kind":"advanceEpoch","direction":"playback","streamEpoch":1}']);
     expect(desktop.sent).toEqual([]);
@@ -111,16 +113,27 @@ it('consumes old upstream wire positions silently and assigns fresh downstream p
     expect(() => sidecar.input('{"kind":"playbackEpochReady","streamEpoch":2}')).toThrow();
     sidecar.input('{"kind":"playbackEpochReady","streamEpoch":1}');
     sidecar.input(packet('playback', 2, 1, 1, 0));
+    expect(() =>
+      sidecar.input('{"kind":"playbackEnd","version":1,"streamEpoch":1,"sequence":3,"sampleOffset":"0"}'),
+    ).toThrow();
+    sidecar.input('{"kind":"playbackEnd","version":1,"streamEpoch":1,"sequence":3,"sampleOffset":"1"}');
     expect(() => sidecar.input('{"kind":"playbackEpochReady","streamEpoch":1}')).toThrow();
     await nextTurn();
-    expect(desktop.sent).toHaveLength(2);
+    expect(desktop.sent).toHaveLength(3);
+    expect(JSON.parse(desktop.sent[2] as string)).toEqual({
+      kind: 'playbackEnd',
+      version: 1,
+      streamEpoch: 1,
+      sequence: 1,
+      sampleOffset: '1',
+    });
     expect(decodeVoiceAudioFrame(desktop.sent[1] as Uint8Array).header).toMatchObject({ sequence: 0, streamEpoch: 1 });
     expect(relay.interruptPlayback()).toBe(2);
     await nextTurn();
-    expect(desktop.sent).toHaveLength(2);
+    expect(desktop.sent).toHaveLength(3);
     sidecar.input('{"kind":"playbackEpochReady","streamEpoch":2}');
     await nextTurn();
-    expect(desktop.sent[2]).toBe('{"kind":"advanceEpoch","direction":"playback","streamEpoch":2}');
+    expect(desktop.sent[3]).toBe('{"kind":"advanceEpoch","direction":"playback","streamEpoch":2}');
   } finally {
     relay.stop();
   }

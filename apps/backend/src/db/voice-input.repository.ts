@@ -126,6 +126,17 @@ export class VoiceInputRepository {
     ).map((row) => ({ ...this.receipt(row), text: row.text }));
   }
 
+  unconfirmedMessages(ref: VoiceChatRef, messageIds: readonly string[]): ReadonlySet<string> {
+    if (!messageIds.length) return new Set<string>();
+    const placeholders = messageIds.map(() => '?').join(',');
+    const rows = this.database.db
+      .prepare(
+        `SELECT message_id FROM voice_inputs WHERE chat_id = ? AND message_id IN (${placeholders}) AND status <> 'applied'`,
+      )
+      .all(ref.voiceChatId, ...messageIds) as { message_id: string }[];
+    return new Set(rows.map(({ message_id }) => message_id));
+  }
+
   private appliedAuthority(authority: VoicePluginAuthority, inputId: string) {
     return {
       surfaceId: authority.surfaceId,

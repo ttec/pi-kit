@@ -1,8 +1,256 @@
 {
   "contract": "C-P",
   "limits": { "controlBytes": 131072, "jsonMaxDepth": 64 },
-  "pluginManifests": [],
+  "pluginManifests": [
+    {
+      "pluginId": "pipecat",
+      "pluginVersion": "1.0.0",
+      "profiles": [
+        {
+          "candidateSchemaId": "PipecatModularCandidate",
+          "canonicalSchemaId": "PipecatModularConfig",
+          "configSchemaVersion": 1,
+          "profileId": "modular"
+        }
+      ],
+      "settingsResourceId": "pipecat-editor"
+    }
+  ],
   "schemas": {
+    "PipecatModularCandidate": {
+      "input": {
+        "$defs": {
+          "PipecatModularCandidate": {
+            "additionalProperties": false,
+            "properties": {
+              "fixedConfig": {
+                "additionalProperties": false,
+                "properties": {
+                  "llm": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "credentialSlot": { "const": "openai", "type": "string" },
+                      "model": { "enum": ["gpt-6-luna", "gpt-4.1-mini", "gpt-4.1"], "type": "string" },
+                      "service": { "const": "openai", "type": "string" }
+                    },
+                    "type": "object"
+                  },
+                  "stt": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "credentialSlot": { "const": "openai", "type": "string" },
+                      "model": { "enum": ["gpt-transcribe"], "type": "string" },
+                      "service": { "const": "openai", "type": "string" }
+                    },
+                    "type": "object"
+                  },
+                  "tts": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "credentialSlot": { "const": "openai", "type": "string" },
+                      "model": { "enum": ["gpt-4o-mini-tts", "tts-1"], "type": "string" },
+                      "service": { "const": "openai", "type": "string" }
+                    },
+                    "type": "object"
+                  }
+                },
+                "type": "object"
+              },
+              "mutableConfig": {
+                "additionalProperties": false,
+                "properties": {
+                  "language": { "enum": ["en", "de"], "type": "string" },
+                  "voice": { "enum": ["alloy", "echo", "fable", "onyx", "nova", "shimmer"], "type": "string" }
+                },
+                "type": "object"
+              },
+              "profileId": { "const": "modular", "type": "string" }
+            },
+            "required": ["profileId"],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/PipecatModularCandidate",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "output": {
+        "$defs": {
+          "PipecatModularCandidate": {
+            "additionalProperties": false,
+            "properties": {
+              "fixedConfig": {
+                "additionalProperties": false,
+                "properties": {
+                  "llm": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "credentialSlot": { "const": "openai", "type": "string" },
+                      "model": { "enum": ["gpt-6-luna", "gpt-4.1-mini", "gpt-4.1"], "type": "string" },
+                      "service": { "const": "openai", "type": "string" }
+                    },
+                    "type": "object"
+                  },
+                  "stt": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "credentialSlot": { "const": "openai", "type": "string" },
+                      "model": { "enum": ["gpt-transcribe"], "type": "string" },
+                      "service": { "const": "openai", "type": "string" }
+                    },
+                    "type": "object"
+                  },
+                  "tts": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "credentialSlot": { "const": "openai", "type": "string" },
+                      "model": { "enum": ["gpt-4o-mini-tts", "tts-1"], "type": "string" },
+                      "service": { "const": "openai", "type": "string" }
+                    },
+                    "type": "object"
+                  }
+                },
+                "type": "object"
+              },
+              "mutableConfig": {
+                "additionalProperties": false,
+                "properties": {
+                  "language": { "enum": ["en", "de"], "type": "string" },
+                  "voice": { "enum": ["alloy", "echo", "fable", "onyx", "nova", "shimmer"], "type": "string" }
+                },
+                "type": "object"
+              },
+              "profileId": { "const": "modular", "type": "string" }
+            },
+            "required": ["profileId"],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/PipecatModularCandidate",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "PipecatModularConfig": {
+      "input": {
+        "$defs": {
+          "PipecatModularConfig": {
+            "additionalProperties": false,
+            "properties": {
+              "fixedConfig": {
+                "additionalProperties": false,
+                "properties": {
+                  "llm": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "credentialSlot": { "const": "openai", "type": "string" },
+                      "model": { "enum": ["gpt-6-luna", "gpt-4.1-mini", "gpt-4.1"], "type": "string" },
+                      "service": { "const": "openai", "type": "string" }
+                    },
+                    "required": ["service", "credentialSlot", "model"],
+                    "type": "object"
+                  },
+                  "stt": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "credentialSlot": { "const": "openai", "type": "string" },
+                      "model": { "enum": ["gpt-transcribe"], "type": "string" },
+                      "service": { "const": "openai", "type": "string" }
+                    },
+                    "required": ["service", "credentialSlot", "model"],
+                    "type": "object"
+                  },
+                  "tts": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "credentialSlot": { "const": "openai", "type": "string" },
+                      "model": { "enum": ["gpt-4o-mini-tts", "tts-1"], "type": "string" },
+                      "service": { "const": "openai", "type": "string" }
+                    },
+                    "required": ["service", "credentialSlot", "model"],
+                    "type": "object"
+                  }
+                },
+                "required": ["stt", "llm", "tts"],
+                "type": "object"
+              },
+              "mutableConfig": {
+                "additionalProperties": false,
+                "properties": {
+                  "language": { "enum": ["en", "de"], "type": "string" },
+                  "voice": { "enum": ["alloy", "echo", "fable", "onyx", "nova", "shimmer"], "type": "string" }
+                },
+                "required": ["language", "voice"],
+                "type": "object"
+              },
+              "profileId": { "const": "modular", "type": "string" }
+            },
+            "required": ["profileId", "fixedConfig", "mutableConfig"],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/PipecatModularConfig",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "output": {
+        "$defs": {
+          "PipecatModularConfig": {
+            "additionalProperties": false,
+            "properties": {
+              "fixedConfig": {
+                "additionalProperties": false,
+                "properties": {
+                  "llm": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "credentialSlot": { "const": "openai", "type": "string" },
+                      "model": { "enum": ["gpt-6-luna", "gpt-4.1-mini", "gpt-4.1"], "type": "string" },
+                      "service": { "const": "openai", "type": "string" }
+                    },
+                    "required": ["service", "credentialSlot", "model"],
+                    "type": "object"
+                  },
+                  "stt": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "credentialSlot": { "const": "openai", "type": "string" },
+                      "model": { "enum": ["gpt-transcribe"], "type": "string" },
+                      "service": { "const": "openai", "type": "string" }
+                    },
+                    "required": ["service", "credentialSlot", "model"],
+                    "type": "object"
+                  },
+                  "tts": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "credentialSlot": { "const": "openai", "type": "string" },
+                      "model": { "enum": ["gpt-4o-mini-tts", "tts-1"], "type": "string" },
+                      "service": { "const": "openai", "type": "string" }
+                    },
+                    "required": ["service", "credentialSlot", "model"],
+                    "type": "object"
+                  }
+                },
+                "required": ["stt", "llm", "tts"],
+                "type": "object"
+              },
+              "mutableConfig": {
+                "additionalProperties": false,
+                "properties": {
+                  "language": { "enum": ["en", "de"], "type": "string" },
+                  "voice": { "enum": ["alloy", "echo", "fable", "onyx", "nova", "shimmer"], "type": "string" }
+                },
+                "required": ["language", "voice"],
+                "type": "object"
+              },
+              "profileId": { "const": "modular", "type": "string" }
+            },
+            "required": ["profileId", "fixedConfig", "mutableConfig"],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/PipecatModularConfig",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
     "VoicePluginConfigCandidate": {
       "input": {
         "$defs": {

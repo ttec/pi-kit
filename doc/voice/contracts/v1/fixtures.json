@@ -5902,6 +5902,27 @@
   },
   {
     "contract": "C-A",
+    "expected": { "kind": "playbackEnd", "sampleOffset": "1440", "sequence": 3, "streamEpoch": 0, "version": 1 },
+    "input": { "kind": "playbackEnd", "sampleOffset": "1440", "sequence": 3, "streamEpoch": 0, "version": 1 },
+    "name": "playback-end-v1",
+    "schema": "VoiceAudioStreamControl",
+    "valid": true
+  },
+  {
+    "contract": "C-A",
+    "input": {
+      "kind": "playbackEnd",
+      "sampleOffset": "18446744073709551616",
+      "sequence": 3,
+      "streamEpoch": 0,
+      "version": 1
+    },
+    "name": "playback-end-offset-overflow",
+    "schema": "VoiceAudioStreamControl",
+    "valid": false
+  },
+  {
+    "contract": "C-A",
     "expected": {
       "captureBlockSamples": 480,
       "channels": 1,
@@ -8481,6 +8502,52 @@
     "input": { "instanceId": "22222222-2222-4222-8222-222222222222", "threadId": "remote-work", "token": "forged" },
     "name": "routing-open-workbench-no-token",
     "schema": "OpenWorkbenchRequest",
+    "valid": false
+  },
+  {
+    "contract": "C-P",
+    "expected": { "profileId": "modular" },
+    "input": { "profileId": "modular" },
+    "name": "modular-sparse-candidate",
+    "schema": "PipecatModularCandidate",
+    "valid": true
+  },
+  {
+    "contract": "C-P",
+    "expected": {
+      "fixedConfig": {
+        "llm": { "credentialSlot": "openai", "model": "gpt-6-luna", "service": "openai" },
+        "stt": { "credentialSlot": "openai", "model": "gpt-transcribe", "service": "openai" },
+        "tts": { "credentialSlot": "openai", "model": "gpt-4o-mini-tts", "service": "openai" }
+      },
+      "mutableConfig": { "language": "en", "voice": "alloy" },
+      "profileId": "modular"
+    },
+    "input": {
+      "fixedConfig": {
+        "llm": { "credentialSlot": "openai", "model": "gpt-6-luna", "service": "openai" },
+        "stt": { "credentialSlot": "openai", "model": "gpt-transcribe", "service": "openai" },
+        "tts": { "credentialSlot": "openai", "model": "gpt-4o-mini-tts", "service": "openai" }
+      },
+      "mutableConfig": { "language": "en", "voice": "alloy" },
+      "profileId": "modular"
+    },
+    "name": "modular-canonical-v1",
+    "schema": "PipecatModularConfig",
+    "valid": true
+  },
+  {
+    "contract": "C-P",
+    "input": { "profileId": "modular" },
+    "name": "modular-canonical-requires-fixed-models",
+    "schema": "PipecatModularConfig",
+    "valid": false
+  },
+  {
+    "contract": "C-P",
+    "input": { "fixedConfig": { "stt": { "apiKey": "fixture-key" } }, "profileId": "modular" },
+    "name": "modular-candidate-rejects-inline-key",
+    "schema": "PipecatModularCandidate",
     "valid": false
   }
 ]
