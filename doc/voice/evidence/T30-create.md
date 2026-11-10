@@ -1,0 +1,7 @@
+# T30 explicit work chat creation
+
+The local owner can create an empty work chat from a saved voice chat. When the request omits a project, the backend uses the saved voice chat's project. An explicit project must be registered on the same instance. Creation leaves the current selection and delivery state alone. The ordinary Pi draft has no session file until the first assistant response.
+
+The draft and its request binding commit in the same SQLite transaction. Retrying the same request ID from the same source with the same normalized inputs returns the original thread. Reusing an ID with different inputs returns a conflict. A retry checks project access again and cannot recreate a deleted or moved result. The backend checks owner and target project authority again after preparing the draft. Creation on a paired instance and explicit model or reasoning overrides return `UNSUPPORTED_OPTION`.
+
+Eight focused backend tests passed across creation and work routing. They covered concurrent retries, replay after reopening SQLite, conflicts, transaction rollback, project and owner access changes, and removed results. Tests used synthetic Pi draft metadata and the actual database and thread repositories. Regenerating and checking the OpenAPI document and shared client passed. The backend type check reported one existing test error in `work-deliveries.repository.spec.ts` and no diagnostics in the changed files.

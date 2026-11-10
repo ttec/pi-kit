@@ -48,6 +48,7 @@ import { HistoryError } from '../threads/history-errors';
 import { ThreadsService } from '../threads/threads.service';
 import { foldUnicodeCase } from '../threads/unicode-case-folding';
 import { VoiceChatsService } from './voice-chats.service';
+import { WorkChatCreationError, WorkChatCreationService } from './work-chat-creation.service';
 
 const callSchema = z.discriminatedUnion('op', [
   ListInstancesCallSchema,
@@ -135,6 +136,7 @@ export class WorkRoutingService {
     private readonly sessions: VoiceSessionRepository,
     private readonly assignments: VoiceWorkAssignmentsRepository,
     private readonly cursorMetadata: HistoryMetadataRepository,
+    private readonly creation: WorkChatCreationService,
     @Optional() private readonly history?: VoiceHistoryRepository,
     @Optional() private readonly redaction?: RedactionService,
     @Optional() private readonly delivery?: WorkDeliveryService,
@@ -232,7 +234,7 @@ export class WorkRoutingService {
         this.requireProject(call.params.projectRef);
         return this.models(call.params.projectRef, call.params.query, context);
       case 'createWorkChat':
-        throw new RoutingError('UNSUPPORTED_OPTION', 'Work chat creation is unavailable through voice routing.');
+        return this.creation.create(call.params, context);
     }
   }
 
@@ -644,7 +646,7 @@ export class WorkRoutingService {
   }
 
   private failure(error: unknown): z.output<typeof VoiceContextFreeErrorSchema> {
-    if (error instanceof RoutingError) {
+    if (error instanceof RoutingError || error instanceof WorkChatCreationError) {
       const { code, message } = error;
       return code === 'HISTORY_CHANGED'
         ? { code, message, recovery: 'restartHistory' }

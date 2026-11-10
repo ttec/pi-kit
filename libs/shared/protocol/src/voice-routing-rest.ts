@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { SessionRefSchema, VoiceChatRefSchema } from './voice-contract-core';
 import { VoiceSurfaceOpenedSchema } from './voice-live-rest';
 import {
+  CreateWorkChatParamsSchema,
   FindChatsCallSchema,
   FindChatsReplySchema,
   FindProjectsCallSchema,
@@ -40,6 +41,15 @@ export const VoiceRoutingReadSchema = z
 export const VoiceRoutingReadReplySchema = z
   .union([ListInstancesReplySchema, FindChatsReplySchema, ListWorkingChatsReplySchema])
   .meta({ id: 'VoiceRoutingReadReply' });
+
+/** The local owner adapter resolves an omitted project before constructing the C-W call. */
+export const VoiceRoutingCreateSchema = z
+  .strictObject({
+    source: VoiceChatRefSchema,
+    callId: z.uuid(),
+    params: CreateWorkChatParamsSchema.partial({ projectRef: true }),
+  })
+  .meta({ id: 'VoiceRoutingCreate' });
 
 export const VoiceRoutingSelectSchema = z
   .strictObject({

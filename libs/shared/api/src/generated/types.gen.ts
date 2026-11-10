@@ -449,6 +449,22 @@ export type CreateThread = {
     local?: NewLocal;
 };
 
+export type CreateWorkChatReply = {
+    v: 1;
+    callId: string;
+    ok: true;
+    result: CreateWorkChatResult;
+} | {
+    v: 1;
+    callId: string;
+    ok: false;
+    error: VoiceContextFreeError;
+};
+
+export type CreateWorkChatResult = {
+    threadRef: VoiceThreadRef;
+};
+
 export type CredentialStorage = {
     enabled: boolean;
 };
@@ -3704,6 +3720,18 @@ export type VoicePluginSecretStatus = {
 export type VoiceProjectsPage = {
     items: Array<VoiceRoutingProject>;
     nextCursor?: VoiceCursor;
+};
+
+export type VoiceRoutingCreate = {
+    source: VoiceChatRef;
+    callId: string;
+    params: {
+        projectRef?: VoiceRoutingProjectRef;
+        title?: string;
+        model?: VoiceWorkModelRef;
+        thinkingLevel?: 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+        requestId: WorkRequestId;
+    };
 };
 
 export type VoiceRoutingInstance = {
@@ -11810,6 +11838,39 @@ export type VoiceRoutingReadResponses = {
 };
 
 export type VoiceRoutingReadResponse = VoiceRoutingReadResponses[keyof VoiceRoutingReadResponses];
+
+export type VoiceRoutingCreateData = {
+    body: VoiceRoutingCreate;
+    path?: never;
+    query?: never;
+    url: '/api/voice-routing/create';
+};
+
+export type VoiceRoutingCreateErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * A local owner is required.
+     */
+    401: Problem;
+    /**
+     * The source chat is unavailable.
+     */
+    403: Problem;
+};
+
+export type VoiceRoutingCreateError = VoiceRoutingCreateErrors[keyof VoiceRoutingCreateErrors];
+
+export type VoiceRoutingCreateResponses = {
+    /**
+     * OK
+     */
+    200: CreateWorkChatReply;
+};
+
+export type VoiceRoutingCreateResponse = VoiceRoutingCreateResponses[keyof VoiceRoutingCreateResponses];
 
 export type VoiceRoutingSelectData = {
     body: VoiceRoutingSelectWritable;

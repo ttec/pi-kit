@@ -29,6 +29,7 @@ import { VoiceRoutingController } from './voice-routing.controller';
 import { VoiceWorkDelivery } from './voice-work-delivery';
 import { VoiceWorkDeliveryController } from './voice-work-delivery.controller';
 import { WorkRoutingService } from './work-routing.service';
+import { WorkChatCreationService } from './work-chat-creation.service';
 import { PipecatSettingsRegistration } from './pipecat-settings-registration';
 
 @Module({
@@ -59,6 +60,7 @@ import { PipecatSettingsRegistration } from './pipecat-settings-registration';
     VoiceCurrentWorkHistory,
     VoiceWorkDelivery,
     WorkRoutingService,
+    WorkChatCreationService,
     PipecatSettingsRegistration,
     { provide: HISTORY_APPLICATION_READER, useExisting: VoiceHistoryReaderService },
   ],

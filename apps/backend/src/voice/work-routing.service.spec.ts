@@ -13,6 +13,7 @@ import { VoiceWriteRejected, type VoiceSessionWriteGuard } from '../db/voice-ses
 import { VoiceWorkAssignmentsRepository } from '../db/voice-work-assignments.repository';
 import type { ThreadsService } from '../threads/threads.service';
 import type { VoiceChatsService } from './voice-chats.service';
+import type { WorkChatCreationService } from './work-chat-creation.service';
 import { WorkRoutingService, type RoutingCall, type WorkRoutingContext } from './work-routing.service';
 
 const local = '11111111-1111-4111-8111-111111111111';
@@ -82,6 +83,7 @@ function fixture() {
     {} as VoiceSessionRepository,
     records,
     { cursorSigningKey: () => Buffer.alloc(32, 7) } as HistoryMetadataRepository,
+    {} as WorkChatCreationService,
   );
   const context: WorkRoutingContext = {
     principalId: 'owner',

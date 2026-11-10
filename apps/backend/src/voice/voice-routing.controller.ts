@@ -14,6 +14,7 @@ import { randomUUID } from 'node:crypto';
 import type { Request } from 'express';
 import type { z } from 'zod';
 import {
+  CreateWorkChatReplySchema,
   GetChatCapabilitiesCallSchema,
   GetChatCapabilitiesReplySchema,
   SetCurrentChatReplySchema,
@@ -22,6 +23,7 @@ import {
   VoiceRoutingPeerReplySchema,
   VoiceRoutingReadReplySchema,
   VoiceRoutingReadSchema,
+  VoiceRoutingCreateSchema,
   VoiceRoutingSelectSchema,
   type VoiceChatRef,
 } from '@pi-kit/protocol';
@@ -67,6 +69,27 @@ export class VoiceRoutingController {
   ) {
     const context = this.localContext(request, body.source);
     return VoiceRoutingReadReplySchema.parse(await this.routing.execute(body.call, context));
+  }
+
+  @Post('create')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({ summary: 'Create an empty work chat from a saved local voice chat' })
+  @Responds(CreateWorkChatReplySchema)
+  @Fails({ 401: 'A local owner is required.', 403: 'The source chat is unavailable.' })
+  async create(
+    @Req() request: Request,
+    @Body({ schema: VoiceRoutingCreateSchema }) body: z.infer<typeof VoiceRoutingCreateSchema>,
+  ) {
+    const context = this.localContext(request, body.source);
+    const projectRef = body.params.projectRef ?? this.chats.get(body.source)?.projectRef;
+    if (!projectRef) throw new ForbiddenException('The source chat is unavailable.');
+    return CreateWorkChatReplySchema.parse(
+      await this.routing.execute(
+        { v: 1, op: 'createWorkChat', callId: body.callId, params: { ...body.params, projectRef } },
+        context,
+      ),
+    );
   }
 
   @Post('select')

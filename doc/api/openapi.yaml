@@ -8357,6 +8357,44 @@ paths:
       summary: Read work targets and assignments for a saved local voice chat
       tags:
         - voice routing
+  /api/voice-routing/create:
+    post:
+      operationId: VoiceRouting_create
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VoiceRoutingCreate'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreateWorkChatReply'
+        '400':
+          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: A local owner is required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: The source chat is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: Create an empty work chat from a saved local voice chat
+      tags:
+        - voice routing
   /api/voice-routing/select:
     post:
       operationId: VoiceRouting_select
@@ -12507,6 +12545,60 @@ components:
           $ref: '#/components/schemas/NewLocal'
       required:
         - cwd
+    CreateWorkChatReply:
+      oneOf:
+        - type: object
+          properties:
+            v:
+              type: number
+              enum:
+                - 1
+            callId:
+              type: string
+              format: uuid
+              pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+            ok:
+              type: boolean
+              enum:
+                - true
+            result:
+              $ref: '#/components/schemas/CreateWorkChatResult'
+          required:
+            - v
+            - callId
+            - ok
+            - result
+          additionalProperties: false
+        - type: object
+          properties:
+            v:
+              type: number
+              enum:
+                - 1
+            callId:
+              type: string
+              format: uuid
+              pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+            ok:
+              type: boolean
+              enum:
+                - false
+            error:
+              $ref: '#/components/schemas/VoiceContextFreeError'
+          required:
+            - v
+            - callId
+            - ok
+            - error
+          additionalProperties: false
+    CreateWorkChatResult:
+      type: object
+      properties:
+        threadRef:
+          $ref: '#/components/schemas/VoiceThreadRef'
+      required:
+        - threadRef
+      additionalProperties: false
     CredentialStorage:
       type: object
       properties:
@@ -23310,6 +23402,44 @@ components:
           $ref: '#/components/schemas/VoiceCursor'
       required:
         - items
+      additionalProperties: false
+    VoiceRoutingCreate:
+      type: object
+      properties:
+        source:
+          $ref: '#/components/schemas/VoiceChatRef'
+        callId:
+          type: string
+          format: uuid
+          pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+        params:
+          type: object
+          properties:
+            projectRef:
+              $ref: '#/components/schemas/VoiceRoutingProjectRef'
+            title:
+              type: string
+            model:
+              $ref: '#/components/schemas/VoiceWorkModelRef'
+            thinkingLevel:
+              type: string
+              enum:
+                - off
+                - minimal
+                - low
+                - medium
+                - high
+                - xhigh
+                - max
+            requestId:
+              $ref: '#/components/schemas/WorkRequestId'
+          required:
+            - requestId
+          additionalProperties: false
+      required:
+        - source
+        - callId
+        - params
       additionalProperties: false
     VoiceRoutingInstance:
       type: object
