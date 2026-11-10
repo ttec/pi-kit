@@ -549,8 +549,8 @@ describe('voice conversation view', () => {
     expect(f.get<HTMLSelectElement>('voice-one-off-select').value).toBe(workSelection(secondWork));
     const proofs = [...f.root.querySelectorAll('[data-testid="voice-work-receipt"]')].map((row) => row.textContent);
     expect(proofs[0]).toContain('Queued');
-    expect(proofs[1]).toContain('Accepted by the work chat');
-    expect(proofs[2]).toContain('Taken up by the work chat');
+    expect(proofs[1]).toContain('Accepted by the work thread');
+    expect(proofs[2]).toContain('Taken up by the work thread');
     expect(proofs[3]).toContain('Appended to the work transcript');
     expect(proofs[4]).toContain('Delivery outcome unknown');
     expect(proofs.slice(0, 5).every((text) => !text?.includes('Work completed'))).toBe(true);

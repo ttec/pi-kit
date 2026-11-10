@@ -129,7 +129,7 @@ export class ThreadsService implements OnApplicationBootstrap, OnModuleDestroy {
       queuedCount: queue.steering.length + queue.followUp.length,
       ...(state.lastRun ? { lastRun: state.lastRun } : {}),
     };
-    return { id: row.id, cwd: row.cwd, title: row.title ?? 'Untitled work chat', summary: state.summary, status };
+    return { id: row.id, cwd: row.cwd, title: row.title ?? 'Untitled work thread', summary: state.summary, status };
   }
 
   voiceWorkModels(cwd: string) {
