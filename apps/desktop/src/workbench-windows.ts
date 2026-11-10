@@ -4,8 +4,16 @@ import {
   type NativeWorkbenchBootstrap,
 } from '@pi-kit/protocol';
 import type { BackendEndpoint } from '@pi-kit/service-host';
-import type { BrowserWindow, IpcMain, IpcMainInvokeEvent, WebContents } from 'electron';
+import type {
+  BrowserWindow,
+  IpcMain,
+  IpcMainInvokeEvent,
+  OnBeforeRequestListenerDetails,
+  WebContents,
+  WebFrameMain,
+} from 'electron';
 import { WorkbenchOwnerAuthority } from './workbench-owner';
+import { mayRequestWorkbenchBackend, type WorkbenchRequestScope } from './workbench-requests';
 
 interface ManagedDocument {
   readonly bootstrap?: NativeWorkbenchBootstrap;
@@ -90,6 +98,25 @@ export class WorkbenchWindows {
     ipc.handle('pi-kit:open-workbench', (event, request: unknown) => this.open(event, request));
   }
 
+  blocksBackendRequest(
+    details: Pick<OnBeforeRequestListenerDetails, 'url' | 'method' | 'webContents' | 'frame'>,
+    backendUrl: string,
+  ): boolean {
+    const document = this.currentDocument(details.webContents, details.frame);
+    let scope: WorkbenchRequestScope | undefined;
+    if (document) {
+      const bootstrap = document.bootstrap;
+      scope = bootstrap
+        ? { remoteOwner: bootstrap.instanceId !== bootstrap.entryId ? bootstrap.instanceId : undefined }
+        : 'ordinary';
+    }
+    return !mayRequestWorkbenchBackend(details.url, details.method, backendUrl, scope);
+  }
+
+  requireNativeBrowser(event: IpcMainInvokeEvent): void {
+    if (this.source(event).bootstrap) throw new Error('Browser artifacts are available in the ordinary Pi-Kit window.');
+  }
+
   stop(): void {
     this.shutdown.abort();
   }
@@ -100,9 +127,15 @@ export class WorkbenchWindows {
   }
 
   private source(event: IpcMainInvokeEvent): ManagedDocument {
-    const { sender, senderFrame } = event;
-    const document = this.documents.get(sender);
+    const document = this.currentDocument(event.sender, event.senderFrame);
+    if (!document) throw new Error('Workbench access is unavailable.');
+    return document;
+  }
+
+  private currentDocument(sender: WebContents | undefined, senderFrame: WebFrameMain | null | undefined) {
+    const document = sender && this.documents.get(sender);
     if (
+      !sender ||
       !document ||
       sender.isDestroyed() ||
       !senderFrame ||
@@ -112,7 +145,7 @@ export class WorkbenchWindows {
       document.lifetime.signal.aborted ||
       this.shutdown.signal.aborted
     )
-      throw new Error('Workbench access is unavailable.');
+      return undefined;
     return document;
   }
 

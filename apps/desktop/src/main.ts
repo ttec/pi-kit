@@ -639,11 +639,17 @@ function commandStatus(): {
  */
 function authorizeAppRequests({ url, token }: BackendEndpoint): void {
   session.defaultSession.webRequest.onBeforeRequest((details, callback) => {
-    callback({ cancel: voiceSettingsGuard.blocksRequest(details) });
+    callback({
+      cancel: voiceSettingsGuard.blocksRequest(details) || workbenchWindows.blocksBackendRequest(details, url),
+    });
   });
   session.defaultSession.webRequest.onBeforeSendHeaders(
     { urls: [`${url}/*`, voiceAudioWebSocketUrl(url)] },
     (details, callback) => {
+      if (workbenchWindows.blocksBackendRequest(details, url)) {
+        callback({ cancel: true });
+        return;
+      }
       const headers = details.requestHeaders;
       if (mayAuthorizeAppRequest(details, url, RENDERER_ORIGIN)) headers['Authorization'] = `Bearer ${token}`;
       callback({ requestHeaders: headers });
@@ -884,12 +890,12 @@ async function boot(): Promise<void> {
     updateTray();
   });
   ipcMain.handle('pi-kit:browser-local-certificates', (event, enabled: unknown) => {
-    if (!fromRenderer(event)) throw new Error('forbidden');
+    workbenchWindows.requireNativeBrowser(event);
     if (typeof enabled !== 'boolean') throw new Error('Invalid browser certificate preference.');
     browserArtifacts.setAllowInvalidLocalCertificates(enabled);
   });
   ipcMain.handle('pi-kit:browser-viewport', (event, input: unknown) => {
-    if (!fromRenderer(event)) throw new Error('forbidden');
+    workbenchWindows.requireNativeBrowser(event);
     const window = BrowserWindow.fromWebContents(event.sender);
     if (window) browserArtifacts.layout(window, BrowserViewportSchema.parse(input));
   });

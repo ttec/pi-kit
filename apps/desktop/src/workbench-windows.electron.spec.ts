@@ -67,6 +67,7 @@ describe.skipIf(process.env['PI_KIT_WORKBENCH_ELECTRON_PROBE'] !== '1')('actual 
     });
     expect(result.code, result.output).toBe(0);
     expect(result.output).toContain('WORKBENCH_PROBE_OK');
+    expect(result.output).toContain('WORKBENCH_ARTIFACT_AUTHORITY_OK');
     console.log(
       result.output
         .split('\n')

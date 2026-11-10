@@ -5,7 +5,13 @@ import { once } from 'node:events';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
-import { BrowserOperationError, type NativeWorkbenchBootstrap, type ThreadSummary } from '@pi-kit/protocol';
+import {
+  BrowserOperationError,
+  BrowserViewportSchema,
+  isReviewedRemoteApi,
+  type NativeWorkbenchBootstrap,
+  type ThreadSummary,
+} from '@pi-kit/protocol';
 import { APP_ORIGIN, APP_SCHEME, registerAppScheme, serveRenderer } from '../src/app-protocol';
 import { ApplicationWindows } from '../src/application-windows';
 import { BrowserArtifacts } from '../src/browser';
@@ -149,6 +155,17 @@ async function route(request: IncomingMessage, response: ServerResponse): Promis
     return;
   }
   switch (remote ? path.slice(remotePrefix.length) : path) {
+    case '/api/threads/' + targetId + '/browser':
+    case '/api/threads/' + targetId + '/browser/action':
+      json(response, { artifactAuthority: owner });
+      return;
+    case '/api/copilotkit/agent/pi/run':
+      json(
+        response,
+        { runOwner: owner },
+        remote && isReviewedRemoteApi('/api/copilotkit/agent/pi/run', 'POST') ? 200 : 403,
+      );
+      return;
     case '/api/instance':
       if (remote && renderer && holdRendererIdentity) {
         heldIdentity = Promise.withResolvers<void>();
@@ -275,6 +292,67 @@ async function main(): Promise<void> {
     createWindow,
     canRestore: () => true,
   });
+  const artifactViewport = { x: 24, y: 48, width: 400, height: 300 };
+
+  async function verifyArtifactAuthority(
+    source: BrowserWindow,
+    secondary: BrowserWindow,
+    checkRenderedPage = true,
+  ): Promise<void> {
+    const callViewport = (window: BrowserWindow, owner: string) =>
+      window.webContents.executeJavaScript(
+        `window.piKit.setBrowserViewport(${JSON.stringify({ threadId: targetId, owner, bounds: artifactViewport })})
+        .then(() => 'allowed', () => 'refused')`,
+      );
+    const backendCall = (window: BrowserWindow, path: string, method = 'GET') =>
+      window.webContents.executeJavaScript(
+        `fetch(${JSON.stringify(endpoint.url + path)}, { method: ${JSON.stringify(method)},
+        ...(${JSON.stringify(method)} === 'POST' ? { headers: { 'Content-Type': 'application/json' }, body: '{}' } : {})
+      }).then(response => response.json(), () => 'refused')`,
+      );
+    assert.equal(await callViewport(source, 'source'), 'allowed');
+    if (checkRenderedPage) {
+      assert.equal(
+        (await browserArtifacts.run(targetId, { action: 'navigate', url: projectUrl + '/old' })).state.open,
+        true,
+      );
+    }
+    const acceptedViewportCount = acceptedViewports.length;
+    const browserRoute = '/api/threads/' + targetId + '/browser';
+    assert.deepEqual(await backendCall(source, browserRoute), { artifactAuthority: sourceId });
+    assert.equal(await callViewport(secondary, 'secondary'), 'refused');
+    assert.equal(
+      await secondary.webContents.executeJavaScript(
+        "window.piKit.setBrowserLocalCertificates(true).then(() => 'allowed', () => 'refused')",
+      ),
+      'refused',
+    );
+    const forbiddenRequests = [
+      browserRoute,
+      '/API/THREADS/' + targetId + '/BROWSER/',
+      '/api/threads/' + targetId + '/%2e/%62rowser',
+      '/api/instances/' + remoteId + '/threads/' + targetId + '/browser?other=1',
+      '/api/instances/' + sourceId + '/proxy' + browserRoute,
+    ];
+    const requestsBefore = authenticatedPaths.length;
+    for (const path of forbiddenRequests) assert.equal(await backendCall(secondary, path), 'refused');
+    assert.equal(await backendCall(secondary, '/api/copilotkit/agent/pi/run', 'POST'), 'refused');
+    assert.ok(
+      !authenticatedPaths
+        .slice(requestsBefore)
+        .some((path) => path.toLowerCase().includes('/browser') || path === '/api/copilotkit/agent/pi/run'),
+    );
+    assert.deepEqual(await backendCall(secondary, remotePrefix + '/api/copilotkit/agent/pi/run?test=1', 'POST'), {
+      runOwner: remoteId,
+    });
+    assert.ok(acceptedViewports.some(({ window, threadId }) => window === source && threadId === targetId));
+    assert.equal(acceptedViewports.length, acceptedViewportCount);
+    assert.ok(!acceptedViewports.some(({ window }) => window === secondary));
+    if (checkRenderedPage) assert.equal(browserArtifacts.state(targetId).url, projectUrl + '/old');
+    console.log('WORKBENCH_ARTIFACT_AUTHORITY_OK');
+  }
+
+  const acceptedViewports: { window: BrowserWindow; threadId: string }[] = [];
   const readyTrayWindows = new Set<number>();
   const workbenchReadiness = new Map<number, number>();
 
@@ -315,15 +393,36 @@ async function main(): Promise<void> {
   ipcMain.handle('pi-kit:omarchy-theme', () => undefined);
   ipcMain.handle('pi-kit:theme-source', () => undefined);
   ipcMain.handle('pi-kit:tray-threads', () => undefined);
-  ipcMain.handle('pi-kit:browser-local-certificates', () => undefined);
+  ipcMain.handle('pi-kit:browser-local-certificates', (event, enabled: unknown) => {
+    workbenches.requireNativeBrowser(event);
+    assert.equal(typeof enabled, 'boolean');
+    browserArtifacts.setAllowInvalidLocalCertificates(enabled === true);
+  });
+  ipcMain.handle('pi-kit:browser-viewport', (event, value: unknown) => {
+    workbenches.requireNativeBrowser(event);
+    const window = BrowserWindow.fromWebContents(event.sender);
+    assert.ok(window);
+    const viewport = BrowserViewportSchema.parse(value);
+    acceptedViewports.push({ window, threadId: viewport.threadId });
+    browserArtifacts.layout(window, viewport);
+  });
   session.defaultSession.webRequest.onBeforeRequest((details, callback) => {
     const network = /^(?:https?|wss?):/.test(details.url);
     const loopback = [endpoint.url, projectUrl].some((origin) => details.url.startsWith(origin + '/'));
-    callback({ cancel: (network && !loopback) || guard.blocksRequest(details) });
+    callback({
+      cancel:
+        (network && !loopback) ||
+        guard.blocksRequest(details) ||
+        workbenches.blocksBackendRequest(details, endpoint.url),
+    });
   });
   session.defaultSession.webRequest.onBeforeSendHeaders(
     { urls: [`${endpoint.url}/*`, voiceAudioWebSocketUrl(endpoint.url)] },
     (details, callback) => {
+      if (workbenches.blocksBackendRequest(details, endpoint.url)) {
+        callback({ cancel: true });
+        return;
+      }
       if (mayAuthorizeAppRequest(details, endpoint.url, APP_ORIGIN))
         details.requestHeaders['Authorization'] = `Bearer ${token}`;
       callback({ requestHeaders: details.requestHeaders });
@@ -337,6 +436,19 @@ async function main(): Promise<void> {
   ordinary.registerWindow(source);
   assert.equal(windows.length, 1);
   await source.loadURL(rendererUrl);
+  if (process.env['PI_KIT_ARTIFACT_SAFETY_ONLY'] === '1') {
+    const secondary = createWindow({ ...target, entryId: sourceId });
+    await secondary.loadURL(rendererUrl);
+    await until(
+      () => authenticatedPaths.includes(remotePrefix + '/api/threads'),
+      'authenticated remote workbench thread load',
+    );
+    await verifyArtifactAuthority(source, secondary, false);
+    secondary.destroy();
+    assert.equal(source.isDestroyed(), false);
+    source.destroy();
+    return;
+  }
   await until(
     () =>
       source.webContents.executeJavaScript(
@@ -557,24 +669,15 @@ async function main(): Promise<void> {
   assert.equal(await ask(source, target), 'open');
   const survivor = latestWindow();
   await until(() => survivor.isVisible(), 'managed workbench surviving its ordinary source');
-  const ordinaryBrowserId = 'ordinary-browser-fixture';
-  const fixedBrowserId = 'fixed-browser-fixture';
+  const ordinaryBrowserId = targetId;
   const unembeddedBrowserId = 'unembedded-browser-fixture';
   const viewport = { x: 24, y: 48, width: 400, height: 300 };
-  browserArtifacts.layout(source, { threadId: ordinaryBrowserId, owner: 'source', bounds: viewport });
-  assert.equal(
-    (await browserArtifacts.run(ordinaryBrowserId, { action: 'navigate', url: projectUrl + '/old' })).state.open,
-    true,
-  );
+  await verifyArtifactAuthority(source, survivor);
+
   const beforeHide = new Set(BrowserWindow.getAllWindows());
   browserArtifacts.layout(source, { threadId: ordinaryBrowserId, owner: 'source', bounds: null });
   const oldFallback = BrowserWindow.getAllWindows().find((window) => !beforeHide.has(window));
   assert.ok(oldFallback, 'Expected a hidden fallback for the ordinary browser page');
-  browserArtifacts.layout(survivor, { threadId: fixedBrowserId, owner: 'survivor', bounds: viewport });
-  assert.equal(
-    (await browserArtifacts.run(fixedBrowserId, { action: 'navigate', url: projectUrl + '/survivor' })).state.open,
-    true,
-  );
   source.destroy();
   assert.equal(browserArtifacts.state(ordinaryBrowserId).open, false);
   assert.equal(oldFallback.isDestroyed(), true);
@@ -617,9 +720,7 @@ async function main(): Promise<void> {
     code: 'document.querySelector("h1").textContent',
   });
   assert.equal(freshAction.text, '"Scratch project browser"');
-  assert.equal(browserArtifacts.state(fixedBrowserId).url, projectUrl + '/survivor');
   survivor.destroy();
-  assert.equal(browserArtifacts.state(fixedBrowserId).open, false);
   assert.equal(browserArtifacts.state(ordinaryBrowserId).open, true);
   assert.equal(shutdown.disposals, 0);
   console.log('WORKBENCH_ORDINARY_RESTORATION_OK');
