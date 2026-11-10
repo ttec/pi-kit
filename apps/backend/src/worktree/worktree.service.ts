@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, realpathSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import type {
   NewLocal,
@@ -221,7 +221,13 @@ export class WorktreeService {
    */
   async create(
     projectCwd: string,
-    options: { threadId: string; title?: string; request?: NewWorktree; setup?: 'terminal' | 'skip' },
+    options: {
+      threadId: string;
+      title?: string;
+      request?: NewWorktree;
+      setup?: 'terminal' | 'skip';
+      reservation?: { plan(path: string): void; ready(facts: WorktreeFacts): void };
+    },
   ): Promise<WorktreeFacts> {
     const request = options.request ?? {};
     if (!(await wt.toplevel(projectCwd)))
@@ -275,6 +281,7 @@ export class WorktreeService {
     const path = worktreePath(root, projectCwd, slug);
     const branch = names.branch(slug);
     mkdirSync(dirname(path), { recursive: true });
+    options.reservation?.plan(join(realpathSync(dirname(path)), basename(path)));
     try {
       await wt.addWorktree(projectCwd, path, branch, requested);
     } catch (error) {
@@ -300,6 +307,7 @@ export class WorktreeService {
     );
     // A verification run runs the setup itself and waits for it, so the checks it repeats have what they need: it asks for `skip` here.
     if (script && options.setup !== 'skip') this.runSetup(real, script, projectCwd);
+    options.reservation?.ready(facts);
     return facts;
   }
 

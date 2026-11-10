@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, statSync } from 'node:fs';
-import { isAbsolute } from 'node:path';
+import { isAbsolute, resolve } from 'node:path';
 import {
   BadRequestException,
   ConflictException,
@@ -12,6 +12,7 @@ import {
   OnModuleDestroy,
 } from '@nestjs/common';
 import { buildSessionTree } from '@pi-kit/pi-adapter';
+import { NewWorktreeSchema } from '@pi-kit/protocol';
 import type {
   NewLocal,
   NewWorktree,
@@ -36,6 +37,7 @@ import {
   PiSessionService,
 } from '../pi/pi-session.service';
 import { WorktreeService } from '../worktree/worktree.service';
+import { listWorktrees } from '../worktree/worktree-git';
 import { normalizePrefix } from '../worktree/worktree-paths';
 import { currentBranch } from './branch';
 import { OutcomesService } from './outcomes.service';
@@ -46,6 +48,11 @@ import { contextPercent, lastAssistantLine, lastContext } from './thread-context
 import { type StateLookups, ThreadStatusService } from './thread-status.service';
 
 export const RECONCILE_INTERVAL_MS = 30_000;
+
+interface ThreadCopyReceipt {
+  assertCurrent?(): void;
+  published?(id: string): void;
+}
 
 /** What a run needs to know about its thread before pi is opened. */
 export interface RunTarget {
@@ -68,6 +75,7 @@ export class ThreadsService implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly deletedListeners = new Set<(threadId: string) => void>();
   private timer: NodeJS.Timeout | undefined;
   private reconciling: Promise<void> | undefined;
+  private readonly draftPlacements = new Map<string, Promise<void>>();
   /** Sessions the pi command line made before the first pass finished are the user's history, not news: they start out seen. */
   private firstPassDone = false;
 
@@ -298,6 +306,10 @@ export class ThreadsService implements OnApplicationBootstrap, OnModuleDestroy {
    */
   async place(id: string, placement: ThreadPlacement): Promise<ThreadDetail> {
     const row = this.require(id);
+    const reserved = this.threads.draftWorktree(id);
+    if (reserved && !reserved.actual_path) {
+      throw new ConflictException('This draft already has a worktree placement reserved for its first message.');
+    }
     if (row.messageCount > 0 || existsSync(row.sessionPath) || row.worktreePath || row.origin !== 'app') {
       throw new ConflictException(
         'This thread has begun, so its folder is fixed. Hand it off from the thread menu instead.',
@@ -335,10 +347,93 @@ export class ThreadsService implements OnApplicationBootstrap, OnModuleDestroy {
     return this.detail(this.threads.get(id) as ThreadRow);
   }
 
+  /** A saved placement is shared by voice and workbench first-send paths. */
+  async ensureDraftWorktree(
+    id: string,
+    assertCurrent: () => void = () => undefined,
+    requireOriginal = false,
+  ): Promise<void> {
+    assertCurrent();
+    const running = this.draftPlacements.get(id);
+    const operation = running ?? this.provisionDraftWorktree(id, assertCurrent);
+    if (!running) this.draftPlacements.set(id, operation);
+    try {
+      await operation;
+      assertCurrent();
+      if (requireOriginal) {
+        const original = this.threads.draftWorktree(id)?.actual_path;
+        if (!original || this.require(id).worktreePath !== original || !existsSync(original))
+          throw new ConflictException('The original worktree placement is unverified.');
+      }
+    } finally {
+      if (!running) this.draftPlacements.delete(id);
+    }
+  }
+
+  private async provisionDraftWorktree(id: string, assertCurrent: () => void): Promise<void> {
+    const placement = this.threads.draftWorktree(id);
+    if (!placement) return;
+    const row = this.require(id);
+    const unknown = () => new ConflictException('The original worktree placement is unverified.');
+    if (placement.actual_path) {
+      // Later sends use the thread's current placement after a workbench handoff.
+      if (row.worktreePath === placement.actual_path && !existsSync(placement.actual_path)) throw unknown();
+      return;
+    }
+    if (row.messageCount > 0 || existsSync(row.sessionPath) || row.worktreePath || row.origin !== 'app')
+      throw unknown();
+    const assertDraft = () => {
+      assertCurrent();
+      const current = this.threads.get(id);
+      if (current?.createdAt !== row.createdAt || current.cwd !== row.cwd || current.worktreePath || current.archived)
+        throw unknown();
+    };
+    assertDraft();
+    let facts: WorktreeFacts;
+    if (this.threads.startDraftWorktree(id)) {
+      facts = await this.worktrees.create(row.cwd, {
+        threadId: id,
+        ...(row.title ? { title: row.title } : {}),
+        request: NewWorktreeSchema.parse(JSON.parse(placement.requested_json)),
+        reservation: {
+          plan: (path) => {
+            assertDraft();
+            this.threads.planDraftWorktree(id, path);
+          },
+          ready: (ready) => this.threads.recordDraftWorktreeReady(id, ready),
+        },
+      });
+    } else {
+      if (!placement.ready_json) throw unknown();
+      facts = JSON.parse(placement.ready_json) as WorktreeFacts;
+      const listed = (await listWorktrees(row.cwd)).find(({ path }) => resolve(path) === resolve(facts.path));
+      if (
+        facts.path !== placement.planned_path ||
+        facts.projectCwd !== row.cwd ||
+        !existsSync(facts.path) ||
+        !listed ||
+        listed.prunable ||
+        listed.branch !== facts.branch
+      )
+        throw unknown();
+    }
+    assertDraft();
+    this.sessions.dispose(id);
+    const session = await this.sessions.createSession(facts.path, id);
+    const baseCommit = await this.outcomes.headOf(facts.path);
+    assertDraft();
+    this.threads.finishDraftWorktree(id, session.path, facts, baseCommit);
+    void this.outcomes.track(facts.path);
+    this.status.listChanged();
+    this.status.touch(id);
+  }
+
   async patch(
     id: string,
     patch: { title?: string; pinned?: boolean; archived?: boolean; worktree?: WorktreeKeep },
+    assertCurrent?: () => void,
   ): Promise<ThreadDetail> {
+    assertCurrent?.();
     const row = this.require(id);
     // Archiving can take the thread's worktree with it; a worktree with uncommitted changes is not removed unasked (409 before anything changes).
     if (patch.archived === true && patch.worktree === 'remove' && row.worktreePath)
@@ -346,13 +441,14 @@ export class ThreadsService implements OnApplicationBootstrap, OnModuleDestroy {
     if (patch.title !== undefined && patch.title !== row.title) {
       const before = sessionMtime(row.sessionPath);
       // pi gets the name too, so `pi --resume` shows it. Without a file yet, it waits in our row.
-      await this.sessions.setName(id, row.sessionPath, patch.title);
+      await this.sessions.setName(id, row.sessionPath, patch.title, assertCurrent);
       // Our own write is not an external change: keep the replay log valid across it.
       const after = sessionMtime(row.sessionPath);
       if (before !== null && after !== null && row.logMtime !== null && row.logMtime >= before) {
         this.threads.setLogMtime(id, after);
       }
     }
+    assertCurrent?.();
     this.threads.update(id, { title: patch.title, pinned: patch.pinned, archived: patch.archived });
     this.status.listChanged();
     this.status.touch(id);
@@ -387,21 +483,36 @@ export class ThreadsService implements OnApplicationBootstrap, OnModuleDestroy {
   }
 
   /** The whole history into a new thread, or, with `entryId`, only the path from the root to that entry (the tree's "Fork to new thread"). */
-  async fork(id: string, options: { cwd?: string; entryId?: string } = {}): Promise<ThreadDetail> {
-    if (options.entryId) return this.clone(id, options.entryId);
+  async fork(
+    id: string,
+    options: { cwd?: string; entryId?: string; reservedId?: string } & ThreadCopyReceipt = {},
+  ): Promise<ThreadDetail> {
+    if (options.entryId) return this.clone(id, options.entryId, options);
     const targetCwd = options.cwd;
     const row = this.require(id);
     const cwd = targetCwd ?? row.cwd;
     this.requireDirectory(cwd);
     if (!existsSync(row.sessionPath)) throw new ConflictException('This thread has no messages to fork yet.');
-    return this.adopt(await this.sessions.forkSession(row.sessionPath, cwd), row);
+    const session = await this.sessions.forkSession(row.sessionPath, cwd, options.reservedId, options.assertCurrent);
+    if (options.reservedId && session.id !== options.reservedId)
+      throw new ConflictException('The work session could not be reserved.');
+    return this.adopt(session, row, options);
   }
 
-  async clone(id: string, entryId?: string): Promise<ThreadDetail> {
+  async clone(id: string, entryId?: string, receipt?: ThreadCopyReceipt): Promise<ThreadDetail> {
     const row = this.require(id);
     if (!existsSync(row.sessionPath)) throw new ConflictException('This thread has no messages to clone yet.');
     try {
-      return await this.adopt(await this.sessions.cloneSession(row.sessionPath, entryId), row);
+      return await this.adopt(
+        await this.sessions.cloneSession(
+          row.sessionPath,
+          entryId,
+          receipt?.assertCurrent,
+          receipt ? { expectedCwd: row.sessionCwd, projectCwd: row.cwd } : undefined,
+        ),
+        row,
+        receipt,
+      );
     } catch (error) {
       if (error instanceof Error && /not found/i.test(error.message)) throw new NotFoundException(error.message);
       throw error;
@@ -434,14 +545,22 @@ export class ThreadsService implements OnApplicationBootstrap, OnModuleDestroy {
     this.status.listChanged();
   }
 
-  private async adopt(session: NewPiSession, source: Pick<ThreadRow, 'sessionPath'>): Promise<ThreadDetail> {
-    this.threads.insertDraft({
+  private async adopt(
+    session: NewPiSession,
+    source: Pick<ThreadRow, 'sessionPath'>,
+    receipt?: ThreadCopyReceipt,
+  ): Promise<ThreadDetail> {
+    const baseCommit = await this.outcomes.headOf(session.cwd);
+    receipt?.assertCurrent?.();
+    const draft = {
       id: session.id,
       sessionPath: session.path,
       cwd: session.cwd,
       parentSessionPath: source.sessionPath,
-      baseCommit: await this.outcomes.headOf(session.cwd),
-    });
+      baseCommit,
+    };
+    if (receipt?.published) this.threads.publishCopiedDraft(draft, receipt.published);
+    else this.threads.insertDraft(draft);
     this.meta.touchWorkspace(session.cwd);
     // pi has written the file already; pick up its counts, name and preview.
     await this.reconcile();
@@ -558,6 +677,10 @@ export class ThreadsService implements OnApplicationBootstrap, OnModuleDestroy {
     options: { open?: boolean; requireExisting?: boolean } = {},
   ): Promise<RunTarget> {
     let row = this.threads.get(threadId);
+    if (row && !options.open && row.messageCount === 0 && this.threads.draftWorktree(threadId)) {
+      await this.ensureDraftWorktree(threadId);
+      row = this.require(threadId);
+    }
     // A verification run is kept as a record after its scratch worktree is removed; without the worktree a run would fall back to the project's folder, which a verification never touches.
     if (
       row &&

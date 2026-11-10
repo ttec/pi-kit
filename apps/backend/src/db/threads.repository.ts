@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { redact } from '@pi-kit/protocol';
+import { redact, type NewWorktree } from '@pi-kit/protocol';
 import { DatabaseService } from './database.service';
 
 export type ThreadOrigin = 'app' | 'cli';
@@ -125,6 +125,14 @@ export interface WorktreeFacts {
   base: string;
 }
 
+interface DraftWorktree {
+  requested_json: string;
+  placement_started: 0 | 1;
+  planned_path: string | null;
+  ready_json: string | null;
+  actual_path: string | null;
+}
+
 /** What a reconcile pass knows about a pi session. */
 export interface SessionFacts {
   id: string;
@@ -213,6 +221,17 @@ export class ThreadsRepository {
       );
   }
 
+  publishCopiedDraft(thread: Parameters<ThreadsRepository['insertDraft']>[0], record: (id: string) => void): void {
+    this.database.durable(() =>
+      this.db
+        .transaction(() => {
+          this.insertDraft(thread);
+          record(thread.id);
+        })
+        .immediate(),
+    );
+  }
+
   /** The base commit of a thread, and where it came from. */
   setBase(id: string, commit: string | null, source: 'start' | 'estimated' | 'none'): void {
     this.db.prepare('UPDATE threads SET base_commit = ?, base_source = ? WHERE id = ?').run(commit, source, id);
@@ -272,6 +291,61 @@ export class ThreadsRepository {
         to.worktree.base,
         id,
       );
+  }
+
+  /** Called in the draft creation transaction, before the thread is published. */
+  saveDraftWorktree(id: string, request: NewWorktree): void {
+    this.db
+      .prepare('INSERT INTO voice_worktree_drafts (thread_id, requested_json) VALUES (?, ?)')
+      .run(id, JSON.stringify(request));
+  }
+
+  draftWorktree(id: string): DraftWorktree | undefined {
+    return this.db.prepare('SELECT * FROM voice_worktree_drafts WHERE thread_id = ?').get(id) as
+      DraftWorktree | undefined;
+  }
+
+  startDraftWorktree(id: string): boolean {
+    return this.database.durable(
+      () =>
+        this.db
+          .prepare(
+            'UPDATE voice_worktree_drafts SET placement_started = 1 WHERE thread_id = ? AND placement_started = 0',
+          )
+          .run(id).changes === 1,
+    );
+  }
+
+  planDraftWorktree(id: string, path: string): void {
+    this.database.durable(() =>
+      this.db
+        .prepare('UPDATE voice_worktree_drafts SET planned_path = ? WHERE thread_id = ? AND planned_path IS NULL')
+        .run(path, id),
+    );
+  }
+
+  recordDraftWorktreeReady(id: string, facts: WorktreeFacts): void {
+    this.database.durable(() =>
+      this.db
+        .prepare(
+          'UPDATE voice_worktree_drafts SET ready_json = ? WHERE thread_id = ? AND planned_path = ? AND ready_json IS NULL',
+        )
+        .run(JSON.stringify(facts), id, facts.path),
+    );
+  }
+
+  finishDraftWorktree(id: string, sessionPath: string, worktree: WorktreeFacts, baseCommit: string | null): void {
+    this.database.durable(() =>
+      this.db
+        .transaction(() => {
+          this.relocateDraft(id, { sessionPath, worktree });
+          this.setBase(id, baseCommit, 'start');
+          this.db
+            .prepare('UPDATE voice_worktree_drafts SET actual_path = ? WHERE thread_id = ?')
+            .run(worktree.path, id);
+        })
+        .immediate(),
+    );
   }
 
   /**

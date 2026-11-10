@@ -48,15 +48,24 @@ export class WorkChatCreationService {
     private readonly voiceChats: VoiceChatsService,
   ) {}
 
-  async create(input: unknown, authority: WorkChatCreationAuthority) {
+  receipt(input: unknown, authority: WorkChatCreationAuthority): string | undefined {
+    const parsed = CreateWorkChatParamsSchema.safeParse(input);
+    if (!parsed.success) throw new WorkChatCreationError('INVALID_ARGUMENT', 'Check the work chat creation arguments.');
+    const { requestId, ...payload } = parsed.data;
+    return this.replay(this.source(authority).voiceChatId, requestId, this.payloadHash(payload), payload.projectRef);
+  }
+
+  async create(
+    input: unknown,
+    authority: WorkChatCreationAuthority,
+    draftOptions?: { id: string; onInsert?(id: string): void },
+  ) {
     const parsed = CreateWorkChatParamsSchema.safeParse(input);
     if (!parsed.success) throw new WorkChatCreationError('INVALID_ARGUMENT', 'Check the work chat creation arguments.');
     const { requestId, ...payload } = parsed.data;
     const { projectRef, title, model, thinkingLevel } = payload;
     const source = this.source(authority);
-    const payloadHash = createHash('sha256')
-      .update(canonicalVoiceJson({ v: 1, ...payload }), 'utf8')
-      .digest('hex');
+    const payloadHash = this.payloadHash(payload);
     const threadRef = (threadId: string) => ({ instanceId: projectRef.instanceId, threadId });
 
     const previous = this.replay(source.voiceChatId, requestId, payloadHash, projectRef);
@@ -68,7 +77,11 @@ export class WorkChatCreationService {
         'Create the work chat with project defaults and choose the model or reasoning level in that chat.',
       );
 
-    const draft = await this.drafts.prepareVoiceWorkDraft(projectRef.cwd, randomUUID(), title && redact(title));
+    const draft = await this.drafts.prepareVoiceWorkDraft(
+      projectRef.cwd,
+      draftOptions?.id ?? randomUUID(),
+      title && redact(title),
+    );
     const result = this.database.durable(() =>
       this.database.db
         .transaction(() => {
@@ -80,6 +93,7 @@ export class WorkChatCreationService {
           if (existing) return { threadId: existing, created: false };
 
           this.threads.insertDraft(draft);
+          draftOptions?.onInsert?.(draft.id);
           this.meta.touchWorkspace(projectRef.cwd);
           this.database.db
             .prepare('INSERT INTO voice_work_creations VALUES (?, ?, ?, ?)')
@@ -90,6 +104,12 @@ export class WorkChatCreationService {
     );
     if (result.created) this.drafts.announceVoiceWorkDraft(projectRef.cwd);
     return { threadRef: threadRef(result.threadId) };
+  }
+
+  private payloadHash(payload: object): string {
+    return createHash('sha256')
+      .update(canonicalVoiceJson({ v: 1, ...payload }), 'utf8')
+      .digest('hex');
   }
 
   private source(authority: WorkChatCreationAuthority): VoiceChatRef {

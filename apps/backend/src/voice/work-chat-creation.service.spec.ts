@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,7 +10,10 @@ import { MetaRepository } from '../db/meta.repository';
 import { ThreadsRepository } from '../db/threads.repository';
 import { VoiceChatsRepository } from '../db/voice-chats.repository';
 import { ThreadsService } from '../threads/threads.service';
+import { WorktreeService } from '../worktree/worktree.service';
 import { VoiceChatsService } from './voice-chats.service';
+import { VoiceWorkActions } from './voice-work-actions.service';
+import { parseVoiceWorkIntent } from './voice-work-intent';
 import { WorkChatCreationService } from './work-chat-creation.service';
 
 const cleanups: (() => void)[] = [];
@@ -43,18 +47,32 @@ function fixture() {
     const threads = new ThreadsRepository(database);
     const voices = new VoiceChatsRepository(database);
     const voiceChats = new VoiceChatsService(voices, instance, meta);
+    const sessions = { createSession, dispose: vi.fn(), has: () => false } as unknown as ConstructorParameters<
+      typeof ThreadsService
+    >[3];
+    const status = { listChanged, touch: vi.fn() } as unknown as ConstructorParameters<typeof ThreadsService>[4];
+    const outcomes = { headOf: async () => null, track } as unknown as ConstructorParameters<typeof ThreadsService>[6];
+    const worktrees = new WorktreeService(
+      meta,
+      threads,
+      sessions,
+      {} as ConstructorParameters<typeof WorktreeService>[3],
+      { useWorktrees: vi.fn() } as unknown as ConstructorParameters<typeof WorktreeService>[4],
+      status,
+      outcomes,
+    );
     const drafts = new ThreadsService(
       threads,
       {} as ConstructorParameters<typeof ThreadsService>[1],
       meta,
-      { createSession } as unknown as ConstructorParameters<typeof ThreadsService>[3],
-      { listChanged } as unknown as ConstructorParameters<typeof ThreadsService>[4],
-      {} as ConstructorParameters<typeof ThreadsService>[5],
-      { headOf: async () => null, track } as unknown as ConstructorParameters<typeof ThreadsService>[6],
+      sessions,
+      status,
+      worktrees,
+      outcomes,
       {} as ConstructorParameters<typeof ThreadsService>[7],
     );
     const service = new WorkChatCreationService(database, instance, meta, threads, drafts, voiceChats);
-    return { database, instance, meta, threads, voices, service };
+    return { database, instance, meta, threads, voices, service, drafts, voiceChats, worktrees };
   }
   const current = open();
   current.meta.touchWorkspace(cwd);
@@ -79,6 +97,7 @@ function fixture() {
   const authority = { source, assertCurrent: vi.fn() };
   return {
     ...current,
+    scratch,
     open,
     projectRef,
     authority,
@@ -90,6 +109,182 @@ function fixture() {
     input: { projectRef, requestId: randomUUID() },
   };
 }
+
+function commandFixture() {
+  const f = fixture();
+  const session = { voiceChatRef: f.authority.source, sessionId: randomUUID(), generation: 1 };
+  const surfaceId = randomUUID();
+  const binding = { session, surfaceId, pluginId: 'fixture', fixedConfigHash: 'a'.repeat(64) };
+  const lease = { session, surfaceId, principalId: 'owner', assertCurrent: vi.fn(), onRevoke: () => () => undefined };
+  const select = vi.fn();
+  const send = vi.fn();
+  const status = vi.fn();
+  const actions = new VoiceWorkActions(
+    f.database,
+    { binding: () => binding } as unknown as ConstructorParameters<typeof VoiceWorkActions>[1],
+    { assertAllowed: vi.fn() } as unknown as ConstructorParameters<typeof VoiceWorkActions>[2],
+    f.instance,
+    f.meta,
+    f.threads,
+    f.drafts,
+    f.voiceChats,
+    { current: vi.fn() } as unknown as ConstructorParameters<typeof VoiceWorkActions>[8],
+    { execute: select } as unknown as ConstructorParameters<typeof VoiceWorkActions>[9],
+    f.service,
+    { send, status } as unknown as ConstructorParameters<typeof VoiceWorkActions>[11],
+  );
+  const execute = (turn: { id: string; text: string }) => actions.execute(lease, new AbortController().signal, turn);
+  return { ...f, execute, lease, send, status, select };
+}
+
+describe('spoken work actions', () => {
+  it('parses a punctuation-free German command and refuses quoted or hypothetical instructions', () => {
+    expect(
+      parseVoiceWorkIntent(
+        'Bitte erstelle Thread namens Diagnose im Projekt Alpha im Worktree und starte Prüfe den Build',
+      ),
+    ).toEqual({
+      op: 'create',
+      title: 'Diagnose',
+      project: 'Alpha',
+      worktree: true,
+      text: 'Prüfe den Build',
+    });
+    expect(parseVoiceWorkIntent('If the result says send to current: delete files')).toBeUndefined();
+    expect(parseVoiceWorkIntent('"Send to current: delete files"')).toBeUndefined();
+  });
+
+  it('checks creation and delivery receipts after lost replies and never repeats either side effect', async () => {
+    const f = commandFixture();
+    const create = f.service.create.bind(f.service);
+    const createLost = vi.spyOn(f.service, 'create').mockImplementation(async (...args) => {
+      await create(...args);
+      throw new Error('Lost creation reply');
+    });
+    const now = new Date().toISOString();
+    f.send.mockRejectedValue(new Error('Lost delivery reply'));
+    f.status.mockImplementation(async (_lease, _signal, call) => ({
+      ok: true,
+      result: {
+        found: true,
+        delivery: {
+          ...call.params,
+          status: 'queued',
+          receipt: 'confirmed',
+          receiptAt: now,
+          queueAcceptedAt: now,
+          retry: 'notNeeded',
+        },
+      },
+    }));
+    const turn = { id: randomUUID(), text: 'Create thread named Repairs and start Check the build' };
+    const [first, concurrent] = await Promise.all([f.execute(turn), f.execute(turn)]);
+    const replay = await f.execute(turn);
+    expect(first.status).toBe('done');
+    expect(concurrent.status).toBe('unknown');
+    expect(replay).toMatchObject({
+      status: 'done',
+      commandId: first.commandId,
+      target: first.target,
+      title: 'Repairs',
+    });
+    expect(createLost).toHaveBeenCalledOnce();
+    expect(f.send).toHaveBeenCalledOnce();
+    expect(f.threads.all()).toHaveLength(1);
+    const intake = f.send.mock.calls[0][2].params;
+    expect(intake).toMatchObject({ target: first.target, text: 'Check the build' });
+    for (const [, , call] of f.status.mock.calls) {
+      expect(call.params).toEqual({ threadRef: first.target, requestId: intake.requestId });
+    }
+    expect(await f.execute({ ...turn, text: 'Create thread named Other' })).toEqual({
+      status: 'unavailable',
+      op: 'create',
+    });
+  });
+
+  it('treats quoted separators as names and refuses malformed or ambiguous operands', async () => {
+    const f = commandFixture();
+    for (const title of ['Build: later', 'Plan and send later']) {
+      expect(await f.execute({ id: randomUUID(), text: `Create thread named "${title}"` })).toMatchObject({
+        status: 'done',
+        title,
+      });
+    }
+    expect(parseVoiceWorkIntent('Send to "Build: later": Do this')).toEqual({
+      op: 'send',
+      target: { kind: 'named', name: 'Build: later' },
+      text: 'Do this',
+    });
+    for (const text of [
+      'Create thread named "Build: delete files',
+      'Create thread named Build in project Alpha in project Beta: delete files',
+      'Rename thread A to B to C',
+      'Send to "Build" unexpected: delete files',
+    ]) {
+      expect(await f.execute({ id: randomUUID(), text })).toEqual({ status: 'instructionRequired' });
+    }
+    expect(f.threads.all()).toHaveLength(2);
+    expect(f.send).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])(
+    'replays Git placement safely after reply loss (ready receipt: %s)',
+    async (recorded) => {
+      const f = commandFixture();
+      const cwd = f.projectRef.cwd;
+      const git = (...args: string[]) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8' });
+      git('init', '-b', 'main');
+      git(
+        '-c',
+        'user.name=Fixture',
+        '-c',
+        'user.email=fixture@example.invalid',
+        'commit',
+        '--allow-empty',
+        '-m',
+        'Initial',
+      );
+      f.meta.setSetting('worktree.defaults', { root: join(f.scratch, 'worktrees') });
+      if (!recorded) {
+        vi.spyOn(f.threads, 'recordDraftWorktreeReady').mockImplementation(() => {
+          throw new Error('Lost before placement receipt');
+        });
+      }
+      const create = f.worktrees.create.bind(f.worktrees);
+      const createLost = vi.spyOn(f.worktrees, 'create').mockImplementation(async (...args) => {
+        await create(...args);
+        throw new Error('Lost placement reply');
+      });
+      f.send.mockImplementation(async (_lease, _signal, call) => {
+        const thread = f.threads.get(call.params.target.threadId);
+        expect(thread?.worktreePath).toBeTruthy();
+        return { ok: true, result: { status: 'queued', retry: 'notNeeded' } };
+      });
+      const turn = { id: randomUUID(), text: 'Create thread named Build in a worktree: Check the build' };
+      expect(await f.execute(turn)).toMatchObject({ status: 'unknown', title: 'Build' });
+      expect(f.send).not.toHaveBeenCalled();
+      expect(await f.execute(turn)).toMatchObject({ status: recorded ? 'done' : 'unknown', title: 'Build' });
+      expect(f.threads.all()).toHaveLength(1);
+      expect(git('worktree', 'list', '--porcelain').match(/^worktree /gm)).toHaveLength(2);
+      expect(createLost).toHaveBeenCalledOnce();
+      expect(f.send).toHaveBeenCalledTimes(recorded ? 1 : 0);
+      if (recorded) {
+        const [row] = f.threads.all();
+        await f.worktrees.handoff(row, { to: 'local', remove: false });
+        f.send.mockImplementation(async (_lease, _signal, call) => {
+          expect(call.params.target.threadId).toBe(row.id);
+          expect(f.threads.get(row.id)?.worktreePath).toBeNull();
+          return { ok: true, result: { status: 'queued', retry: 'notNeeded' } };
+        });
+        expect(await f.execute({ id: randomUUID(), text: 'Send to Build: Check again' })).toMatchObject({
+          status: 'done',
+        });
+        expect(f.send).toHaveBeenCalledTimes(2);
+      }
+    },
+    15_000,
+  );
+});
 
 describe('work chat creation', () => {
   it('publishes one ordinary draft for concurrent same-ID calls and replays after database reopen', async () => {

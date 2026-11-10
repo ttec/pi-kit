@@ -1,6 +1,6 @@
-import { mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PiSessionCorruptError, PiSessionService } from './pi-session.service';
 
@@ -37,6 +37,48 @@ describe('read-only session source', () => {
     );
     return release;
   }
+
+  it('clones the exact worktree session into its known project without changing the original', async () => {
+    const service = new PiSessionService({} as never, {} as never, {} as never);
+    const path = fixtureFile('');
+    const root = dirname(path);
+    const worktree = join(root, 'worktree');
+    const project = join(root, 'project');
+    mkdirSync(worktree);
+    mkdirSync(project);
+    const timestamp = new Date().toISOString();
+    const input = [
+      { type: 'session', version: 3, id: 'original', timestamp, cwd: worktree },
+      {
+        type: 'message',
+        id: 'selected',
+        parentId: null,
+        timestamp,
+        message: { role: 'user', content: 'Original task', timestamp: Date.now() },
+      },
+    ]
+      .map((entry) => JSON.stringify(entry))
+      .join('\n');
+    writeFileSync(path, input + '\n');
+    vi.stubEnv('PI_CODING_AGENT_DIR', join(root, 'agent'));
+    try {
+      const clone = await service.cloneSession(path, undefined, undefined, {
+        expectedCwd: worktree,
+        projectCwd: project,
+      });
+      expect(clone).toMatchObject({ cwd: project });
+      expect(clone.path).not.toBe(path);
+      const [header, message] = readFileSync(clone.path, 'utf8')
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line));
+      expect(header).toMatchObject({ cwd: project, parentSession: path });
+      expect(message).toMatchObject({ id: 'selected', message: { content: 'Original task' } });
+      expect(readFileSync(path, 'utf8')).toBe(input + '\n');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 
   it('prefers the live branch even if a persisted leaf hint exists', async () => {
     const service = new PiSessionService({} as never, {} as never, {} as never);
