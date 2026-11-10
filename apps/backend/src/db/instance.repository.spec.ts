@@ -38,13 +38,35 @@ const grant = () => ({
 });
 
 describe('instance identity and additive migration', () => {
-  it('upgrades an actual 0001–0003 database without changing projects, preferences or local keys', () => {
+  it.each([3, 5])('upgrades through migration %i and preserves existing work data', async (lastMigration) => {
     const item = scratch();
+    const threadId = 'old-thread';
+    const sessionPath = join(item.dir, 'kept.jsonl');
+    const sessionBytes = Buffer.from(
+      JSON.stringify({
+        type: 'session',
+        version: 3,
+        id: threadId,
+        timestamp: '2026-01-01T12:00:00Z',
+        cwd: '/worktree',
+      }) +
+        '\r\n' +
+        JSON.stringify({
+          type: 'message',
+          id: 'previous',
+          parentId: null,
+          timestamp: '2026-01-01T12:01:00Z',
+          message: { role: 'user', content: 'Bestehender Chat 日本語' },
+        }) +
+        '\r\n',
+      'utf8',
+    );
+    writeFileSync(sessionPath, sessionBytes);
     const before = new Database(join(item.dir, DB_FILE));
     const dir = join(import.meta.dirname, 'migrations');
     before.exec('CREATE TABLE schema_migrations (name TEXT PRIMARY KEY, applied_at INTEGER NOT NULL, sha256 TEXT)');
     for (const name of readdirSync(dir)
-      .filter((name) => /^000[123]_.*\.sql$/.test(name))
+      .filter((name) => name.endsWith('.sql') && Number(name.split('_')[0]) <= lastMigration)
       .sort()) {
       const sql = readFileSync(join(dir, name), 'utf8');
       before.exec(sql);
@@ -60,12 +82,18 @@ describe('instance identity and additive migration', () => {
       .prepare(
         'INSERT INTO threads(id, session_path, cwd, project_cwd, worktree_path, pinned, archived, title, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       )
-      .run('old-thread', '/sessions/kept.jsonl', '/worktree', '/project', '/worktree', 1, 1, 'Keep my history', 10, 20);
+      .run(threadId, sessionPath, '/worktree', '/project', '/worktree', 1, 1, 'Keep my history', 10, 20);
+    const existingId = lastMigration === 5 ? randomUUID() : undefined;
+    if (existingId) {
+      before.prepare('INSERT INTO instance_identity VALUES (1, ?, ?, 1)').run(existingId, 'Existing owner');
+      before.prepare('UPDATE instance_access_preferences SET desired_enabled = 1, https_port = 9443').run();
+    }
     const thread = before.prepare('SELECT * FROM threads').get();
     const project = before.prepare('SELECT * FROM workspaces').get();
     const settings = before.prepare('SELECT * FROM settings').all();
     before.close();
-    const { db, repo } = open(item);
+    const db = (item.db = await DatabaseService.createOwned({ dataDir: item.dir }, undefined, () => false));
+    const repo = new InstanceRepository(db);
     expect(db.db.prepare('SELECT * FROM workspaces').get()).toEqual(project);
     expect(db.db.prepare('SELECT * FROM settings').all()).toEqual(settings);
     expect(db.db.prepare('SELECT * FROM threads').get()).toEqual(thread);
@@ -78,12 +106,17 @@ describe('instance identity and additive migration', () => {
       agentsOff: true,
     });
     expect(db.db.prepare('SELECT count(*) n FROM schema_migrations').get()).toEqual({ n: migrationCount });
-    expect(repo.preferences()).toEqual({ desiredEnabled: false, httpsPort: 8443 });
+    expect(repo.preferences()).toEqual(
+      existingId ? { desiredEnabled: true, httpsPort: 9443 } : { desiredEnabled: false, httpsPort: 8443 },
+    );
+    expect(readFileSync(sessionPath)).toEqual(sessionBytes);
     const id = repo.identity().instanceId;
+    if (existingId) expect(id).toBe(existingId);
     db.onApplicationShutdown();
-    const reopened = open(item);
-    expect(reopened.repo.identity().instanceId).toBe(id);
-    expect(reopened.db.db.prepare('SELECT count(*) n FROM schema_migrations').get()).toEqual({ n: migrationCount });
+    const reopened = (item.db = await DatabaseService.createOwned({ dataDir: item.dir }, undefined, () => false));
+    expect(new InstanceRepository(reopened).identity().instanceId).toBe(id);
+    expect(reopened.db.prepare('SELECT count(*) n FROM schema_migrations').get()).toEqual({ n: migrationCount });
+    expect(readFileSync(sessionPath)).toEqual(sessionBytes);
   });
 
   it('preserves free names across restart without changing identity or mixing profiles', () => {
