@@ -2,9 +2,16 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { Test } from '@nestjs/testing';
-import { Module } from '@nestjs/common';
+import { ConflictException, Module } from '@nestjs/common';
+import type { BaseEvent } from '@ag-ui/core';
+import { ReplaySubject } from 'rxjs';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { StableQueueTarget, WorkIntakeEnvelope, WorkRetryBinding } from '@pi-kit/protocol';
+import {
+  WorkDeliveryRunSchema,
+  type StableQueueTarget,
+  type WorkIntakeEnvelope,
+  type WorkRetryBinding,
+} from '@pi-kit/protocol';
 import type { BackendConfig } from '../app/config';
 import type { ChangesRepository } from '../db/changes.repository';
 import { DatabaseService } from '../db/database.service';
@@ -230,6 +237,37 @@ async function openWithCompactionHistory(f: Awaited<ReturnType<typeof host>>) {
   await f.sessions.open(f.threadId, target);
   return sessionPath;
 }
+
+it('keeps one actual Copilot stream and one SDK invocation for a tracked composer intent', async () => {
+  const f = await host();
+  const body = WorkDeliveryRunSchema.parse({ runId: randomUUID(), intake: f.intent('A tracked test prompt') });
+  const { intake } = body;
+  const signal = new AbortController().signal;
+  let scheduled: Promise<void> | undefined;
+  const open = () =>
+    f.agui.openTrackedRun(body, signal, (agent) => {
+      const admitted = f.service.receiveAndQueue(intake, { actor: 'test-owner', assertAccess: () => true });
+      if (admitted.kind === 'observed') throw new ConflictException();
+      const events = new ReplaySubject<BaseEvent>(16);
+      f.agui.observeTrackedRun(intake.requestId, body.runId, agent, events, signal);
+      scheduled = f.service.dispatchQueued(intake);
+      return events.asObservable();
+    });
+
+  const first = await open();
+  expect(first.headers.get('content-type')).toContain('text/event-stream');
+  const stream = await first.text();
+  await scheduled;
+  expect(stream).toContain('RUN_STARTED');
+  expect(stream).toContain('RUN_FINISHED');
+  expect(stream).toContain(body.runId);
+  expect(f.status(intake)).toBe('visible');
+  expect(offline.answer).toHaveBeenCalledTimes(1);
+
+  await expect(open()).rejects.toBeInstanceOf(ConflictException);
+  expect(offline.answer).toHaveBeenCalledTimes(1);
+  expect(f.entries().filter((entry) => entry.message?.role === 'user')).toHaveLength(1);
+}, 45_000);
 
 it('passes one confirmed-absence claim through the pinned offline SDK, then observes first-send replay', async () => {
   const f = await host();

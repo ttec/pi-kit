@@ -535,7 +535,11 @@ export class ThreadsService implements OnApplicationBootstrap, OnModuleDestroy {
    * Called when a run starts. A thread id the app has not seen (a client that makes up its own, or
    * `curl`) becomes a thread in `cwdHint`, with that id as its pi session id.
    */
-  async prepareRun(threadId: string, cwdHint: string, options: { open?: boolean } = {}): Promise<RunTarget> {
+  async prepareRun(
+    threadId: string,
+    cwdHint: string,
+    options: { open?: boolean; requireExisting?: boolean } = {},
+  ): Promise<RunTarget> {
     let row = this.threads.get(threadId);
     // A verification run is kept as a record after its scratch worktree is removed; without the worktree a run would fall back to the project's folder, which a verification never touches.
     if (
@@ -549,6 +553,7 @@ export class ThreadsService implements OnApplicationBootstrap, OnModuleDestroy {
       );
     }
     if (!row) {
+      if (options.requireExisting) throw new NotFoundException('The work chat is unavailable.');
       this.requireDirectory(cwdHint);
       const session = await this.sessions.createSession(cwdHint, threadId);
       this.threads.insertDraft({

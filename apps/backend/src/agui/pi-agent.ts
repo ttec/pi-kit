@@ -44,6 +44,7 @@ export interface ThreadResolver {
   prepareRun(
     threadId: string,
     cwdHint: string,
+    options?: { requireExisting?: boolean },
   ): Promise<{ cwd: string; sessionPath: string; title: string | undefined; leafId?: string; inWorktree?: boolean }>;
   sessionOpened(threadId: string, info: PiThreadInfo): void;
 }
@@ -148,6 +149,7 @@ export class PiAgent extends AbstractAgent {
       const checkWork = () => {
         if (!work) return;
         work.signal.throwIfAborted();
+        work.assertTarget?.();
         if (subscriber.closed) throw new Error('The delivery run is closed.');
       };
       const unsubscribers: (() => void)[] = [];
@@ -376,7 +378,12 @@ export class PiAgent extends AbstractAgent {
           const prompt = typed ?? a2uiEventPrompt(input.messages);
           if (!prompt) return emit([finishedEvent(threadId, runId)]);
 
-          const target = await this.options.threads.prepareRun(threadId, resolveCwd(input, this.options.defaultCwd));
+          checkWork();
+          const target = await this.options.threads.prepareRun(
+            threadId,
+            resolveCwd(input, this.options.defaultCwd),
+            work ? { requireExisting: true } : undefined,
+          );
           checkWork();
           const info = await this.sessions.open(threadId, {
             cwd: target.cwd,

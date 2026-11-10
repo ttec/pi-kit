@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { DbModule } from '../db/db.module';
 import { McpModule } from '../mcp/mcp.module';
 import { PiModule } from '../pi/pi.module';
+import { PeersModule } from '../peers/peers.module';
 import { SnapshotsModule } from '../snapshots/snapshots.module';
 import { ThreadsModule } from '../threads/threads.module';
 import { AguiController } from './agui.controller';
@@ -9,6 +10,8 @@ import { AguiService } from './agui.service';
 import { PiAgentRunner } from './pi-agent-runner';
 import { GenUiSandboxController } from './genui-sandbox.controller';
 import { RunnerWorkDeliveryRuntime } from './runner-work-delivery.runtime';
+import { WorkDeliveryController } from './work-delivery.controller';
+import { WorkDeliveryHost } from './work-delivery-host';
 import {
   WorkDeliveryRuntime,
   WorkDeliveryService,
@@ -22,16 +25,17 @@ import {
  * without a browser.
  */
 @Module({
-  imports: [PiModule, DbModule, ThreadsModule, McpModule, SnapshotsModule],
-  controllers: [AguiController, GenUiSandboxController],
+  imports: [PiModule, DbModule, ThreadsModule, McpModule, SnapshotsModule, PeersModule],
+  controllers: [AguiController, GenUiSandboxController, WorkDeliveryController],
   providers: [
     AguiService,
     PiAgentRunner,
     WorkDeliveryService,
+    WorkDeliveryHost,
     { provide: WorkDeliveryRuntime, useClass: RunnerWorkDeliveryRuntime },
     { provide: WorkRetryIssuer, useValue: unavailableWorkRetryIssuer },
   ],
   // `AguiService.runHeadless` starts a run without a browser (a skill verification thread); the runner takes the `pi-bg` agent's runner.
-  exports: [AguiService, PiAgentRunner, WorkDeliveryService],
+  exports: [AguiService, PiAgentRunner, WorkDeliveryService, WorkDeliveryHost],
 })
 export class AguiModule {}

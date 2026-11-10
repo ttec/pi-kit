@@ -16,7 +16,7 @@ export class HealthController {
   @ApiOperation({
     summary: 'Check the backend',
     description:
-      'Answers that the backend is up, with the id of this process and when it started, and whether this backend runs background agents (a second backend on the same data folder does not). A client that sees the boot id change knows the backend restarted.',
+      'Answers that the backend is up, with the id of this process and when it started, and whether this backend runs background agents. A second backend using the same data directory is refused at startup. A client that sees the boot id change knows the backend restarted.',
   })
   @Responds(HealthSchema)
   health(): Health {

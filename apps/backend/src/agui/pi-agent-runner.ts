@@ -16,6 +16,7 @@ import {
   REPLAY_RESET_EVENT,
   THREAD_HYDRATION_HEADER,
   THREAD_HYDRATION_EVENT,
+  WorkRequestIdSchema,
 } from '@pi-kit/protocol';
 import {
   closeRun,
@@ -29,6 +30,7 @@ import {
   sessionToMessages,
 } from '@pi-kit/pi-adapter';
 import { defer, Observable, of, ReplaySubject, Subject, type Subscription, switchMap } from 'rxjs';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { EventLogRepository } from '../db/event-log.repository';
 import { ThreadsRepository } from '../db/threads.repository';
@@ -89,6 +91,12 @@ export class PiAgentRunner extends AgentRunner implements OnModuleInit, OnModule
     string,
     { timer: NodeJS.Timeout; registrations: ComposerRegistration[] }
   >();
+  private readonly trackedIngress = new AsyncLocalStorage<{
+    threadId: string;
+    runId: string;
+    accept(agent: AbstractAgent): Observable<BaseEvent>;
+  }>();
+  private knowsTrackedRequest?: (id: string) => boolean;
   private readonly compactor: LogCompactor;
   /** The agent a run of a turn pi started by itself attaches with (`AguiService` hands over the registered `PiAgent`). */
   private followAgent?: () => AbstractAgent;
@@ -214,12 +222,41 @@ export class PiAgentRunner extends AgentRunner implements OnModuleInit, OnModule
     });
   }
 
-  run(request: AgentRunnerRunRequest, signal?: AbortSignal): Observable<BaseEvent> {
+  withTrackedIngress<T>(
+    ingress: { threadId: string; runId: string; accept(agent: AbstractAgent): Observable<BaseEvent> },
+    operation: () => T,
+  ): T {
+    return this.trackedIngress.run(ingress, operation);
+  }
+
+  withoutTrackedIngress<T>(operation: () => T): T {
+    return this.trackedIngress.exit(operation);
+  }
+
+  runTracked(request: AgentRunnerRunRequest, signal: AbortSignal): Observable<BaseEvent> {
+    return this.trackedIngress.exit(() => this.run(request, signal, true));
+  }
+
+  rejectTrackedLegacyRequests(check: (id: string) => boolean): void {
+    this.knowsTrackedRequest = check;
+  }
+
+  run(request: AgentRunnerRunRequest, signal?: AbortSignal, durable = false): Observable<BaseEvent> {
     signal?.throwIfAborted();
     if (this.destroyed) throw new Error('The backend is shutting down.');
     if (this.isBackground(request)) return (this.background as NonNullable<typeof this.background>).run(request);
     const { threadId, agent, input } = request;
     const runId = input.runId;
+    const ingress = this.trackedIngress.getStore();
+    if (!durable && ingress) {
+      if (ingress.threadId !== threadId || ingress.runId !== runId) throw new Error('Tracked run identity mismatch.');
+      return ingress.accept(agent);
+    }
+    if (!durable && !input.resume?.length && !isProxiedMcpRun(input.forwardedProps)) {
+      const user = newestUserMessage(input.messages);
+      if (user && WorkRequestIdSchema.safeParse(user.id).success && this.knowsTrackedRequest?.(user.id))
+        throw new Error('Use the original work delivery status for this request.');
+    }
     // Steering and follow-ups go to the run that is going; they are neither a run of their own
     // nor part of the log (the message appears when pi delivers it, through that run's stream).
     if (
@@ -234,7 +271,7 @@ export class PiAgentRunner extends AgentRunner implements OnModuleInit, OnModule
       if (!active || this.piWorks(threadId)) return runWithMiddleware(agent, input);
       return defer(() => this.untilPiTakesPrompt(threadId, active, signal)).pipe(
         switchMap(() =>
-          active.stopped || signal?.aborted ? stoppedRun(threadId, input.runId) : this.run(request, signal),
+          active.stopped || signal?.aborted ? stoppedRun(threadId, input.runId) : this.run(request, signal, durable),
         ),
       );
     }

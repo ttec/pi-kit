@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
+import type { AbstractAgent } from '@ag-ui/client';
 import { type BaseEvent, EventType, type RunAgentInput } from '@ag-ui/core';
 import { CopilotRuntime, createCopilotRuntimeHandler } from '@copilotkit/runtime/v2';
 import { isAborted, isInterrupt } from '@pi-kit/pi-adapter';
-import type { ComposerChip } from '@pi-kit/protocol';
+import type { ComposerChip, WorkDeliveryRun, WorkIntakeEnvelope } from '@pi-kit/protocol';
+import type { Observable, Subject } from 'rxjs';
 import { CONFIG } from '../app/config.token';
 import type { BackendConfig } from '../app/config';
 import { ChangesRepository } from '../db/changes.repository';
@@ -13,6 +15,7 @@ import { PiSessionService } from '../pi/pi-session.service';
 import { ThreadsService } from '../threads/threads.service';
 import { PiAgent } from './pi-agent';
 import { PiAgentRunner } from './pi-agent-runner';
+import { copyRunMiddleware } from './run-with-middleware';
 import type { WorkRuntimeRun } from './work-delivery.service';
 
 /** How a run that no browser started ended (`AguiService.runHeadless`). `interrupted`: pi stopped to ask the person a question nobody is there to answer. */
@@ -29,6 +32,7 @@ export class AguiService {
 
   readonly handle: (request: Request) => Promise<Response>;
   private readonly agent: PiAgent;
+  private readonly observers = new Map<string, { runId: string; agent: AbstractAgent; events: Subject<BaseEvent> }>();
 
   constructor(
     sessions: PiSessionService,
@@ -65,13 +69,70 @@ export class AguiService {
     this.handle = createCopilotRuntimeHandler({ runtime, basePath: AguiService.BASE_PATH });
   }
 
-  /** Start one durable intake through the same runner and agent as the composer. */
-  async runTrackedWork(work: WorkRuntimeRun): Promise<void> {
-    const { intake, signal } = work;
-    const { threadId } = intake.threadRef;
-    const input: RunAgentInput = {
-      threadId,
-      runId: randomUUID(),
+  async openTrackedRun(
+    request: WorkDeliveryRun,
+    signal: AbortSignal,
+    accept: (agent: AbstractAgent) => Observable<BaseEvent>,
+  ): Promise<Response> {
+    let began = false;
+    let denied: unknown;
+    const response = await this.runner.withTrackedIngress(
+      {
+        threadId: request.intake.threadRef.threadId,
+        runId: request.runId,
+        accept: (agent) => {
+          if (began) throw new Error('Tracked run already admitted.');
+          began = true;
+          try {
+            return this.runner.withoutTrackedIngress(() => accept(agent));
+          } catch (error) {
+            denied = error;
+            throw new Error('Tracked work was not admitted.');
+          }
+        },
+      },
+      () =>
+        this.handle(
+          new Request('http://127.0.0.1' + AguiService.BASE_PATH + '/agent/pi/run', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', accept: 'text/event-stream' },
+            body: JSON.stringify(this.trackedInput(request.intake, request.runId, request.presentation)),
+            signal,
+          }),
+        ),
+    );
+    if (denied !== undefined || !began || !response.ok) {
+      await response.body?.cancel().catch(() => undefined);
+      throw denied ?? new Error('Tracked work stream could not start.');
+    }
+    return response;
+  }
+
+  observeTrackedRun(
+    requestId: string,
+    runId: string,
+    agent: AbstractAgent,
+    events: Subject<BaseEvent>,
+    signal: AbortSignal,
+  ): void {
+    const observer = { runId, agent, events };
+    this.observers.set(requestId, observer);
+    const forget = () => {
+      if (this.observers.get(requestId) === observer) this.observers.delete(requestId);
+    };
+    signal.addEventListener('abort', forget, { once: true });
+    events.subscribe({ complete: forget, error: forget }).add(() => signal.removeEventListener('abort', forget));
+    if (signal.aborted) forget();
+  }
+
+  private trackedInput(
+    intake: WorkIntakeEnvelope,
+    runId: string,
+    presentation?: WorkDeliveryRun['presentation'],
+  ): RunAgentInput {
+    return {
+      threadId: intake.threadRef.threadId,
+      runId,
       state: {},
       messages: [
         {
@@ -93,8 +154,17 @@ export class AguiService {
         skills: intake.chips,
         review: intake.review,
         streamingBehavior: intake.options.delivery,
+        ...(presentation ? { a2uiCatalogAvailable: presentation.a2uiCatalogAvailable } : {}),
       },
     };
+  }
+
+  /** Start one durable intake through the same runner and agent as the composer. */
+  async runTrackedWork(work: WorkRuntimeRun): Promise<void> {
+    const { intake, signal } = work;
+    const { threadId } = intake.threadRef;
+    const observed = this.observers.get(intake.requestId);
+    const input = this.trackedInput(intake, observed?.runId ?? randomUUID());
     let resolveHandoff!: () => void;
     let rejectHandoff!: (error: unknown) => void;
     const handoff = new Promise<void>((resolve, reject) => {
@@ -138,17 +208,24 @@ export class AguiService {
         };
       },
     });
+    if (observed) copyRunMiddleware(observed.agent, agent);
     signal.addEventListener('abort', abort, { once: true });
     try {
-      this.runner.run({ threadId, agent, input }, signal).subscribe({
+      this.runner.runTracked({ threadId, agent, input }, signal).subscribe({
+        next: (event) => observed?.events.next(event),
         error: (error: unknown) => {
+          observed?.events.error(error);
           if (!began) rejectHandoff(error);
         },
         complete: () => {
+          observed?.events.complete();
           if (!began) resolveHandoff();
         },
       });
       await handoff;
+    } catch (error) {
+      observed?.events.error(error);
+      throw error;
     } finally {
       signal.removeEventListener('abort', abort);
     }

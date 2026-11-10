@@ -1,12 +1,11 @@
 import { createHash } from 'node:crypto';
 import {
-  ComposerChipSchema,
   PiToolContentSchema,
   QueueKindSchema,
-  ReviewCommentSchema,
   SessionRefSchema,
   VoiceThreadRefSchema,
   WorkRequestIdSchema,
+  WorkDeliveryIntakeSchema,
   type PreparedWorkIntent,
   type WorkIntakeEnvelope,
   type WorkRetryBinding,
@@ -78,16 +77,7 @@ export function assertWorkGuard<S>(guard: WorkGuard<S>, scope: S): void {
 
 const images = z.array(PiToolContentSchema.shape.images.unwrap().element.strict());
 const options = z.strictObject({ delivery: QueueKindSchema });
-export const workIntakeSchema = z.strictObject({
-  requestId: WorkRequestIdSchema,
-  threadRef: VoiceThreadRefSchema,
-  text: z.string(),
-  images,
-  fileRefs: z.array(z.string()),
-  chips: z.array(ComposerChipSchema.strict()),
-  review: z.strictObject({ comments: z.array(ReviewCommentSchema.strict()).min(1).max(200) }).optional(),
-  options,
-});
+export const workIntakeSchema = WorkDeliveryIntakeSchema;
 export const workArtifactSchema = z.strictObject({ text: z.string(), images, options });
 export const workOriginalSchema = z.strictObject({
   callerId: z.string().min(1),

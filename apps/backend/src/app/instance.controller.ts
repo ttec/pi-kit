@@ -1,10 +1,11 @@
-import { Body, Controller, Delete, Get, Param, Patch, Put } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, Optional, Param, Patch, Put } from '@nestjs/common';
 import {
   EnvironmentSchema,
   InstanceAccessPreferencesSchema,
   RenameEnvironmentSchema,
   StoredDeviceGrantSchema,
   StoredDeviceGrantsSchema,
+  WorkDeliveryEnvironmentSchema,
   PeerOriginSchema,
   type Environment,
   type InstanceAccessPreferences,
@@ -12,6 +13,7 @@ import {
 } from '@pi-kit/protocol';
 import { z } from 'zod';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import { WorkDeliveryHost } from '../agui/work-delivery-host';
 import { Responds, Remote } from '../contract';
 import { InstanceRepository } from '../db/instance.repository';
 import { PeersRepository } from '../db/peers.repository';
@@ -23,17 +25,19 @@ export class InstanceController {
   constructor(
     private readonly instances: InstanceRepository,
     private readonly peers: PeersRepository,
+    @Optional() private readonly workDelivery?: WorkDeliveryHost,
   ) {}
 
   @Remote()
   @Get()
+  @Header('Cache-Control', 'no-store')
   @ApiOperation({
     summary: 'Read this environment',
     description: 'Stable owner identity and freely editable display name. Does not enable remote access.',
   })
-  @Responds(EnvironmentSchema)
-  identity(): Environment {
-    return this.instances.identity();
+  @Responds(WorkDeliveryEnvironmentSchema)
+  identity(): z.output<typeof WorkDeliveryEnvironmentSchema> {
+    return { ...this.instances.identity(), workDelivery: this.workDelivery?.capability() };
   }
 
   @Patch()

@@ -121,6 +121,15 @@ export class WorkDeliveriesRepository {
     private readonly continuity: WorkDeliveryContinuityService,
   ) {}
 
+  assertAvailable(): void {
+    this.transaction(() => undefined);
+  }
+
+  /** Negative guard for the old prompt route. It grants no receipt or replay authority. */
+  knowsRequest(requestId: string): boolean {
+    return this.find(requestId) !== undefined || this.sender(requestId) !== undefined;
+  }
+
   receiveAndQueue(input: WorkIntakeEnvelope, authority: WorkReceiverAuthority): WorkAdmissionResult {
     const intake = parseWorkIntake(input);
     const scope = this.scopeFor(intake, authority.actor);

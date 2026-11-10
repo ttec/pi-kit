@@ -40,6 +40,7 @@ export interface WorkRuntimeRun {
   intake: WorkIntakeEnvelope;
   artifact?: WorkArtifact;
   signal: AbortSignal;
+  assertTarget?(): void;
   claim(artifact: WorkArtifact): PiWorkInvocation | undefined;
 }
 
@@ -175,6 +176,11 @@ export class WorkDeliveryService implements OnModuleDestroy {
       this.admit();
       await this.drainItem(intake);
     }
+  }
+
+  dispatchQueued(intake: WorkIntakeEnvelope): Promise<void> {
+    this.admit();
+    return this.drainItem(intake);
   }
 
   queueEditor(): PiQueueEditor {

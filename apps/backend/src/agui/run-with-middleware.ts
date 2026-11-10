@@ -1,6 +1,17 @@
 import type { AbstractAgent, BaseEvent, RunAgentInput } from '@ag-ui/client';
 import type { Observable } from 'rxjs';
 
+type RunMiddleware = { run(input: RunAgentInput, next: unknown): Observable<BaseEvent> };
+
+function middlewareOf(agent: AbstractAgent): { middlewares?: RunMiddleware[] } {
+  return agent as unknown as { middlewares?: RunMiddleware[] };
+}
+
+export function copyRunMiddleware(source: AbstractAgent, target: AbstractAgent): void {
+  const { middlewares } = middlewareOf(source);
+  if (Array.isArray(middlewares)) middlewareOf(target).middlewares = [...middlewares];
+}
+
 /**
  * `agent.run(input)` with the middleware the runtime attached to the agent (`agent.use(...)`): CopilotKit's A2UI
  * middleware, which turns a click on a surface (`forwardedProps.a2uiAction`) into the message pair `PiAgent` reads,
@@ -14,9 +25,7 @@ import type { Observable } from 'rxjs';
  * rendering; completed interfaces still come from pi's stored tool results. Tests pin the middleware chain.
  */
 export function runWithMiddleware(agent: AbstractAgent, input: RunAgentInput): Observable<BaseEvent> {
-  const middlewares = (
-    agent as unknown as { middlewares?: { run(input: RunAgentInput, next: unknown): Observable<BaseEvent> }[] }
-  ).middlewares;
+  const { middlewares } = middlewareOf(agent);
   if (!Array.isArray(middlewares) || middlewares.length === 0) return agent.run(input);
   const chain = middlewares.reduceRight<{
     run(input: RunAgentInput): Observable<BaseEvent>;
