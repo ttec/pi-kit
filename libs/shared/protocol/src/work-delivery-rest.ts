@@ -10,6 +10,7 @@ import {
   VoiceDateTimeOutputSchema,
   VoiceRevisionSchema,
   VoiceThreadRefSchema,
+  voiceTextSchema,
 } from './voice-contract-core';
 import { boundedVoiceJson } from './voice-json';
 import { VoiceSurfaceOpenedSchema } from './voice-live-rest';
@@ -19,19 +20,20 @@ import {
   GetDeliveryStatusParamsSchema,
   GetDeliveryStatusResultSchema,
   SendChatMessageCallSchema,
+  SendChatMessageReplySchema,
   WORK_DELIVERY_LIMITS,
   WorkRequestIdSchema,
   WorkRetryBindingSchema,
 } from './work-delivery';
 
-const workDeliveryOperation = z.enum(['run', 'status', 'peer', 'confirmation', 'voice']);
+const workDeliveryOperation = z.enum(['run', 'status', 'peer', 'confirmation', 'voice', 'proposal']);
 export const WorkDeliveryCapabilitySchema = z
   .discriminatedUnion('state', [
     z.strictObject({
       state: z.literal('ready'),
       version: z.literal(1),
       sha256: z.string().regex(/^[0-9a-f]{64}$/),
-      operations: z.array(workDeliveryOperation).min(1).max(5),
+      operations: z.array(workDeliveryOperation).min(1).max(6),
     }),
     z.strictObject({ state: z.literal('blocked') }),
     z.strictObject({
@@ -143,3 +145,38 @@ export const VoiceWorkDeliverySavedStatusSchema = boundedVoiceJson(
   z.strictObject({ source: VoiceChatRefSchema, call: GetDeliveryStatusCallSchema }),
   WORK_DELIVERY_LIMITS.controlBytes,
 ).meta({ id: 'VoiceWorkDeliverySavedStatus' });
+
+export const VoiceWorkProposalTextSchema = voiceTextSchema(4096).refine((text) => text.trim().length > 0);
+
+export const VoiceWorkProposalSchema = z
+  .strictObject({
+    requestId: WorkRequestIdSchema,
+    text: VoiceWorkProposalTextSchema,
+    target: z.strictObject({
+      threadRef: VoiceThreadRefSchema,
+      title: z.string().max(1024),
+    }),
+    expiresAt: VoiceDateTimeOutputSchema,
+  })
+  .meta({ id: 'VoiceWorkProposal' });
+export type VoiceWorkProposal = z.output<typeof VoiceWorkProposalSchema>;
+
+export const VoiceWorkProposalRequestSchema = z.strictObject(voiceWorkScope).meta({ id: 'VoiceWorkProposalRequest' });
+export const VoiceWorkProposalReplySchema = z
+  .strictObject({
+    proposal: VoiceWorkProposalSchema.nullable(),
+  })
+  .meta({ id: 'VoiceWorkProposalReply' });
+export const VoiceWorkProposalDecisionSchema = z
+  .strictObject({
+    ...voiceWorkScope,
+    requestId: WorkRequestIdSchema,
+    decision: z.enum(['approve', 'decline']),
+  })
+  .meta({ id: 'VoiceWorkProposalDecision' });
+export const VoiceWorkProposalDecisionReplySchema = z
+  .discriminatedUnion('decision', [
+    z.strictObject({ decision: z.literal('declined') }),
+    z.strictObject({ decision: z.literal('approved'), reply: SendChatMessageReplySchema }),
+  ])
+  .meta({ id: 'VoiceWorkProposalDecisionReply' });
