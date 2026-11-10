@@ -7,6 +7,100 @@ from voice_transport.contracts import ContractError, Contracts
 
 
 class LiveProfileTests(unittest.IsolatedAsyncioTestCase):
+    def test_work_thread_lookup_can_list_without_search_text(self):
+        from voice_transport.work_discovery import _call, discovery_tools
+
+        tools = {tool["name"]: tool for tool in discovery_tools(dict)}
+        self.assertEqual(tools["find_work_threads"]["required"], [])
+        self.assertEqual(_call("find_work_threads", {}), ("findChats", {"type": "work", "scope": "allProjects"}))
+        self.assertEqual(_call("find_work_threads", {"instance_id": "computer", "project_folder": "folder"}), (
+            "findChats", {
+                "type": "work", "scope": "project", "instanceId": "computer",
+                "projectRef": {"instanceId": "computer", "cwd": "folder"},
+            },
+        ))
+
+    @unittest.skipUnless(os.environ.get("PI_KIT_TEST_PROFILES") == "1", "requires the locked profile environment")
+    async def test_fragmented_microphone_text_produces_one_eligible_final_and_keeps_speakers_separate(self):
+        import asyncio
+        import time
+        from contextlib import suppress
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock, patch
+
+        from pipecat.services.openai.live.events import TranscriptDeltaEvent
+        from voice_live.pipeline import open_pipeline
+
+        config = {
+            "fixedConfig": {"backendModel": "gpt-6-luna"},
+            "mutableConfig": {"language": "de", "voice": "nuri"},
+        }
+        finals = asyncio.Queue()
+
+        async def transcript(role, _utterance_id, text, *, microphone):
+            finals.put_nowait((role, text, microphone))
+
+        async def next_final():
+            return await asyncio.wait_for(finals.get(), 1)
+
+        async with open_pipeline(config, "offline-construction-only", [], SimpleNamespace(transcript=transcript)) as session:
+            live = session.live
+            live.accepting = True
+            live.create_task = lambda coroutine, _name: asyncio.create_task(coroutine)
+            live.push_frame = AsyncMock()
+            live.broadcast_frame = AsyncMock()
+            live._user_turn.gap_secs = 0.005
+            live._assistant_turn.gap_secs = 0.005
+
+            async def cancel_task(task):
+                task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await task
+
+            live.cancel_task = cancel_task
+
+            async def delta(index, text, start, end, role="input", *, captured=True):
+                if role == "input" and captured:
+                    live.microphone_evidence.captured(time.monotonic())
+                await live._handle_evt_transcript_delta(TranscriptDeltaEvent(
+                    type=f"session.{role}_transcript.delta", event_id=str(index), delta=text,
+                    start_ms=start, end_ms=end,
+                ))
+
+            with patch("voice_live.pipeline.MICROPHONE_QUIET_SECONDS", 0.15):
+                await delta(1, "Okay, schick mir mal in diesen Thread", 0, 800)
+                await asyncio.sleep(0.025)
+                self.assertTrue(finals.empty())
+                await delta(2, " äh rein, dass er in die", 800, 1600)
+                await delta(3, " Datei", 1600, 2000)
+                await delta(4, " hinzufügen soll, es funktioniert auch aus dem Voice Chat heraus", 2000, 3300)
+                self.assertEqual(await next_final(), ("user", (
+                    "Okay, schick mir mal in diesen Thread äh rein, dass er in die Datei hinzufügen soll, "
+                    "es funktioniert auch aus dem Voice Chat heraus"
+                ), True))
+                await delta(5, "Erster neuer Satz", 4000, 4300)
+                await delta(6, "Antwort", 4400, 4500, "output")
+                await delta(7, "Zweiter neuer Satz", 4600, 5000)
+                self.assertEqual(await next_final(), ("user", "Erster neuer Satz", True))
+                self.assertEqual(await next_final(), ("assistant", "Antwort", False))
+                self.assertEqual(await next_final(), ("user", "Zweiter neuer Satz", True))
+
+                with patch("voice_live.pipeline.MICROPHONE_TURN_SECONDS", 0.015):
+                    await delta(8, "Präfix eines langen Satzes", 6000, 6200)
+                    self.assertEqual(await next_final(), ("user", "Präfix eines langen Satzes", False))
+                await delta(9, " Rest des langen Satzes", 6200, 6500)
+                self.assertEqual(await next_final(), ("user", " Rest des langen Satzes", False))
+                await delta(10, "Nach einer Pause", 9000, 9300)
+                self.assertEqual(await next_final(), ("user", "Nach einer Pause", True))
+
+                await delta(11, "Erstelle einen Thread im Projekt", 10000, 10600)
+                await asyncio.sleep(0.025)
+                self.assertTrue(finals.empty())
+                await delta(12, " Test Folder mit dem Titel Build: Führe die Tests aus", 10700, 11800)
+                self.assertEqual(await next_final(), ("user", (
+                    "Erstelle einen Thread im Projekt Test Folder mit dem Titel Build: Führe die Tests aus"
+                ), True))
+
     @unittest.skipUnless(os.environ.get("PI_KIT_TEST_PROFILES") == "1", "requires the locked profile environment")
     def test_only_fresh_timed_input_fragments_can_consume_capture_evidence(self):
         from pipecat.services.openai.live.events import TranscriptDeltaEvent
@@ -14,10 +108,10 @@ class LiveProfileTests(unittest.IsolatedAsyncioTestCase):
 
         evidence = MicrophoneTurnEvidence()
 
-        def fragment(start, end, role="input", event_id="wire-id", typing=False, first=True):
+        def fragment(start, end, role="input", event_id="wire-id", typing=False, first=True, now=11):
             event = TranscriptDeltaEvent(type=f"session.{role}_transcript.delta", delta="voice", event_id=event_id,
                                          start_ms=start, end_ms=end)
-            evidence.fragment(event, 11, first, typing)
+            evidence.fragment(event, now, first, typing)
 
         fragment(0, 10)
         self.assertFalse(evidence.finish(False))
@@ -41,6 +135,10 @@ class LiveProfileTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(evidence.finish(False))
         evidence.captured(10)
         fragment(None, 30)
+        self.assertFalse(evidence.finish(False))
+        evidence.captured(10)
+        fragment(20, 30)
+        fragment(30, 40, first=False, now=13)
         self.assertFalse(evidence.finish(False))
         evidence.captured(10)
         fragment(20, 30)

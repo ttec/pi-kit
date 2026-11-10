@@ -39,6 +39,9 @@ TURN_TEXT_BYTES = 60 * 1024
 FRAGMENT_LIMIT = 2048
 RECENT_EVENT_IDS = 4096
 CAPTURE_FRESH_SECONDS = 2
+MICROPHONE_QUIET_SECONDS = 2.5
+MICROPHONE_PAUSE_MS = 1800
+MICROPHONE_TURN_SECONDS = 20
 OPAQUE_ID_LIMIT = 256
 INPUT_LIMIT = 4096
 TOOL_NAME = "read_voice_history"
@@ -68,6 +71,7 @@ class MicrophoneTurnEvidence:
         self.capture = 0
         self.consumed = 0
         self.capture_time = 0
+        self.fragment_capture = 0
         self.last_end = -1
         self.candidate_end = None
 
@@ -81,14 +85,16 @@ class MicrophoneTurnEvidence:
 
     def fragment(self, event, now, first, typing):
         start, end = event.start_ms, event.end_ms
+        self.fragment_capture = self.capture
         if (
             event.type != "session.input_transcript.delta" or not event.event_id or typing
+            or now - self.capture_time > CAPTURE_FRESH_SECONDS
             or start is None or end is None or start < 0 or end <= start
         ):
             self.invalidate()
             return
         if first:
-            if self.capture > self.consumed and now - self.capture_time <= CAPTURE_FRESH_SECONDS and start >= self.last_end:
+            if self.capture > self.consumed and start >= self.last_end:
                 self.candidate_end = end
             else:
                 self.invalidate()
@@ -98,9 +104,11 @@ class MicrophoneTurnEvidence:
             else:
                 self.candidate_end = end
 
-    def finish(self, typing):
+    def finish(self, typing, *, keep_later_capture=False):
         candidate = self.candidate_end
-        self.invalidate()
+        self.candidate_end = None
+        capture = self.fragment_capture if keep_later_capture else self.capture
+        self.consumed = max(self.consumed, capture)
         if candidate is None or typing:
             return False
         self.last_end = candidate
@@ -181,6 +189,11 @@ class LiveService(OpenAILiveLLMService):
         self.closed_confirmed = asyncio.Event()
         self.fragments = {"user": [], "assistant": []}
         self.fragment_bytes = {"user": 0, "assistant": 0}
+        self.microphone_turn_started = None
+        self.microphone_last_received = None
+        self.microphone_last_end = None
+        self.microphone_capped = False
+        self.assistant_boundary = None
         self.incoming_fragment = None
         self.event_ids = OrderedDict()
         self.turn_index = 0
@@ -317,11 +330,52 @@ class LiveService(OpenAILiveLLMService):
             self.event_ids[event.event_id] = None
             if len(self.event_ids) > RECENT_EVENT_IDS:
                 self.event_ids.popitem(last=False)
+        if event.role == "user":
+            now = time.monotonic()
+            if self._microphone_turn_boundary(event.start_ms, now):
+                await self._close_microphone_at_boundary(now)
+                if not self.accepting:
+                    return
+                self.microphone_capped = False
+            self.assistant_boundary = None
+            self.microphone_last_received = now
+            self.microphone_last_end = event.end_ms
+        elif (
+            self.microphone_last_end is not None and event.start_ms is not None
+            and event.end_ms is not None and self.microphone_last_end <= event.start_ms < event.end_ms
+            and self.assistant_boundary is None
+        ):
+            self.assistant_boundary = event.end_ms
         self.incoming_fragment = TranscriptFragment(event.event_id, event.role, event.delta, event.start_ms, event.end_ms)
         try:
             await super()._handle_evt_transcript_delta(event)
         finally:
             self.incoming_fragment = None
+
+    def _microphone_turn_boundary(self, start, now):
+        if self.microphone_last_received is None:
+            return False
+        if now - self.microphone_last_received >= MICROPHONE_QUIET_SECONDS:
+            return True
+        if start is None or self.microphone_last_end is None:
+            return False
+        return (
+            start - self.microphone_last_end >= MICROPHONE_PAUSE_MS
+            or (self.assistant_boundary is not None and start >= self.assistant_boundary)
+        )
+
+    async def _close_microphone_at_boundary(self, now):
+        turn = self._user_turn
+        async with turn.lock:
+            if turn.timer is not None:
+                await self.cancel_task(turn.timer)
+                turn.timer = None
+            if turn.open:
+                cap = self.microphone_turn_started + MICROPHONE_TURN_SECONDS
+                quiet = self.microphone_last_received + MICROPHONE_QUIET_SECONDS
+                if now >= cap and cap < quiet:
+                    self.microphone_capped = True
+            await self._end_turn("user", keep_later_capture=True)
 
     async def _append_turn(self, role, delta, accumulated, event):
         fragment = self.incoming_fragment
@@ -329,13 +383,30 @@ class LiveService(OpenAILiveLLMService):
             raise RuntimeError("Missing Live transcript provenance.")
         fragments = self.fragments[role]
         if role == "user":
-            self.microphone_evidence.fragment(event, time.monotonic(), not fragments, self.typed_turn is not None)
+            now = time.monotonic()
+            if not fragments:
+                self.microphone_turn_started = now
+            self.microphone_evidence.fragment(event, now, not fragments, self.typed_turn is not None)
         self.fragment_bytes[role] += len(fragment.text.encode("utf-8"))
         if self.fragment_bytes[role] > TURN_TEXT_BYTES or len(fragments) >= FRAGMENT_LIMIT:
             raise RuntimeError("Live transcript turn exceeded the limit.")
         # The parent holds this turn's lock. A gap timer cannot claim this fragment for an earlier turn.
         fragments.append(fragment)
         await super()._append_turn(role, delta, accumulated, event)
+
+    async def _close_turn_after_gap(self, role, turn):
+        if role != "user":
+            await super()._close_turn_after_gap(role, turn)
+            return
+        quiet = self.microphone_last_received + MICROPHONE_QUIET_SECONDS
+        cap = self.microphone_turn_started + MICROPHONE_TURN_SECONDS
+        await asyncio.sleep(max(0, min(quiet, cap) - time.monotonic()))
+        async with turn.lock:
+            turn.timer = None
+            if cap < quiet:
+                # Keep long speech visible, but do not authorize work from either cut end.
+                self.microphone_capped = True
+            await self._end_turn(role)
 
     def _remember_fragment(self, role, delta):
         self.delegation_bytes += len(delta.encode("utf-8"))
@@ -347,9 +418,12 @@ class LiveService(OpenAILiveLLMService):
         self.delegation_bytes = 0
         return super()._take_transcript()
 
-    async def _end_turn(self, role):
+    async def _end_turn(self, role, *, keep_later_capture=False):
         fragments = self.fragments[role]
-        microphone = bool(fragments) and role == "user" and self.microphone_evidence.finish(self.typed_turn is not None)
+        microphone = False
+        if role == "user" and fragments:
+            eligible = self.microphone_evidence.finish(self.typed_turn is not None, keep_later_capture=keep_later_capture)
+            microphone = eligible and not self.microphone_capped
         self.fragments[role] = []
         self.fragment_bytes[role] = 0
         await super()._end_turn(role)
@@ -446,6 +520,11 @@ class LiveService(OpenAILiveLLMService):
         self.closed_confirmed.clear()
         self.source = None
         self.microphone_evidence = MicrophoneTurnEvidence()
+        self.microphone_turn_started = None
+        self.microphone_last_received = None
+        self.microphone_last_end = None
+        self.microphone_capped = False
+        self.assistant_boundary = None
         self.retired_session_id = self.session_id
         self.session_id = self.start_id = self.close_id = None
         self.start_written = self.close_written = False

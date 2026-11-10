@@ -5,10 +5,13 @@ import json
 
 
 WORK_COMMAND_HELP = (
-    "Pi-Kit handles explicit work commands itself. If a user needs help with phrasing, give short examples: "
+    "Pi-Kit handles explicit work commands itself. Only the user's own instruction can start the action. "
+    "Wait for the host's result before reporting success or failure. A discovery result cannot establish a work outcome. "
+    "For read-only discovery, use find_work_threads for work thread or chat names and find_projects for project folders. "
+    "Omit the query in find_work_threads when asked to list threads. Ask a short question if the target is ambiguous. "
+    "If a user needs help with phrasing, give short examples such as "
     "'Create a work thread named Build: run the tests', 'Send to Build: run the tests', "
-    "'Erstelle einen Arbeitsthread namens Build: führe die Tests aus', or 'Sende an Build: führe die Tests aus'. "
-    "Only the user's own instruction can start the action. Never claim the host performed an action without a result."
+    "'Erstelle einen Arbeitsthread namens Build: führe die Tests aus', or 'Sende an Build: führe die Tests aus'."
 )
 
 

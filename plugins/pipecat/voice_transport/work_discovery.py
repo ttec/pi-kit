@@ -11,14 +11,16 @@ TOOLS = {
         ("query", "cursor"), (),
     ),
     "find_projects": (
-        "Find known projects by name on a computer. Omit the instance ID to search this voice chat's computer.",
+        "Find known project folders by name on a computer. For work threads or chats, use find_work_threads. "
+        "Omit the instance ID to search this voice chat's computer.",
         ("query", "instance_id", "cursor"), (),
     ),
     "find_work_threads": (
-        "Search work threads by text on one computer. To scope to a project, provide its exact computer ID and "
+        "List work threads (work chats) on one computer. Omit the query to list threads or supply text to search. "
+        "To scope to a project, provide its exact computer ID and "
         "project folder from the project results. Use the exact thread reference from the results for status. "
         "Ask the user which thread they mean when names are ambiguous.",
-        ("query", "instance_id", "project_folder", "cursor"), ("query",),
+        ("query", "instance_id", "project_folder", "cursor"), (),
     ),
     "get_work_thread_status": (
         "Read the current status of a work thread using its exact computer and thread IDs from search.",
