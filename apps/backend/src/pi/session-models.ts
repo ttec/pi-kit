@@ -4,6 +4,7 @@ import type { AgentSession, ModelRuntime } from '@earendil-works/pi-coding-agent
 import type { LiteLlmService } from '../setup/litellm.service';
 import { loadPi } from './load-pi';
 import { modelProviders } from './model-providers';
+import { createModelRuntime } from './model-runtime';
 
 export interface SessionModelChange {
   provider?: string;
@@ -83,6 +84,17 @@ export class SessionModels {
         ...(defaults.thinkingLevel ? { thinkingLevel: defaults.thinkingLevel } : {}),
       },
     };
+  }
+
+  /** Discover from the same owner model runtime without opening a chat or loading project extensions. */
+  async forWorkProject() {
+    const runtime = await createModelRuntime(await loadPi());
+    await this.liteLlm.refreshCatalog(runtime);
+    return (await runtime.getAvailable()).map((model) => ({
+      model: { provider: model.provider, id: model.id },
+      name: model.name,
+      thinkingLevels: supportedLevels(model),
+    }));
   }
 
   /** The cycling scope: pi's `enabledModels` setting resolved against the available models, as the CLI passes it to the session. */

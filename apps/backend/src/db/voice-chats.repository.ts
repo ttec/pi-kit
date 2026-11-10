@@ -58,6 +58,14 @@ export class VoiceChatsRepository {
     );
   }
 
+  list(projectCwd?: string) {
+    return this.database.orm
+      .select(visible)
+      .from(voiceChats)
+      .where(projectCwd === undefined ? undefined : eq(voiceChats.projectCwd, projectCwd))
+      .all();
+  }
+
   get(id: string) {
     return this.database.orm.select(visible).from(voiceChats).where(eq(voiceChats.id, id)).get();
   }

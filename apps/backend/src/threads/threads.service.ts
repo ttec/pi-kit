@@ -21,6 +21,7 @@ import type {
   ThreadSummary,
   WorktreeKeep,
   Workspace,
+  VoiceWorkAssignment,
 } from '@pi-kit/protocol';
 import type { BackendConfig } from '../app/config';
 import { CONFIG } from '../app/config.token';
@@ -104,6 +105,36 @@ export class ThreadsService implements OnApplicationBootstrap, OnModuleDestroy {
     return this.threads
       .list({ cwd: options.workspace, includeArchived: options.includeArchived })
       .map((row) => this.summary(row, lookups, learning));
+  }
+
+  /** Projected owner status for voice discovery, without opening a thread or touching its activity. */
+  voiceWorkChats(workspace?: string) {
+    const lookups = this.status.lookups();
+    return this.threads.list({ cwd: workspace }).map((row) => this.voiceWorkChatView(row, lookups));
+  }
+
+  voiceWorkChat(threadId: string) {
+    const row = this.threads.get(threadId);
+    return row && this.voiceWorkChatView(row);
+  }
+
+  private voiceWorkChatView(row: ThreadRow, lookups?: StateLookups) {
+    const state = this.status.stateOf(row, lookups);
+    const queue = this.sessions.queue(row.id);
+    const lastRun = lookups ? lookups.lastRuns.get(row.id) : this.events.lastRun(row.id);
+    const status: VoiceWorkAssignment['chat']['status'] = {
+      type: 'work',
+      activity: state.activity,
+      runActive: lastRun?.status === 'running',
+      queuedCount: queue.steering.length + queue.followUp.length,
+      ...(state.lastRun ? { lastRun: state.lastRun } : {}),
+    };
+    return { id: row.id, cwd: row.cwd, title: row.title ?? 'Untitled work chat', summary: state.summary, status };
+  }
+
+  voiceWorkModels(cwd: string) {
+    this.requireDirectory(cwd);
+    return this.sessions.workProjectModels();
   }
 
   /** The thread, and it counts as opened now. */

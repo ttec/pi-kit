@@ -1,0 +1,92 @@
+import { Injectable } from '@nestjs/common';
+import { VoiceWorkAssignmentSchema, type VoiceChatRef, type VoiceWorkAssignment } from '@pi-kit/protocol';
+import { DatabaseService } from './database.service';
+import type { VoicePluginAuthority } from './voice-session.repository';
+import { VoiceSessionWriteGuard } from './voice-session-write-guard';
+
+type WorkChat = VoiceWorkAssignment['chat'];
+interface AssignmentRow {
+  presentation_json: string;
+  use_kind: 'selected' | 'read';
+  action_kind: 'select' | 'read';
+  action_at: number;
+  is_current: number;
+}
+
+@Injectable()
+export class VoiceWorkAssignmentsRepository {
+  constructor(
+    private readonly database: DatabaseService,
+    private readonly guard: VoiceSessionWriteGuard,
+  ) {}
+
+  list(source: VoiceChatRef): VoiceWorkAssignment[] {
+    return (
+      this.database.db
+        .prepare(
+          `SELECT presentation_json, use_kind, action_kind, action_at, is_current
+           FROM voice_work_assignments WHERE chat_id = ?
+           ORDER BY is_current DESC, action_at DESC, target_instance_id, target_thread_id`,
+        )
+        .all(source.voiceChatId) as AssignmentRow[]
+    ).map((row) =>
+      VoiceWorkAssignmentSchema.parse({
+        chat: JSON.parse(row.presentation_json),
+        use: row.use_kind,
+        lastSuccessfulAction: { kind: row.action_kind, at: new Date(row.action_at).toISOString() },
+        isCurrent: row.is_current === 1,
+      }),
+    );
+  }
+
+  record(authority: VoicePluginAuthority, chat: WorkChat, action: 'select' | 'read', assertCurrent: () => void): void {
+    const { db } = this.database;
+    const source = authority.session.voiceChatRef.voiceChatId;
+    const { instanceId, threadId } = chat.chatRef;
+    const select = action === 'select';
+    this.database.durable(() =>
+      db
+        .transaction(() => {
+          assertCurrent();
+          const { session, surfaceId, pluginId, fixedConfigHash } = authority;
+          this.guard.assertAllowed(db, {
+            request: { category: 'newWork', session, pluginId, fixedConfigHash },
+            surfaceId,
+          });
+          const actionAt = this.guard.now();
+          const validated = VoiceWorkAssignmentSchema.parse({
+            chat,
+            use: select ? 'selected' : 'read',
+            lastSuccessfulAction: { kind: action, at: new Date(actionAt).toISOString() },
+            isCurrent: select,
+          });
+          if (select) {
+            db.prepare('UPDATE voice_work_assignments SET is_current = 0 WHERE chat_id = ? AND is_current = 1').run(
+              source,
+            );
+          }
+          db.prepare(
+            `INSERT INTO voice_work_assignments (
+             chat_id, target_instance_id, target_thread_id, presentation_json, use_kind, action_kind, action_at, is_current
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(chat_id, target_instance_id, target_thread_id) DO UPDATE SET
+             presentation_json = excluded.presentation_json,
+             use_kind = CASE WHEN excluded.use_kind = 'read' THEN 'read' ELSE voice_work_assignments.use_kind END,
+             action_kind = excluded.action_kind,
+             action_at = MAX(voice_work_assignments.action_at, excluded.action_at),
+             is_current = MAX(voice_work_assignments.is_current, excluded.is_current)`,
+          ).run(
+            source,
+            instanceId,
+            threadId,
+            JSON.stringify(validated.chat),
+            validated.use,
+            action,
+            actionAt,
+            Number(select),
+          );
+        })
+        .immediate(),
+    );
+  }
+}

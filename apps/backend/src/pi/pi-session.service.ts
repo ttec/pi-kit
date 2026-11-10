@@ -968,6 +968,10 @@ export class PiSessionService implements OnModuleDestroy {
     return discoverSessionCommands(this.lifecycle.get(threadId).session);
   }
 
+  workProjectModels() {
+    return this.sessionModels.forWorkProject();
+  }
+
   /** The available models, current selection, effort levels, pins and defaults. */
   async models(threadId: string): Promise<ModelList> {
     return this.sessionModels.list(this.lifecycle.get(threadId).session);

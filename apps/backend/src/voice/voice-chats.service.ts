@@ -83,6 +83,10 @@ export class VoiceChatsService {
     return { kind: result.kind, chat: this.visible(result.row) };
   }
 
+  list(projectCwd?: string): VisibleVoiceChat[] {
+    return this.chats.list(projectCwd).map((row) => this.visible(row));
+  }
+
   get(ref: VoiceChatRef): VisibleVoiceChat | undefined {
     const { instanceId, voiceChatId } = VoiceChatRefSchema.parse(ref);
     if (instanceId !== this.instance.instanceId) return undefined;
