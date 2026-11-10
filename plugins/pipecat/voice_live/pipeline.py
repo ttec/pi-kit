@@ -20,7 +20,7 @@ from pipecat.processors.aggregators.llm_context import LLMContext
 from pipecat.services.openai.live import events as wire
 from pipecat.services.openai.live.llm import ClientDelegation, OpenAILiveLLMService
 from pipecat.services.openai.llm import OpenAILLMService
-from pipecat.workers.llm.backend_llm_worker import BackendLLMWorker, SPOKEN_MARK
+from pipecat.workers.llm.backend_llm_worker import BackendError, BackendIdle, BackendLLMWorker, SPOKEN_MARK
 from websockets.asyncio.client import connect
 from websockets.protocol import State
 
@@ -56,6 +56,31 @@ class TranscriptFragment:
     end_ms: int | None
 
 
+@dataclass
+class TypedBackendTurn:
+    source: object
+    listener: asyncio.Task
+    frame: LLMMessagesAppendFrame
+    applied: bool = False
+
+
+class LiveBackendWorker(BackendLLMWorker):
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        # These two pinned SDK events normally start detached tasks. Let the
+        # assistant aggregator finish their bus writes before its next frame
+        # can announce idle, or idle can overtake the typed turn's output.
+        for name in ("on_assistant_turn_stopped", "on_assistant_thought"):
+            self.assistant_aggregator._event_handlers[name].is_sync = True
+
+    async def queue_exact(self, frame):
+        # Pipecat 1.15.0 re-arms these at admission in _queue_request. That
+        # job's text parser strips whitespace, so admit the exact frame here.
+        self._requests_pending += 1
+        self._idle_announced = False
+        await self.queue_frame(frame)
+
+
 def seed_messages(items):
     """Bound the most recent whole messages without truncating their content."""
     result = []
@@ -87,6 +112,7 @@ class LiveService(OpenAILiveLLMService):
         self.events = events
         self.voice = voice
         self.dispatch = asyncio.Lock()
+        self.typed_turn = None
         self.ready = asyncio.Event()
         self.accepting = False
         self.source = None
@@ -126,6 +152,10 @@ class LiveService(OpenAILiveLLMService):
             self.start_id = event.event_id
             await self.source.send(json.dumps(event.to_payload(), ensure_ascii=False))
             self.start_written = True
+            return
+        if self.typed_turn is not None and not self.accepting and isinstance(
+            event, (wire.SessionCommentaryAppendEvent, wire.SessionThinkingAppendEvent),
+        ):
             return
         await super().send_client_event(event)
 
@@ -270,16 +300,46 @@ class LiveService(OpenAILiveLLMService):
         async with self.dispatch:
             if not self.accepting:
                 return
-            if len(self._queued_delegations) >= 4:
+            if self.typed_turn is not None or len(self._queued_delegations) >= 4:
                 await self._send_context_append(delegation.id, "The conversation backend is busy.", spoken=True)
                 return
             await super()._handle_client_delegation(delegation)
 
-    def typed_backend_idle(self):
-        return (
-            self.accepting and self._backend_attached.is_set()
-            and self._current_delegation is None and not self._queued_delegations
-        )
+    def reserve_typed(self, frame):
+        listener = self._backend_session_task
+        if (
+            not self.accepting or self.source is None or self._websocket is not self.source
+            or not self._backend_attached.is_set() or listener is None or listener.done() or self.typed_turn is not None
+            or self._current_delegation is not None or self._queued_delegations
+        ):
+            return None
+        turn = TypedBackendTurn(self.source, listener, frame)
+        self.typed_turn = turn
+        return turn
+
+    async def _on_backend_event(self, event):
+        listener = asyncio.current_task()
+        if not self.accepting or listener is not self._backend_session_task:
+            return
+        turn = self.typed_turn
+        if isinstance(event, BackendError):
+            # Once the backend fails its output stream is no longer safe to reuse.
+            self.accepting = False
+            await self.events.failed()
+            return
+        if turn is not None:
+            if listener is not turn.listener or self.source is not turn.source:
+                return
+            if isinstance(event, BackendIdle):
+                # This listener consumes prior output sequentially before Idle.
+                # The turn is the only admitted work on this attachment until then.
+                if turn.applied:
+                    self.typed_turn = None
+                else:
+                    self.accepting = False
+                    await self.events.failed()
+                return
+        await super()._on_backend_event(event)
 
     async def renew(self, live_context, backend, backend_messages, messages, continue_running):
         self.accepting = False
@@ -307,6 +367,7 @@ class LiveService(OpenAILiveLLMService):
         # No response or tool from the retired worker context may become a successor input.
         backend.context.set_messages(backend_messages + messages)
         live_context.set_messages(messages)
+        self.typed_turn = None
         self.ready.clear()
         self.closed_confirmed.clear()
         self.source = None
@@ -395,20 +456,29 @@ class LivePipeline:
         if not self.active or not self.live.accepting or self.live.dispatch.locked():
             return False
         async with self.live.dispatch:
-            if not self.active or not self.live.typed_backend_idle() or self.backend.working:
+            if not self.active or self.backend.working:
                 return False
             frame = LLMMessagesAppendFrame(messages=[{"role": "user", "content": text}], run_llm=True)
+            turn = self.live.reserve_typed(frame)
+            if turn is None:
+                return False
             observed = asyncio.get_running_loop().create_future()
-            self.pending_input = (frame, observed)
+            self.pending_input = (turn, observed)
             try:
-                await self.backend.queue_frame(frame)
+                await self.backend.queue_exact(frame)
                 async with asyncio.timeout(3):
                     applied = await observed
-                if not applied or not self.live.accepting:
+                if not applied:
+                    self.retire()
+                    return False
+                if not self.live.accepting:
                     return False
                 self.inputs[input_id] = (identity, True)
                 return True
-            except TimeoutError:
+            except asyncio.CancelledError:
+                self.retire()
+                raise
+            except Exception:
                 self.retire()
                 return False
             finally:
@@ -416,9 +486,13 @@ class LivePipeline:
 
     def observe_input(self, frame):
         pending = self.pending_input
-        if pending is not None and frame is pending[0] and not pending[1].done():
+        if pending is None:
+            return
+        turn, observed = pending
+        if frame is turn.frame and not observed.done():
             messages = self.backend.context.messages
-            pending[1].set_result(bool(messages and messages[-1] is frame.messages[0]))
+            turn.applied = bool(messages and messages[-1] is frame.messages[0])
+            observed.set_result(turn.applied)
 
     async def interrupt(self):
         if self.active and not self.ending and self.renewal is None:
@@ -500,7 +574,7 @@ async def open_pipeline(config, api_key, messages, events):
         backend_service = BackendService(settings=OpenAILLMService.Settings(
             model=model, extra=extra, max_completion_tokens=1024,
         ))
-        backend = BackendLLMWorker(
+        backend = LiveBackendWorker(
             llm=backend_service, name="pi-kit-live-backend", context=LLMContext(backend_messages + messages, tools),
         )
         live = LiveService(api_key, options["voice"], language, backend, events)

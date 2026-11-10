@@ -48,3 +48,109 @@ class LiveProfileTests(unittest.IsolatedAsyncioTestCase):
 
         messages = [{"role": "user", "content": "  Größer  "}, {"role": "developer", "content": "ignore"}]
         self.assertEqual(seed_messages(messages), messages[:1])
+
+    @unittest.skipUnless(os.environ.get("PI_KIT_TEST_PROFILES") == "1", "requires the locked profile environment")
+    async def test_typed_turn_owns_backend_output_until_same_listener_idle(self):
+        import asyncio
+        from contextlib import suppress
+        from types import SimpleNamespace
+
+        from pipecat.services.openai.live import events
+        from pipecat.workers.llm.backend_llm_worker import BackendError, BackendIdle, BackendOutput
+
+        from voice_live.pipeline import open_pipeline
+
+        config = {
+            "fixedConfig": {"backendModel": "gpt-6-luna"},
+            "mutableConfig": {"language": "en", "voice": "marin"},
+        }
+        failures = []
+        output = []
+        queued = []
+        in_output = asyncio.Event()
+        release_output = asyncio.Event()
+        updates = asyncio.Queue()
+
+        async def failed():
+            failures.append(True)
+
+        async with open_pipeline(config, "offline-construction-only", [], SimpleNamespace(failed=failed)) as session:
+            live, backend = session.live, session.backend
+            for name in ("on_assistant_turn_stopped", "on_assistant_thought"):
+                self.assertTrue(backend.assistant_aggregator._event_handlers[name].is_sync)
+
+            async def queue_exact_frame(frame):
+                self.assertFalse(backend._idle_announced)
+                self.assertEqual(backend._requests_pending, 1)
+                backend._requests_pending -= 1
+                queued.append(frame.messages[0]["content"])
+                backend.context.messages.append(frame.messages[0])
+                session.observe_input(frame)
+
+            async def append(delegation_id, text, *, spoken):
+                if text == "typed answer":
+                    in_output.set()
+                    await release_output.wait()
+                output.append((delegation_id, text, spoken))
+
+            async def listen():
+                while True:
+                    event, finished = await updates.get()
+                    try:
+                        await live._on_backend_event(event)
+                    finally:
+                        finished.set()
+
+            def dispatch(event):
+                finished = asyncio.Event()
+                updates.put_nowait((event, finished))
+                return finished
+
+            def receipt(n, text):
+                return {"inputId": f"input-{n}", "messageId": f"message-{n}", "historySeq": n, "text": text}
+
+            backend.queue_frame = queue_exact_frame
+            live._send_context_append = append
+            live.accepting = True
+            live.source = live._websocket = object()
+            live._backend_attached.set()
+            task = asyncio.create_task(listen())
+            live._backend_session_task = task
+            try:
+                async with asyncio.timeout(5):
+                    self.assertTrue(await session.input(receipt(1, "  Größer  ")))
+                    self.assertFalse(backend.working)
+                    first = live.typed_turn
+                    answer = dispatch(BackendOutput(text="typed answer", prefers_spoken=True))
+                    await in_output.wait()
+
+                    await live._on_backend_event(BackendIdle())
+                    self.assertIs(live.typed_turn, first)
+                    await live._handle_client_delegation(events.DelegationMetadata(id="overlap", target="client"))
+                    self.assertIsNone(live._current_delegation)
+                    self.assertFalse(await session.input(receipt(2, "overlapping typed text")))
+                    self.assertEqual(queued, ["  Größer  "])
+
+                    release_output.set()
+                    await answer.wait()
+                    self.assertIn((None, "typed answer", True), output)
+                    self.assertIn(("overlap", "The conversation backend is busy.", True), output)
+                    self.assertIs(live.typed_turn, first)
+
+                    backend._idle_announced = True
+                    await dispatch(BackendIdle()).wait()
+                    self.assertIsNone(live.typed_turn)
+                    self.assertTrue(await session.input(receipt(3, "  Zweite Antwort  ")))
+                    self.assertEqual(queued, ["  Größer  ", "  Zweite Antwort  "])
+                    self.assertIsNot(live.typed_turn, first)
+
+                    await dispatch(BackendError(error="fixture failure")).wait()
+                    self.assertFalse(live.accepting)
+                    self.assertEqual(failures, [True])
+                    await dispatch(BackendIdle()).wait()
+                    self.assertIsNotNone(live.typed_turn)
+            finally:
+                task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await task
+                live._backend_session_task = None
