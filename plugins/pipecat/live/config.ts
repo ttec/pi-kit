@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { VoiceModelMetadata } from '@pi-kit/protocol';
+import type { VoiceModelMetadata, VoicePluginConfigCandidate, VoicePluginConfigValues } from '@pi-kit/protocol';
 import {
   liveBackendModels,
   liveLanguages,
@@ -38,9 +38,16 @@ export const liveConfigSchema = z
   .strictObject({ profileId: z.literal(liveProfileId), fixedConfig, mutableConfig })
   .meta({ id: 'PipecatLiveConfig' });
 
-export function normalizeLiveConfig(input: unknown): z.output<typeof liveConfigSchema> {
+export function normalizeLiveConfig(input: unknown, uiLanguage = 'en'): z.output<typeof liveConfigSchema> {
   const candidate = liveCandidateSchema.parse(input);
-  const language = candidate.mutableConfig?.language ?? 'en';
+  const fallbackLanguage = mutableCandidate.shape.language.safeParse(uiLanguage);
+  const language = candidate.mutableConfig?.language ?? fallbackLanguage.data ?? 'en';
+  const supportedVoices: readonly string[] = liveVoicesByLanguage[language];
+  const preferred = candidate.mutableConfig?.voice;
+  const voice =
+    preferred && (candidate.mutableConfig?.language || supportedVoices.includes(preferred))
+      ? preferred
+      : supportedVoices[0];
   return liveConfigSchema.parse({
     profileId: liveProfileId,
     fixedConfig: {
@@ -49,7 +56,7 @@ export function normalizeLiveConfig(input: unknown): z.output<typeof liveConfigS
       backendModel: candidate.fixedConfig?.backendModel ?? liveBackendModels[0],
       credentialSlot: liveProvider,
     },
-    mutableConfig: { language, voice: candidate.mutableConfig?.voice ?? liveVoicesByLanguage[language][0] },
+    mutableConfig: { language, voice },
   });
 }
 
@@ -57,7 +64,19 @@ export const liveProfileValidator = {
   profileId: liveProfileId,
   configSchemaVersion,
   secretSlots: [liveProvider],
-  normalize: normalizeLiveConfig,
+  requiredSecretSlots: [liveProvider],
+  builtInDefaults: () => ({ profileId: liveProfileId }),
+  projectDefaults(
+    candidate: VoicePluginConfigCandidate,
+    canonical: VoicePluginConfigValues,
+  ): VoicePluginConfigCandidate {
+    if (candidate.mutableConfig?.language) return canonical;
+    const voice = candidate.mutableConfig?.voice;
+    return { ...canonical, mutableConfig: voice ? { voice } : {} };
+  },
+  normalize(candidate: VoicePluginConfigCandidate, _status: unknown, context: { uiLanguage: string }) {
+    return normalizeLiveConfig(candidate, context.uiLanguage);
+  },
   canonicalSchema: liveConfigSchema,
   modelMetadata(values: unknown): VoiceModelMetadata | undefined {
     const saved = fixedConfig.safeParse(values);

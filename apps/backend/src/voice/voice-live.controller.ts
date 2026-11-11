@@ -1,6 +1,6 @@
-import { Body, Controller, Header, HttpCode, Post, Req } from '@nestjs/common';
+import { Body, Controller, Header, HttpCode, Post, Req, Res } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
 import { z } from 'zod';
 import {
   VoiceSurfaceOpenSchema,
@@ -14,8 +14,14 @@ import {
   VoiceLiveHeartbeatSchema,
   VoiceLiveStatusRequestSchema,
   VoiceLiveStatusSchema,
+  VoiceCaptionHistoryRequestSchema,
+  VoiceCaptionHistorySchema,
+  VoiceCaptionStreamEventSchema,
+  VoiceCaptionStreamSchema,
+  VoiceDebugHistoryRequestSchema,
+  VoiceDebugHistorySchema,
 } from '@pi-kit/protocol';
-import { Fails, Responds } from '../contract';
+import { Fails, Responds, Streams } from '../contract';
 import { VoiceLiveService } from './voice-live.service';
 import { VoiceSurfaceService } from './voice-surface.service';
 
@@ -85,5 +91,54 @@ export class VoiceLiveController {
     @Body({ schema: VoiceLiveStatusRequestSchema }) body: z.infer<typeof VoiceLiveStatusRequestSchema>,
   ) {
     return this.live.status(request, body);
+  }
+
+  @Post('captions')
+  @ApiOperation({ summary: 'Observe live captions on the owning desktop surface' })
+  @Streams(VoiceCaptionStreamEventSchema, 'Live transcript fragments for the exact local session.', 'text/event-stream')
+  @Fails({ 409: 'The voice session is no longer active.', 503: 'Live voice is unavailable.' })
+  captions(
+    @Req() request: Request,
+    @Res() response: Response,
+    @Body({ schema: VoiceCaptionStreamSchema }) body: z.infer<typeof VoiceCaptionStreamSchema>,
+  ): void {
+    const subscribe = this.live.captions(request, body);
+    response.status(200).set({
+      'Content-Type': 'text/event-stream',
+      'Cache-Control': 'no-store, no-transform',
+      'X-Accel-Buffering': 'no',
+    });
+    response.flushHeaders();
+    const stop = subscribe(
+      (event) => !response.writableEnded && response.write(`data: ${JSON.stringify(event)}\n\n`),
+      () => response.end(),
+    );
+    response.once('close', stop);
+  }
+
+  @Post('caption-history')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({ summary: 'Read presentation metadata for loaded local voice history rows' })
+  @Responds(VoiceCaptionHistorySchema)
+  @Fails({ 403: 'The voice chat is unavailable.', 503: 'Live voice is unavailable.' })
+  captionHistory(
+    @Req() request: Request,
+    @Body({ schema: VoiceCaptionHistoryRequestSchema }) body: z.infer<typeof VoiceCaptionHistoryRequestSchema>,
+  ) {
+    return this.live.captionHistory(request, body);
+  }
+
+  @Post('debug-history')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({ summary: 'Read ephemeral voice diagnostics for an opted-in desktop launch' })
+  @Responds(VoiceDebugHistorySchema)
+  @Fails({ 403: 'Voice diagnostics or this voice chat are unavailable.', 503: 'Live voice is unavailable.' })
+  debugHistory(
+    @Req() request: Request,
+    @Body({ schema: VoiceDebugHistoryRequestSchema }) body: z.infer<typeof VoiceDebugHistoryRequestSchema>,
+  ) {
+    return this.live.debugHistory(request, body);
   }
 }

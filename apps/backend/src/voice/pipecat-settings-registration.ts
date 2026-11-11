@@ -27,6 +27,8 @@ export class PipecatSettingsRegistration implements OnModuleInit {
         configSchemaVersion: profile.configSchemaVersion,
         stateFormats: [1],
         resumeHistory: { kind: 'latest', count: 40 },
+        nativeWorkActions: true,
+        ...(profile.profileId === 'openai-realtime' ? { unacceptedSpeechIsHistoryOnly: true as const } : {}),
         create: (host) => new PipecatLiveAdapter(host, this.audio, profile.secretSlots[0]),
       });
     }

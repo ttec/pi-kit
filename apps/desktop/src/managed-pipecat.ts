@@ -55,7 +55,7 @@ export function resolvePipecatRuntime(options: {
   return undefined;
 }
 
-type Child = ChildProcessByStdio<Writable, Readable, null>;
+type Child = ChildProcessByStdio<Writable, Readable, Readable | null>;
 const bootstrap =
   'import runpy,sys; sys.path.insert(0,sys.argv.pop(1)); runpy.run_module("voice_transport",run_name="__main__")';
 
@@ -70,7 +70,29 @@ function launchPython({ executable, pluginDir }: PipecatRuntime): Child {
     cwd: pluginDir,
     env,
     windowsHide: true,
-    stdio: ['pipe', 'pipe', 'ignore'],
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+}
+
+const workDiagnostic =
+  /^PI_KIT_WORK_ACTION (modular|gpt-live) (?:(?:bindingNoEvent|bindingCrossedTurn|bindingNoUserTurn|bindingMissingTimes|bindingTimingMismatch|bindingSnapshotMismatch|bindingAccepted|bindingFinalIneligible) -|(?:catalog|generationBound|generationUnbound|callBindingMissing|callSuperseded|profileInactive|finalIneligible|selected|unbound|invalidArguments|transportUnavailable|verificationUnavailable|receiptUnknown|receipt_(?:done|queued|delivered|placementPending|instructionRequired|unavailable|ambiguous|unknown|confirmationRequired|cancelled|stale|useApp|conflict)) (?:resolveWorkRequest|createWorkThread|sendWorkMessage|renameWorkThread|focusWorkThread|forkWorkThread|cloneWorkThread|restoreWorkThread|archiveWorkThread|deleteWorkThread|syncWorktree|mergeWorktree|moveWorkThreadIntoWorktree|createWorktreeBranch|handOffWorkThreadToLocal|confirmWorkAction|cancelWorkAction|answerWorkQuestion))$/u;
+
+function readWorkDiagnostics(stderr: Readable, publish: (line: string) => void): void {
+  let pending = '';
+  let oversized = false;
+  stderr.on('data', (chunk: Buffer) => {
+    for (const [index, part] of chunk.toString('utf8').split('\n').entries()) {
+      if (index > 0) {
+        const line = pending.replace(/\r$/u, '');
+        if (!oversized && workDiagnostic.test(line)) publish(line);
+        pending = '';
+        oversized = false;
+      }
+      if (!oversized) {
+        if (pending.length + part.length <= 128) pending += part;
+        else oversized = true;
+      }
+    }
   });
 }
 
@@ -114,6 +136,7 @@ export class ManagedPipecat {
     { url, port, token }: BackendEndpoint,
     origin: string,
     status: (value: PipecatStatus) => void,
+    diagnostic?: (line: string) => void,
   ): Promise<void> {
     const timeout = AbortSignal.timeout(this.startupTimeoutMs);
     const exited = new AbortController();
@@ -146,6 +169,8 @@ export class ManagedPipecat {
 
       status('starting');
       const child = this.launch(runtime);
+      if (child.stderr && diagnostic) readWorkDiagnostics(child.stderr, diagnostic);
+      else child.stderr?.resume();
       child.once('error', () => exited.abort());
       child.once('exit', () => exited.abort());
       child.stdin.on('error', () => undefined);

@@ -13,6 +13,7 @@ it('forwards the replay cursor through the real CopilotKit SSE connect endpoint'
     {} as never,
     {} as never,
     { defaultCwd: '/tmp' } as never,
+    { append: vi.fn() } as never,
   );
   const res = await service.handle(
     new Request('http://localhost/api/copilotkit/agent/pi/connect', {

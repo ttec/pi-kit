@@ -28,6 +28,7 @@ export class VoiceShellCatalog {
     if (profile.pluginId === 'pipecat') {
       if (profile.profileId === 'modular') return this.language.t('shell.voiceSetup.modular');
       if (profile.profileId === 'gpt-live') return this.language.t('shell.voiceSetup.gptLive');
+      if (profile.profileId === 'openai-realtime') return this.language.t('shell.voiceSetup.realtime');
     }
     return profile.pluginId + ' · ' + profile.profileId;
   }

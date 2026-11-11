@@ -1,6 +1,6 @@
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import {
   hasSameVoicePluginConfigBinding,
   ProjectRefSchema,
@@ -14,7 +14,9 @@ import {
   VoiceIdSchema,
   VoiceSettingsFrameMessageSchema,
   VoiceSettingsHostMessageSchema,
+  type VoicePluginConfigCandidate,
   type VoicePluginConfigSnapshot,
+  type VoicePluginConfigValues,
   type VoicePluginSecretChanges,
   type VoicePluginSecretStatus,
   type VoiceSettingsHostMessage,
@@ -33,7 +35,7 @@ import {
 } from '../db/plugin-config.repository';
 import { SecretsService } from '../secrets/secrets.service';
 import { VoiceChatsService } from './voice-chats.service';
-import { VoicePluginRegistry } from './plugin-registry';
+import { VoicePluginRegistry, type VoiceProfileValidator } from './plugin-registry';
 
 const identity = {
   dialogId: z.uuid(),
@@ -100,7 +102,7 @@ interface DialogContext {
   init: InitMessage;
 }
 
-function defaultsKey(binding: DialogBinding): string {
+export function defaultsKey(binding: Pick<DialogBinding, 'pluginId' | 'profileId' | 'configSchemaVersion'>): string {
   return `voice-plugin-defaults:${binding.pluginId}:${binding.profileId}:${binding.configSchemaVersion}`;
 }
 function values(snapshot: VoicePluginConfigSnapshot) {
@@ -118,6 +120,36 @@ function statuses(
     ]),
   );
 }
+function normalize(
+  profile: VoiceProfileValidator,
+  candidate: VoicePluginConfigCandidate,
+  status: VoicePluginSecretStatus,
+  uiLanguage: string,
+): VoicePluginConfigValues {
+  const normalized = profile.normalize(candidate, status, { uiLanguage });
+  const canonical = VoicePluginConfigValuesSchema.parse(profile.canonicalSchema.parse(normalized));
+  if (stableConfigJson(normalized) !== stableConfigJson(canonical) || canonical.profileId !== profile.profileId)
+    throw new Error('Invalid canonical profile configuration.');
+  return canonical;
+}
+
+function projectDefaults(
+  profile: VoiceProfileValidator,
+  candidate: VoicePluginConfigCandidate,
+  canonical: VoicePluginConfigValues,
+  status: VoicePluginSecretStatus,
+  uiLanguage: string,
+): VoicePluginConfigCandidate | undefined {
+  if (!profile.projectDefaults) return undefined;
+  const projected = VoicePluginConfigCandidateSchema.parse(profile.projectDefaults(candidate, canonical));
+  if (
+    projected.profileId !== profile.profileId ||
+    stableConfigJson(normalize(profile, projected, status, uiLanguage)) !== stableConfigJson(canonical)
+  )
+    throw new Error('Invalid profile default values.');
+  return projected;
+}
+
 function sameFingerprint(left: string, right: string): boolean {
   return (
     /^[0-9a-f]{64}$/.test(left) &&
@@ -128,6 +160,7 @@ function sameFingerprint(left: string, right: string): boolean {
 
 @Injectable()
 export class PluginConfigService {
+  private readonly logger = new Logger(PluginConfigService.name);
   private readonly dialogs = new WeakMap<VoiceConfigDialog, DialogContext>();
   private stopping = false;
   private cleanupCursor: VoiceCleanupCursor = {};
@@ -141,6 +174,34 @@ export class PluginConfigService {
     private readonly secrets: SecretsService,
   ) {}
 
+  initializeDefaults(): void {
+    for (const identity of this.registry.listProfiles()) {
+      try {
+        const key = defaultsKey(identity);
+        if (this.repository.hasDefaults(key)) continue;
+        const installed = this.registry.get(identity.pluginId, identity.profileId, identity.configSchemaVersion);
+        if (!installed) continue;
+        const { profile, manifest } = installed;
+        if (!profile.builtInDefaults) continue;
+        const candidate = VoicePluginConfigCandidateSchema.parse(profile.builtInDefaults());
+        const status = statuses(profile.secretSlots, {});
+        const canonical = normalize(profile, candidate, status, 'en');
+        const config = VoicePluginConfigSnapshotSchema.parse({
+          ...identity,
+          ...canonical,
+          configRevision: 1,
+          provenance: { pluginVersion: manifest.pluginVersion },
+        });
+        this.repository.initializeDefaults(key, config, projectDefaults(profile, candidate, canonical, status, 'en'));
+      } catch {
+        const { pluginId, profileId, configSchemaVersion } = identity;
+        this.logger.warn(
+          `Could not initialize defaults for voice profile ${pluginId}/${profileId} v${configSchemaVersion}.`,
+        );
+      }
+    }
+  }
+
   /** Trusted host selection only. Transport adapters must never construct this binding from frame metadata. */
   open(input: unknown): VoiceConfigDialog {
     this.requireRunning();
@@ -153,6 +214,7 @@ export class PluginConfigService {
     if (!context) {
       const key = defaultsKey(binding);
       let snapshot: VoicePluginConfigSnapshot | undefined;
+      let editorValues: VoicePluginConfigCandidate | undefined;
       let seed: VoiceConfigPlan['seed'];
       let ownerKey: string;
       let baseReferences: CredentialReferences;
@@ -172,17 +234,27 @@ export class PluginConfigService {
         ownerKey = owner;
         baseReferences = this.repository.getReferences(owner);
       } else if (binding.scope === 'pluginDefaults') {
-        snapshot = this.repository.getDefaults(key);
+        const defaults = this.repository.getProfileDefaults(key);
+        snapshot = defaults?.snapshot;
+        editorValues = defaults?.values;
         ownerKey = key;
         baseReferences = this.repository.getReferences(key);
       } else {
         ownerKey = 'voice-chat:' + binding.createId;
         baseReferences = {};
         if (binding.defaultsRevision !== undefined) {
-          snapshot = this.repository.getDefaults(key);
+          const defaults = this.repository.getProfileDefaults(key);
+          snapshot = defaults?.snapshot;
           if (!snapshot || snapshot.configRevision !== binding.defaultsRevision) throw new VoiceConfigConflict();
           seed = { key, revision: binding.defaultsRevision, ownerKey: key };
           baseReferences = this.repository.getReferences(key);
+          if (defaults?.values)
+            editorValues = normalize(
+              installed.profile,
+              defaults.values,
+              statuses(installed.profile.secretSlots, baseReferences),
+              binding.uiLanguage,
+            );
         }
       }
       if (snapshot) snapshot = VoicePluginConfigSnapshotSchema.parse(snapshot);
@@ -198,7 +270,7 @@ export class PluginConfigService {
         scope: binding.scope,
         mode: binding.mode,
         ...('expectedRevision' in binding ? { expectedRevision: binding.expectedRevision } : {}),
-        values: snapshot ? values(snapshot) : { profileId: binding.profileId },
+        values: editorValues ?? (snapshot ? values(snapshot) : { profileId: binding.profileId }),
       };
       const init = VoiceSettingsHostMessageSchema.parse({
         v: 1,
@@ -318,15 +390,44 @@ export class PluginConfigService {
             throw new VoiceConfigConflict();
         }
         const status = statuses(slots, context.baseReferences, changes);
-        let canonical;
+        const missing = slots.filter((slot) => {
+          const change = changes[slot];
+          if (change.action === 'replace' && !change.value.trim()) return true;
+          return (
+            binding.scope === 'voiceChat' &&
+            binding.mode === 'create' &&
+            installed.profile.requiredSecretSlots?.includes(slot) &&
+            status[slot] === 'missing'
+          );
+        });
+        if (missing.length)
+          return {
+            reply: VoiceSettingsHostMessageSchema.parse({
+              v: 1,
+              dialogId: binding.dialogId,
+              messageId: message.messageId,
+              type: 'validationFailed',
+              payload: {
+                fieldErrors: missing.map((slot) => ({
+                  path: '/secretChanges/' + slot,
+                  code: 'REQUIRED_CREDENTIAL',
+                  message: 'Enter the required credential or keep a saved credential.',
+                })),
+              },
+            }),
+          };
+        let canonical: VoicePluginConfigValues;
+        let defaultsValues: VoicePluginConfigCandidate | undefined;
         try {
-          const normalized = installed.profile.normalize(candidate, status);
-          canonical = VoicePluginConfigValuesSchema.parse(installed.profile.canonicalSchema.parse(normalized));
-          // A canonical schema checks, rather than quietly stripping fields or supplying another default pass.
-          if (stableConfigJson(normalized) !== stableConfigJson(canonical)) throw new Error();
-          if (canonical.profileId !== binding.profileId) throw new Error();
+          canonical = normalize(installed.profile, candidate, status, binding.uiLanguage);
+          if (binding.scope === 'pluginDefaults')
+            defaultsValues = projectDefaults(installed.profile, candidate, canonical, status, binding.uiLanguage);
           for (const change of Object.values(changes)) {
-            if (change.action === 'replace' && containsCredential(canonical, change.value)) throw new Error();
+            if (
+              change.action === 'replace' &&
+              (containsCredential(canonical, change.value) || containsCredential(defaultsValues, change.value))
+            )
+              throw new Error();
           }
         } catch {
           return this.failure(binding.dialogId, 'INVALID_ARGUMENT');
@@ -369,6 +470,7 @@ export class PluginConfigService {
           baseReferences: context.baseReferences,
           ...(context.seed ? { seed: context.seed } : {}),
           reply,
+          ...(defaultsValues ? { defaultsValues } : {}),
           ...(binding.scope === 'voiceChat'
             ? {
                 instanceId: binding.mode === 'create' ? binding.projectRef.instanceId : binding.voiceChatRef.instanceId,
@@ -399,7 +501,13 @@ export class PluginConfigService {
       }
       const config = operation.plan.config;
       if (binding.scope === 'pluginDefaults') {
-        this.repository.saveDefaults(defaultsKey(binding), binding.expectedRevision, config, commit);
+        this.repository.saveDefaults(
+          defaultsKey(binding),
+          binding.expectedRevision,
+          config,
+          commit,
+          operation.plan.defaultsValues,
+        );
       } else if (binding.mode === 'create') {
         const { configRevision: _revision, ...canonical } = config;
         const result = this.chats.create(

@@ -3416,6 +3416,48 @@ export type VoiceCapabilities = {
     historySources: Array<'work' | 'voice'>;
 };
 
+export type VoiceCaptionHistory = {
+    items: Array<{
+        messageId: VoiceId;
+        sessionId: string;
+        blockOrder: number;
+        fragmentOrder: number;
+    }>;
+};
+
+export type VoiceCaptionHistoryRequest = {
+    voiceChatRef: VoiceChatRef;
+    messageIds: Array<VoiceId>;
+};
+
+export type VoiceCaptionStream = {
+    session: SessionRef;
+    afterSeq: number;
+};
+
+export type VoiceCaptionStreamEvent = {
+    v: 1;
+    eventId: string;
+    session: SessionRef;
+    seq: number;
+    type: 'captionUpdated';
+    payload: {
+        utteranceId: string;
+        revision: number;
+        text: string;
+        phase: 'partial' | 'final';
+        presentation: {
+            blockOrder: number;
+            fragmentOrder: number;
+        };
+        role: 'user' | 'assistant';
+        stored?: {
+            messageId: VoiceId;
+            historySeq: number;
+        };
+    };
+};
+
 export type VoiceCatalogChat = {
     pluginId: VoiceId;
     profileId: VoiceId;
@@ -3611,6 +3653,86 @@ export type VoiceCursor = string;
 export type VoiceDateTimeInput = string;
 
 export type VoiceDateTimeOutput = string;
+
+export type VoiceDebugHistory = {
+    entries: Array<{
+        sessionId: string;
+        turnId: string;
+        source: 'microphone' | 'typed';
+        messageId?: VoiceId;
+        steps: Array<{
+            stage: 'modelCall';
+            call: number;
+            tool: string;
+            json?: string;
+            omitted?: 'invalidJson' | 'tooLarge';
+        } | {
+            stage: 'functionResult';
+            call: number;
+            tool: string;
+            json?: string;
+            omitted?: 'invalidJson' | 'tooLarge';
+        } | {
+            stage: 'selection';
+            decision: 'emitted' | 'declined';
+            tool?: string;
+            modelStage?: 'entry' | 'native' | 'target';
+        } | {
+            stage: 'target';
+            status: 'verified' | 'unresolved' | 'declined';
+            targetRef?: VoiceThreadRef;
+            targetName?: string;
+        } | {
+            stage: 'noDispatch';
+            reason: 'selectorDeclined' | 'selectorUnavailable' | 'noOpenQuestion' | 'staleConfirmation' | 'callSuperseded' | 'finalIneligible' | 'transportUnavailable' | 'invalidArguments' | 'invalidArgumentShape' | 'confirmationMismatch' | 'clarificationMismatch' | 'unboundContinuation' | 'targetModeMismatch' | 'targetPhraseNotInInput' | 'targetOverlapsMessage' | 'targetReferenceMismatch' | 'evidenceNotInInput' | 'messageNotInInput' | 'evidenceOverlapsMessage';
+        } | {
+            stage: 'dispatch';
+            action: string;
+            args: {
+                text?: string;
+                evidence?: string;
+                thread?: string;
+                project?: string;
+                targetRef?: VoiceThreadRef;
+                targetUnresolved?: true;
+                title?: string;
+                reference?: string;
+                branch?: string;
+                answer?: string;
+                choice?: number;
+                clarificationId?: string;
+                pendingId?: string;
+                questionId?: string;
+                placement?: 'local' | 'worktree';
+                activation?: 'activate' | 'ask';
+                disposition?: 'keep' | 'remove';
+                strategy?: 'merge' | 'rebase';
+                activate?: boolean;
+            };
+            targetName?: string;
+        } | {
+            stage: 'reply';
+            status: string;
+            reason?: string;
+            result?: string;
+            json?: string;
+            omitted?: 'invalidJson' | 'tooLarge';
+            targetRef?: VoiceThreadRef;
+            targetName?: string;
+            stages?: {
+                creation: 'done';
+                placement?: 'pending' | 'ready';
+                activation?: 'done' | 'pending' | 'conflict' | 'unavailable';
+                delivery?: 'queued' | 'delivered' | 'unavailable' | 'unknown';
+            };
+        }>;
+    }>;
+};
+
+export type VoiceDebugHistoryRequest = {
+    voiceChatRef: VoiceChatRef;
+    keepSurface?: true;
+};
 
 export type VoiceEndSessionCall = {
     v: 1;
@@ -4411,6 +4533,18 @@ export type VoiceAudioPairRequestWritable = {
     code: VoiceSidecarPairingCode;
 };
 
+export type VoiceCaptionHistoryRequestWritable = {
+    handle: string;
+    voiceChatRef: VoiceChatRef;
+    messageIds: Array<VoiceId>;
+};
+
+export type VoiceCaptionStreamWritable = {
+    handle: string;
+    session: SessionRef;
+    afterSeq: number;
+};
+
 export type VoiceConfigCandidateWritable = {
     config: VoicePluginConfigCandidate;
     secretChanges: VoicePluginSecretChangesWritable;
@@ -4420,6 +4554,12 @@ export type VoiceConfigSaveWritable = {
     handle: string;
     operationId: string;
     candidate: VoiceConfigCandidateWritable;
+};
+
+export type VoiceDebugHistoryRequestWritable = {
+    handle: string;
+    voiceChatRef: VoiceChatRef;
+    keepSurface?: true;
 };
 
 export type VoiceLiveEndWritable = {
@@ -11593,6 +11733,117 @@ export type VoiceLiveStatusResponses = {
 };
 
 export type VoiceLiveStatusResponse = VoiceLiveStatusResponses[keyof VoiceLiveStatusResponses];
+
+export type VoiceLiveCaptionsData = {
+    body: VoiceCaptionStreamWritable;
+    path?: never;
+    query?: never;
+    url: '/api/voice-live/captions';
+};
+
+export type VoiceLiveCaptionsErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * The voice session is no longer active.
+     */
+    409: Problem;
+    /**
+     * Live voice is unavailable.
+     */
+    503: Problem;
+};
+
+export type VoiceLiveCaptionsError = VoiceLiveCaptionsErrors[keyof VoiceLiveCaptionsErrors];
+
+export type VoiceLiveCaptionsResponses = {
+    /**
+     * One `VoiceCaptionStreamEvent` per event.
+     */
+    200: string;
+};
+
+export type VoiceLiveCaptionsResponse = VoiceLiveCaptionsResponses[keyof VoiceLiveCaptionsResponses];
+
+export type VoiceLiveCaptionHistoryData = {
+    body: VoiceCaptionHistoryRequestWritable;
+    path?: never;
+    query?: never;
+    url: '/api/voice-live/caption-history';
+};
+
+export type VoiceLiveCaptionHistoryErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * The voice chat is unavailable.
+     */
+    403: Problem;
+    /**
+     * Live voice is unavailable.
+     */
+    503: Problem;
+};
+
+export type VoiceLiveCaptionHistoryError = VoiceLiveCaptionHistoryErrors[keyof VoiceLiveCaptionHistoryErrors];
+
+export type VoiceLiveCaptionHistoryResponses = {
+    /**
+     * OK
+     */
+    200: VoiceCaptionHistory;
+};
+
+export type VoiceLiveCaptionHistoryResponse = VoiceLiveCaptionHistoryResponses[keyof VoiceLiveCaptionHistoryResponses];
+
+export type VoiceLiveDebugHistoryData = {
+    body: VoiceDebugHistoryRequestWritable;
+    path?: never;
+    query?: never;
+    url: '/api/voice-live/debug-history';
+};
+
+export type VoiceLiveDebugHistoryErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Voice diagnostics or this voice chat are unavailable.
+     */
+    403: Problem;
+    /**
+     * Live voice is unavailable.
+     */
+    503: Problem;
+};
+
+export type VoiceLiveDebugHistoryError = VoiceLiveDebugHistoryErrors[keyof VoiceLiveDebugHistoryErrors];
+
+export type VoiceLiveDebugHistoryResponses = {
+    /**
+     * OK
+     */
+    200: VoiceDebugHistory;
+};
+
+export type VoiceLiveDebugHistoryResponse = VoiceLiveDebugHistoryResponses[keyof VoiceLiveDebugHistoryResponses];
 
 export type HistoryCapabilitiesData = {
     body: GetChatCapabilitiesCall;

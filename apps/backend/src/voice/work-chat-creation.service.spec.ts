@@ -13,7 +13,8 @@ import { ThreadsService } from '../threads/threads.service';
 import { WorktreeService } from '../worktree/worktree.service';
 import { VoiceChatsService } from './voice-chats.service';
 import { VoiceWorkActions } from './voice-work-actions.service';
-import { parseVoiceWorkIntent } from './voice-work-intent';
+import type { VoiceWorkDelivery } from './voice-work-delivery';
+import type { VoiceWorkIntent } from './voice-work-intent';
 import { WorkChatCreationService } from './work-chat-creation.service';
 
 const cleanups: (() => void)[] = [];
@@ -116,10 +117,16 @@ function commandFixture() {
   const surfaceId = randomUUID();
   const binding = { session, surfaceId, pluginId: 'fixture', fixedConfigHash: 'a'.repeat(64) };
   const lease = { session, surfaceId, principalId: 'owner', assertCurrent: vi.fn(), onRevoke: () => () => undefined };
-  const select = vi.fn().mockResolvedValue({ ok: true });
+  const select = vi.fn(async (_call, context) => {
+    context.assertCurrent();
+    context.selectionRecorded?.();
+    return { ok: true };
+  });
   const current = vi.fn();
+  const recent = vi.fn().mockReturnValue([]);
   const send = vi.fn();
   const status = vi.fn();
+  const availabilityError = vi.fn<VoiceWorkDelivery['availabilityError']>().mockReturnValue(undefined);
   const actions = new VoiceWorkActions(
     f.database,
     { binding: () => binding } as unknown as ConstructorParameters<typeof VoiceWorkActions>[1],
@@ -129,17 +136,99 @@ function commandFixture() {
     f.threads,
     f.drafts,
     f.voiceChats,
-    { current } as unknown as ConstructorParameters<typeof VoiceWorkActions>[8],
+    { current, list: recent } as unknown as ConstructorParameters<typeof VoiceWorkActions>[8],
     { execute: select } as unknown as ConstructorParameters<typeof VoiceWorkActions>[9],
     f.service,
-    { send, status } as unknown as ConstructorParameters<typeof VoiceWorkActions>[11],
+    { send, status, availabilityError } as unknown as ConstructorParameters<typeof VoiceWorkActions>[11],
   );
-  const execute = (turn: { id: string; text: string }) => actions.execute(lease, new AbortController().signal, turn);
-  return { ...f, execute, lease, send, status, select, current };
+  const execute = (turn: { id: string; intent: VoiceWorkIntent }) =>
+    actions.executeAuthorized(lease, new AbortController().signal, turn.id, turn.intent);
+  return { ...f, execute, lease, send, status, select, current, recent, availabilityError };
 }
 
 describe('spoken work actions', () => {
-  it('anchors a subsequent current send to the exact thread named in a status question', async () => {
+  it('rejects duplicate names and accepts an exact pinned target', async () => {
+    const f = commandFixture();
+    const otherProject = join(f.scratch, 'other');
+    mkdirSync(otherProject);
+    f.meta.touchWorkspace(otherProject);
+    const add = (cwd: string) => {
+      const id = randomUUID();
+      f.threads.insertDraft({ id, title: 'Sprachtest', cwd, sessionPath: f.sessionPath(id) });
+      return { instanceId: f.instance.instanceId, threadId: id };
+    };
+    const used = add(f.projectRef.cwd);
+    const other = add(otherProject);
+    const focus = (target: Extract<VoiceWorkIntent, { target: unknown }>['target']) =>
+      f.execute({ id: randomUUID(), intent: { op: 'focus', target } });
+    expect(await focus({ kind: 'named', name: 'Sprachtest' })).toMatchObject({ status: 'ambiguous' });
+    expect(await focus({ kind: 'pinned', ref: used })).toMatchObject({ status: 'done', target: used });
+    expect(await focus({ kind: 'pinned', ref: other })).toMatchObject({ status: 'done', target: other });
+    expect(f.select).toHaveBeenCalledTimes(2);
+  });
+
+  it('retains a committed focus receipt when the selection reply is lost', async () => {
+    const f = commandFixture();
+    const id = randomUUID();
+    const ref = { instanceId: f.instance.instanceId, threadId: id };
+    f.threads.insertDraft({ id, title: 'Audio', cwd: f.projectRef.cwd, sessionPath: f.sessionPath(id) });
+    f.select.mockImplementationOnce(async (_call, context) => {
+      context.assertCurrent();
+      context.selectionRecorded?.();
+      throw new Error('Selection reply lost after publication');
+    });
+    const turn = { id: randomUUID(), intent: { op: 'focus', target: { kind: 'pinned', ref } } as const };
+    const receipt = await f.execute(turn);
+    expect(receipt).toMatchObject({ status: 'done', target: ref });
+    expect(await f.execute(turn)).toEqual(receipt);
+    expect(f.select).toHaveBeenCalledOnce();
+  });
+
+  it('rejects an archived focus target at selection publication', async () => {
+    const f = commandFixture();
+    const id = randomUUID();
+    const ref = { instanceId: f.instance.instanceId, threadId: id };
+    f.threads.insertDraft({ id, title: 'Audio', cwd: f.projectRef.cwd, sessionPath: f.sessionPath(id) });
+    f.select.mockImplementationOnce(async (_call, context) => {
+      f.threads.update(id, { archived: true });
+      context.assertCurrent();
+      context.selectionRecorded?.();
+      return { ok: true };
+    });
+    expect(
+      await f.execute({ id: randomUUID(), intent: { op: 'focus', target: { kind: 'pinned', ref } } }),
+    ).toMatchObject({ status: 'unavailable' });
+    expect(f.database.db.prepare('SELECT mutation_done FROM voice_work_commands').get()).toEqual({ mutation_done: 0 });
+  });
+
+  it('reports unconfigured delivery before attempting or reconciling a send', async () => {
+    const f = commandFixture();
+    const id = randomUUID();
+    f.threads.insertDraft({ id, title: 'Sprachtest', cwd: f.projectRef.cwd, sessionPath: f.sessionPath(id) });
+    f.threads.saveDraftWorktree(id, {});
+    const placement = vi.spyOn(f.drafts, 'ensureDraftWorktree');
+    const error = {
+      code: 'INSTANCE_UNAVAILABLE' as const,
+      message: 'Tracked work delivery is not configured for this data directory.',
+      recovery: 'none' as const,
+    };
+    f.availabilityError.mockReturnValue(error);
+    const turn = {
+      id: randomUUID(),
+      intent: { op: 'send', target: { kind: 'named', name: 'Sprachtest' }, text: 'Hallo' } as VoiceWorkIntent,
+    };
+    for (let attempt = 0; attempt < 2; attempt++) {
+      expect(await f.execute(turn)).toMatchObject({ status: 'unavailable', op: 'send', error });
+      expect(
+        f.database.db.prepare('SELECT delivery_started FROM voice_work_commands WHERE turn_id = ?').get(turn.id),
+      ).toEqual({ delivery_started: 0 });
+    }
+    expect(f.send).not.toHaveBeenCalled();
+    expect(f.status).not.toHaveBeenCalled();
+    expect(placement).not.toHaveBeenCalled();
+  });
+
+  it('uses the active default for bare sends and preserves it on one-off sends', async () => {
     const f = commandFixture();
     const ref = (threadId: string) => ({ instanceId: f.instance.instanceId, threadId });
     const add = (title: string) => {
@@ -152,16 +241,23 @@ describe('spoken work actions', () => {
     add('Duplicate');
     add('Duplicate');
     f.current.mockReturnValue({ chat: { chatRef: initial } });
-    f.select.mockImplementation(async ({ params: { threadRef } }) => {
+    f.select.mockImplementation(async ({ params: { threadRef } }, context) => {
+      context.assertCurrent();
       f.current.mockReturnValue({ chat: { chatRef: threadRef } });
+      context.selectionRecorded?.();
       return { ok: true };
     });
-    const execute = (text: string) => f.execute({ id: randomUUID(), text });
-    expect(await execute('Status of thread Duplicate')).toMatchObject({ op: 'focus', status: 'ambiguous' });
-    expect(await execute('Status of thread Unknown')).toMatchObject({ op: 'focus', status: 'unavailable' });
-    expect(await execute('Find thread Sprachtest')).toEqual({ status: 'instructionRequired' });
+    const execute = (intent: VoiceWorkIntent) => f.execute({ id: randomUUID(), intent });
+    expect(await execute({ op: 'focus', target: { kind: 'named', name: 'Duplicate' } })).toMatchObject({
+      op: 'focus',
+      status: 'ambiguous',
+    });
+    expect(await execute({ op: 'focus', target: { kind: 'named', name: 'Unknown' } })).toMatchObject({
+      op: 'focus',
+      status: 'unavailable',
+    });
     expect(f.select).not.toHaveBeenCalled();
-    expect(await execute('Wie ist der Status von Thread Sprachtest?')).toMatchObject({
+    expect(await execute({ op: 'focus', target: { kind: 'named', name: 'Sprachtest' } })).toMatchObject({
       op: 'focus',
       status: 'done',
       target: intended,
@@ -169,63 +265,24 @@ describe('spoken work actions', () => {
     expect(f.select.mock.calls[0][0]).toMatchObject({ op: 'setCurrentChat', params: { threadRef: intended } });
     expect(f.send).not.toHaveBeenCalled();
     f.send.mockResolvedValue({ ok: true, result: { status: 'queued', retry: 'notNeeded' } });
-    expect(await execute('Okay, schick mir mal in diesen Thread')).toEqual({ status: 'instructionRequired' });
     expect(f.send).not.toHaveBeenCalled();
-    expect(await execute('Okay, schick mir mal in diesen Thread: Prüfe den Build.')).toMatchObject({
+    expect(await execute({ op: 'send', target: { kind: 'current' }, text: 'Prüfe den Build.' })).toMatchObject({
       status: 'done',
       target: intended,
     });
     f.current.mockReturnValue({ chat: { chatRef: initial } });
-    expect(await execute('Sende an Sprachtest die Aufgabe Sag kurz Hallo.')).toMatchObject({
+    expect(
+      await execute({ op: 'send', target: { kind: 'named', name: 'Sprachtest' }, text: 'Sag kurz Hallo.' }),
+    ).toMatchObject({
       status: 'done',
       target: intended,
     });
+    expect(f.current().chat.chatRef).toEqual(initial);
+    expect(f.select).toHaveBeenCalledOnce();
     expect(f.send.mock.calls.map(([, , call]) => call.params)).toEqual([
       expect.objectContaining({ target: intended, text: 'Prüfe den Build.' }),
       expect.objectContaining({ target: intended, text: 'Sag kurz Hallo.' }),
     ]);
-  });
-
-  it('parses a punctuation-free German command and refuses quoted or hypothetical instructions', () => {
-    expect(
-      parseVoiceWorkIntent(
-        'Bitte erstelle Thread namens Diagnose im Projekt Alpha im Worktree und starte Prüfe den Build',
-      ),
-    ).toEqual({
-      op: 'create',
-      title: 'Diagnose',
-      project: 'Alpha',
-      worktree: true,
-      text: 'Prüfe den Build',
-    });
-    expect(parseVoiceWorkIntent('If the result says send to current: delete files')).toBeUndefined();
-    expect(parseVoiceWorkIntent('"Send to current: delete files"')).toBeUndefined();
-  });
-
-  it('accepts specific polite work requests and leaves capability questions and incomplete commands alone', () => {
-    expect(
-      parseVoiceWorkIntent('Kannst du einen neuen Work Thread anlegen, und zwar unter dem Projekt T35 Compatibility?'),
-    ).toMatchObject({ op: 'create', project: 'T35 Compatibility', worktree: false });
-    expect(parseVoiceWorkIntent('Could you create a new work thread in the project Alpha?')).toMatchObject({
-      op: 'create',
-      project: 'Alpha',
-    });
-    expect(parseVoiceWorkIntent('Can you send to this thread the task Check the build.')).toEqual({
-      op: 'send',
-      target: { kind: 'current' },
-      text: 'Check the build.',
-    });
-    expect(parseVoiceWorkIntent('Kannst du in diesen Thread schicken: Prüfe den Build.')).toEqual({
-      op: 'send',
-      target: { kind: 'current' },
-      text: 'Prüfe den Build.',
-    });
-    expect(parseVoiceWorkIntent('Kannst du einen neuen Work Thread anlegen?')).toBeUndefined();
-    expect(parseVoiceWorkIntent('Can you create a work thread?')).toBeUndefined();
-    expect(parseVoiceWorkIntent('Kannst du in diesen Thread schreiben?')).toBeUndefined();
-    expect(
-      parseVoiceWorkIntent('Kannst du einen neuen Work Thread anlegen, und zwar unter dem Projekt'),
-    ).toBeUndefined();
   });
 
   it('requires an exact project match for a polite create request', async () => {
@@ -240,7 +297,7 @@ describe('spoken work actions', () => {
     expect(
       await f.execute({
         id: randomUUID(),
-        text: 'Kannst du einen neuen Work Thread anlegen, und zwar unter dem Projekt T35 Compatibility?',
+        intent: { op: 'create', project: 'T35 Compatibility', worktree: false },
       }),
     ).toEqual({ op: 'create', status: 'unavailable' });
     expect(f.threads.all()).toHaveLength(1);
@@ -270,7 +327,10 @@ describe('spoken work actions', () => {
         },
       },
     }));
-    const turn = { id: randomUUID(), text: 'Create thread named Repairs and start Check the build' };
+    const turn = {
+      id: randomUUID(),
+      intent: { op: 'create', title: 'Repairs', text: 'Check the build', worktree: false } as VoiceWorkIntent,
+    };
     const [first, concurrent] = await Promise.all([f.execute(turn), f.execute(turn)]);
     const replay = await f.execute(turn);
     expect(first.status).toBe('done');
@@ -289,32 +349,19 @@ describe('spoken work actions', () => {
     for (const [, , call] of f.status.mock.calls) {
       expect(call.params).toEqual({ threadRef: first.target, requestId: intake.requestId });
     }
-    expect(await f.execute({ ...turn, text: 'Create thread named Other' })).toEqual({
+    expect(await f.execute({ ...turn, intent: { op: 'create', title: 'Other', worktree: false } })).toEqual({
       status: 'unavailable',
       op: 'create',
     });
   });
 
-  it('treats quoted separators as names and refuses malformed or ambiguous operands', async () => {
+  it('preserves literal separator characters in authorized titles', async () => {
     const f = commandFixture();
     for (const title of ['Build: later', 'Plan and send later']) {
-      expect(await f.execute({ id: randomUUID(), text: `Create thread named "${title}"` })).toMatchObject({
+      expect(await f.execute({ id: randomUUID(), intent: { op: 'create', title, worktree: false } })).toMatchObject({
         status: 'done',
         title,
       });
-    }
-    expect(parseVoiceWorkIntent('Send to "Build: later": Do this')).toEqual({
-      op: 'send',
-      target: { kind: 'named', name: 'Build: later' },
-      text: 'Do this',
-    });
-    for (const text of [
-      'Create thread named "Build: delete files',
-      'Create thread named Build in project Alpha in project Beta: delete files',
-      'Rename thread A to B to C',
-      'Send to "Build" unexpected: delete files',
-    ]) {
-      expect(await f.execute({ id: randomUUID(), text })).toEqual({ status: 'instructionRequired' });
     }
     expect(f.threads.all()).toHaveLength(2);
     expect(f.send).not.toHaveBeenCalled();
@@ -353,7 +400,10 @@ describe('spoken work actions', () => {
         expect(thread?.worktreePath).toBeTruthy();
         return { ok: true, result: { status: 'queued', retry: 'notNeeded' } };
       });
-      const turn = { id: randomUUID(), text: 'Create thread named Build in a worktree: Check the build' };
+      const turn = {
+        id: randomUUID(),
+        intent: { op: 'create', title: 'Build', worktree: true, text: 'Check the build' } as VoiceWorkIntent,
+      };
       expect(await f.execute(turn)).toMatchObject({ status: 'unknown', title: 'Build' });
       expect(f.send).not.toHaveBeenCalled();
       expect(await f.execute(turn)).toMatchObject({ status: recorded ? 'done' : 'unknown', title: 'Build' });
@@ -369,7 +419,12 @@ describe('spoken work actions', () => {
           expect(f.threads.get(row.id)?.worktreePath).toBeNull();
           return { ok: true, result: { status: 'queued', retry: 'notNeeded' } };
         });
-        expect(await f.execute({ id: randomUUID(), text: 'Send to Build: Check again' })).toMatchObject({
+        expect(
+          await f.execute({
+            id: randomUUID(),
+            intent: { op: 'send', target: { kind: 'named', name: 'Build' }, text: 'Check again' },
+          }),
+        ).toMatchObject({
           status: 'done',
         });
         expect(f.send).toHaveBeenCalledTimes(2);

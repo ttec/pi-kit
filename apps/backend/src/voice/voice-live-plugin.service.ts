@@ -3,38 +3,50 @@ import type {
   GetChatHistoryCall,
   GetChatHistoryReply,
   HistorySelection,
+  SessionRef,
+  VoiceCaptionPartial,
+  VoiceDebugPluginStep,
   VoiceSessionBootstrap,
   VoiceSubmitTextResult,
   VoiceSavePluginStateResult,
   VoiceHostSessionEvent,
   VoiceProfileWorkReadCall,
   VoiceProfileWorkReadReply,
-  VoiceProfileWorkFeedback,
   VoiceProfileWorkContext,
+  VoiceProfileWorkAction,
+  VoiceProfileWorkActionTurn,
+  VoiceProfileWorkActionResult,
+  VoiceProfileWorkEvent,
+  VoiceProfileWorkEventsRequest,
+  VoiceProfileWorkEventsResult,
 } from '@pi-kit/protocol';
 import { z } from 'zod';
 import { VoicePluginRegistry } from './plugin-registry';
 
 export interface VoiceLiveHost {
+  readonly voiceDebug?: true;
   assertCurrent(ending?: boolean): void;
   failed(): void;
   event(value: unknown): unknown;
+  caption?(session: SessionRef, update: VoiceCaptionPartial): void;
+  debugStep?(session: SessionRef, turn: VoiceProfileWorkActionTurn, step: VoiceDebugPluginStep): void;
   microphoneFinal?(value: unknown): unknown;
-  workReadbackSent?(readbackId: string): void;
+  workAction?(turn: VoiceProfileWorkActionTurn, action: VoiceProfileWorkAction): Promise<VoiceProfileWorkActionResult>;
+  interruptWorkTurn?(turn: VoiceProfileWorkActionTurn): void;
+  workEvents?(request: VoiceProfileWorkEventsRequest): VoiceProfileWorkEventsResult;
   beginCheckpoint(writeId: string): (value: unknown) => VoiceSavePluginStateResult;
   history(call: GetChatHistoryCall): Promise<GetChatHistoryReply>;
   currentWorkHistory(request: { callId: string; count: number }): Promise<() => GetChatHistoryReply>;
   readWork(call: VoiceProfileWorkReadCall): Promise<() => VoiceProfileWorkReadReply>;
-  proposeCurrentWork(text: string): boolean;
   inputs(afterHistorySeq?: number): readonly (VoiceSubmitTextResult & { text: string })[];
   credential(slot: string): Promise<string>;
   onRevoke(callback: () => void): () => void;
 }
 export interface VoiceLiveAdapter {
   onHostEvent?(event: VoiceHostSessionEvent): void;
-  workFeedback?(feedback: VoiceProfileWorkFeedback, context?: VoiceProfileWorkContext): Promise<void>;
+  workEvent?(event: VoiceProfileWorkEvent, context: VoiceProfileWorkContext): Promise<void>;
   start(bootstrap: VoiceSessionBootstrap): Promise<void>;
-  input(input: VoiceSubmitTextResult & { text: string; contextOnly?: true }): Promise<unknown>;
+  input(input: VoiceSubmitTextResult & { text: string }): Promise<unknown>;
   flush(input: {
     endId: string;
     writeId: string;
@@ -49,6 +61,9 @@ export interface VoiceLivePlugin {
   readonly configSchemaVersion: number;
   readonly stateFormats: readonly number[];
   readonly resumeHistory?: HistorySelection;
+  readonly nativeWorkActions?: true;
+  /** Ordinary user transcript events can complete display/history without changing work authority. */
+  readonly unacceptedSpeechIsHistoryOnly?: true;
   create(host: VoiceLiveHost): VoiceLiveAdapter;
 }
 

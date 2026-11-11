@@ -59,6 +59,8 @@ export interface TrayLabels {
 
 /** API exposed by apps/desktop/src/preload.ts through contextBridge. */
 export interface PiKitBridge {
+  /** Temporary voice diagnostics, granted only to an explicitly marked desktop startup. */
+  readonly voiceDebug?: boolean;
   /** Replaces the actionable running/waiting thread list in the cross-platform system tray. */
   setTrayThreads?(threads: readonly TrayThread[], labels: TrayLabels): Promise<void>;
   /** The user chose a thread from the tray; returns the unsubscribe function. */

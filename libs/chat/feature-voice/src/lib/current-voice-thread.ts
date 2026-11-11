@@ -22,7 +22,7 @@ import { sameVoiceRef, VoiceConversationPresentation } from './voice-view-ports'
         <h2 id="current-voice-heading" class="text-xs text-muted">
           {{ 'chat.voiceConversationView.controls.current' | transloco }}
         </h2>
-        <div class="flex min-w-0 items-center gap-1">
+        <div class="flex min-w-0 flex-wrap items-center gap-1">
           @let title = presentation.details(ref)?.title || ('chat.voiceConversationView.view.fallback' | transloco);
           <button
             type="button"
@@ -33,7 +33,7 @@ import { sameVoiceRef, VoiceConversationPresentation } from './voice-view-ports'
           >
             {{ title }}
           </button>
-          <pk-voice-session-buttons class="ml-auto" [ref]="ref" />
+          <pk-voice-session-buttons class="ms-auto" [ref]="ref" [global]="true" />
           @if (store.phase() === 'starting' && sameVoiceRef(store.pendingChat(), ref)) {
             @let cancel = 'chat.voiceConversationView.view.cancel' | transloco;
             <button
@@ -60,25 +60,6 @@ import { sameVoiceRef, VoiceConversationPresentation } from './voice-view-ports'
             </button>
           }
         </div>
-        <p class="text-xs text-muted" role="status" aria-atomic="true">
-          @if (currentVoiceActive()) {
-            @if (store.phase() === 'ending') {
-              {{ 'chat.voiceConversationView.view.ending' | transloco }}
-            } @else if (audio === 'reconnecting') {
-              {{ 'chat.voiceConversationView.controls.reconnecting' | transloco }}
-            } @else if (audio === 'reconnect-required') {
-              {{ 'chat.voiceConversationView.controls.disconnected' | transloco }}
-            } @else if (audio === 'starting' || audio === 'switching') {
-              {{ 'chat.voiceConversationView.session.audioConnecting' | transloco }}
-            } @else {
-              {{ 'chat.voiceConversationView.view.activeHere' | transloco }}
-            }
-          } @else if (sameVoiceRef(store.pendingChat(), ref)) {
-            {{ 'chat.voiceConversationView.view.starting' | transloco }}
-          } @else {
-            {{ 'chat.voiceConversationView.controls.ended' | transloco }}
-          }
-        </p>
       </section>
     }
   `,
@@ -87,7 +68,9 @@ export class CurrentVoiceThread {
   readonly opened = output<VoiceChatRef>();
   protected readonly store = inject(VoiceConversationStore);
   protected readonly presentation = inject(VoiceConversationPresentation);
-  protected readonly currentVoice = this.store.lastStartedChat;
+  protected readonly currentVoice = computed(
+    () => this.store.active()?.session.voiceChatRef ?? this.store.pendingChat() ?? this.store.lastStartedChat(),
+  );
   protected readonly sameVoiceRef = sameVoiceRef;
   protected readonly currentVoiceActive = computed(() => {
     const ref = this.currentVoice();

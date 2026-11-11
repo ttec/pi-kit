@@ -4,6 +4,7 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  type OnApplicationBootstrap,
   type OnModuleDestroy,
   type OnModuleInit,
   ServiceUnavailableException,
@@ -28,7 +29,7 @@ import { InstanceRepository } from '../db/instance.repository';
 import { MetaRepository } from '../db/meta.repository';
 import { PluginConfigRepository, stableConfigJson } from '../db/plugin-config.repository';
 import { VoiceSettingsAssets } from '../voice-settings/voice-settings-assets';
-import { PluginConfigService, type VoiceConfigDialog } from './plugin-config.service';
+import { defaultsKey, PluginConfigService, type VoiceConfigDialog } from './plugin-config.service';
 import { VoicePluginRegistry } from './plugin-registry';
 import { VoiceChatsService } from './voice-chats.service';
 
@@ -50,7 +51,7 @@ interface Editor {
 
 /** Authenticated local host orchestration. Frame metadata never selects the durable binding. */
 @Injectable()
-export class VoiceConfigService implements OnModuleInit, OnModuleDestroy {
+export class VoiceConfigService implements OnModuleInit, OnApplicationBootstrap, OnModuleDestroy {
   private readonly editors = new Map<string, Editor>();
   private readonly fingerprintKey = randomBytes(32);
   private ready = false;
@@ -73,6 +74,10 @@ export class VoiceConfigService implements OnModuleInit, OnModuleDestroy {
     this.timer = setInterval(() => void this.maintain(), MAINTENANCE_MS);
     this.timer.unref();
     void this.maintain();
+  }
+
+  onApplicationBootstrap(): void {
+    this.config.initializeDefaults();
   }
 
   async onModuleDestroy(): Promise<void> {
@@ -119,12 +124,9 @@ export class VoiceConfigService implements OnModuleInit, OnModuleDestroy {
     } else {
       const { pluginId, profileId, configSchemaVersion } = selected;
       const identity = { ...common, pluginId, profileId, configSchemaVersion };
-      const defaults = this.repository.getDefaults(
-        `voice-plugin-defaults:${pluginId}:${profileId}:${configSchemaVersion}`,
-      );
+      const defaults = this.repository.getDefaults(defaultsKey(identity));
       if (selected.kind === 'create') {
         this.requireProject(selected.projectRef);
-        if (selected.useDefaults && !defaults) throw new NotFoundException('Save plugin defaults first.');
         binding = {
           ...identity,
           scope: 'voiceChat',
@@ -132,7 +134,7 @@ export class VoiceConfigService implements OnModuleInit, OnModuleDestroy {
           createId: randomUUID(),
           projectRef: selected.projectRef,
           title: selected.title,
-          ...(selected.useDefaults && defaults ? { defaultsRevision: defaults.configRevision } : {}),
+          ...(defaults ? { defaultsRevision: defaults.configRevision } : {}),
         };
       } else {
         if (selected.instanceId !== this.instance.instanceId) throw new NotFoundException();

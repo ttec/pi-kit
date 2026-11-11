@@ -1,6 +1,14 @@
 import { z } from 'zod';
-import { SessionRefSchema, SessionStatusViewSchema, VoiceChatRefSchema } from './voice-contract-core';
 import {
+  SessionRefSchema,
+  SessionStatusViewSchema,
+  VoiceChatRefSchema,
+  VoiceIdSchema,
+  VoiceRevisionSchema,
+} from './voice-contract-core';
+import { CHAT_HISTORY_LIMITS } from './chat-history';
+import {
+  VoiceCaptionPresentationSchema,
   VoiceEndSessionCallSchema,
   VoiceSessionHeartbeatEventSchema,
   VoiceStartSessionCallSchema,
@@ -31,6 +39,30 @@ export const VoiceLiveEndSchema = z
 export const VoiceLiveHeartbeatSchema = z
   .strictObject({ handle, event: VoiceSessionHeartbeatEventSchema })
   .meta({ id: 'VoiceLiveHeartbeat' });
+export const VoiceCaptionStreamSchema = z
+  .strictObject({ handle, session: SessionRefSchema, afterSeq: VoiceRevisionSchema })
+  .meta({ id: 'VoiceCaptionStream' });
+export const VoiceCaptionHistoryRequestSchema = z
+  .strictObject({
+    handle,
+    voiceChatRef: VoiceChatRefSchema,
+    messageIds: z.array(VoiceIdSchema).max(CHAT_HISTORY_LIMITS.pageItems),
+  })
+  .meta({ id: 'VoiceCaptionHistoryRequest' });
+export const VoiceCaptionHistorySchema = z
+  .strictObject({
+    items: z
+      .array(
+        z.strictObject({
+          messageId: VoiceIdSchema,
+          sessionId: z.uuid(),
+          ...VoiceCaptionPresentationSchema.shape,
+        }),
+      )
+      .max(CHAT_HISTORY_LIMITS.pageItems),
+  })
+  .meta({ id: 'VoiceCaptionHistory' });
+export type VoiceCaptionHistory = z.infer<typeof VoiceCaptionHistorySchema>;
 export const VoiceLiveStatusRequestSchema = z
   .strictObject({ handle, voiceChatRef: VoiceChatRefSchema })
   .meta({ id: 'VoiceLiveStatusRequest' });

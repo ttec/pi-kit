@@ -14,8 +14,10 @@ import {
   type CaptureRates,
 } from './browser-capture';
 import { BrowserVoicePlayback } from './browser-playback';
+import { playbackBufferMonitor } from './playback-buffer-monitor';
 import { VoiceAudioLink, type AudioLinkIssue } from './voice-audio-link';
 import type { ConnectVoiceAudio, VoiceAudioTransport } from './voice-audio-transport';
+import { playVoiceSessionCue, type VoiceSessionCue } from './voice-session-cue';
 
 export type { VoiceAudioTransport, VoiceAudioTransportEvents } from './voice-audio-transport';
 
@@ -28,6 +30,7 @@ export interface BrowserVoiceAudioState {
   issue?: AudioIssue;
   output?: OutputState;
   captureRates?: CaptureRates;
+  captureReady?: boolean;
 }
 
 export interface BrowserVoiceAudioMetrics {
@@ -47,6 +50,7 @@ interface CaptureSlot {
   epoch: number;
   controller: AbortController;
   source?: BrowserVoiceCapture;
+  hasLiveBlock?: boolean;
   finishing?: Promise<void>;
   finish?: (completed: boolean) => void;
 }
@@ -59,6 +63,7 @@ interface Attempt {
   link?: VoiceAudioLink;
   capture?: CaptureSlot;
   playback?: BrowserVoicePlayback;
+  releasePlaybackMonitor?: (connectionLost?: boolean) => void;
   watchdog?: ReturnType<typeof setTimeout>;
   outputTimer?: ReturnType<typeof setTimeout>;
   unwatchDevices?: () => void;
@@ -72,6 +77,7 @@ interface Attempt {
   ending: boolean;
   faulted: boolean;
   retry?: Promise<void>;
+  stopCue?: () => void;
 }
 
 const missingFramesMs = 10_000;
@@ -144,7 +150,41 @@ export class BrowserVoiceAudio {
 
   setPlaybackMuted(muted: boolean): void {
     this.playbackMuted = muted;
-    if (muted) this.attempt?.playback?.clear();
+    if (muted) {
+      this.attempt?.playback?.clear();
+      this.attempt?.stopCue?.();
+    }
+  }
+
+  playCue(cue: Exclude<VoiceSessionCue, 'end'>): void {
+    const attempt = this.attempt;
+    if (!attempt?.context || !attempt.ready || !this.current(attempt) || attempt.ending || this.playbackMuted) return;
+    try {
+      attempt.stopCue?.();
+      attempt.stopCue = playVoiceSessionCue(attempt.context, cue);
+    } catch {
+      // A local sound failure must leave the conversation usable.
+    }
+  }
+
+  /** After capture is drained, transfer only the output context for a possible end cue. */
+  takeEndCue(): ((play: boolean) => (() => void) | undefined) | undefined {
+    const attempt = this.attempt;
+    const context = attempt?.context;
+    if (!attempt || !context || !this.current(attempt) || !attempt.ending) return;
+    attempt.stopCue?.();
+    attempt.context = undefined;
+    const close = () => void context.close().catch(() => undefined);
+    return (play) => {
+      if (play) {
+        try {
+          return playVoiceSessionCue(context, 'end', close);
+        } catch {
+          close();
+        }
+      } else close();
+      return undefined;
+    };
   }
 
   interruptPlayback(): Promise<void> {
@@ -158,6 +198,7 @@ export class BrowserVoiceAudio {
     attempt.ending = true;
     clearTimeout(attempt.watchdog);
     attempt.playback?.clear();
+    attempt.stopCue?.();
     try {
       await this.finishCapture(attempt);
       return this.current(attempt);
@@ -251,7 +292,13 @@ export class BrowserVoiceAudio {
       this.lastConnectionId = connection.connectionId;
 
       if (connection.playbackEpoch !== undefined) {
-        attempt.playback = new BrowserVoicePlayback(context, connection.negotiation.format.sampleRateHz);
+        attempt.playback = new BrowserVoicePlayback(
+          context,
+          connection.negotiation.format.sampleRateHz,
+          playbackBufferMonitor.preference,
+          (elapsedMs) => playbackBufferMonitor.noteUnderrun(elapsedMs),
+        );
+        attempt.releasePlaybackMonitor = playbackBufferMonitor.attach(attempt.playback);
         attempt.output = 'default';
       }
       const counters = this.counters;
@@ -367,9 +414,6 @@ export class BrowserVoiceAudio {
       attempt.link?.overflow('capture');
       return;
     }
-    if (message.kind === 'block' && hasLiveInput && !attempt.ending) {
-      this.watch(attempt, true);
-    }
     if (message.samples) {
       const through = message.through;
       attempt.link?.enqueueCapture({
@@ -380,6 +424,13 @@ export class BrowserVoiceAudio {
           if (this.current(attempt) && attempt.capture === slot) slot.source?.acknowledge(through);
         },
       });
+    }
+    if (message.kind === 'block' && !attempt.ending && this.current(attempt)) {
+      if (hasLiveInput) this.watch(attempt, true);
+      if (!!slot.hasLiveBlock !== hasLiveInput) {
+        slot.hasLiveBlock = hasLiveInput;
+        if (attempt.ready && !attempt.switching) this.publish(attempt, 'active', attempt.deviceIssue);
+      }
     }
     if (message.kind === 'finished') slot.finish?.(true);
   }
@@ -520,7 +571,16 @@ export class BrowserVoiceAudio {
   }
 
   private publish(attempt: Attempt, phase: BrowserVoiceAudioState['phase'], issue?: AudioIssue): void {
-    this.options.state({ phase, issue, output: attempt.output, captureRates: attempt.capture?.source?.rates });
+    this.options.state({
+      phase,
+      issue,
+      output: attempt.output,
+      captureRates: attempt.capture?.source?.rates,
+      captureReady:
+        attempt.link?.captureEpoch === undefined
+          ? undefined
+          : phase === 'active' && !issue && !this.micMuted && !!attempt.capture?.hasLiveBlock,
+    });
   }
 
   private noteOverflow(): void {
@@ -538,7 +598,7 @@ export class BrowserVoiceAudio {
     if (!this.current(attempt)) return;
     attempt.faulted = true;
     if (!linkRetiring) this.closeTransport(attempt);
-    this.disposeDevices(attempt);
+    this.disposeDevices(attempt, issue === 'connection-lost');
     this.options.state({ phase: 'reconnect-required', issue });
   }
 
@@ -550,13 +610,15 @@ export class BrowserVoiceAudio {
     this.disposeDevices(attempt);
   }
 
-  private disposeDevices(attempt: Attempt): void {
+  private disposeDevices(attempt: Attempt, connectionLost = false): void {
     attempt.controller.abort();
     clearTimeout(attempt.watchdog);
     clearTimeout(attempt.outputTimer);
     attempt.unwatchDevices?.();
     attempt.unwatchDevices = undefined;
     this.dropCapture(attempt);
+    attempt.stopCue?.();
+    attempt.releasePlaybackMonitor?.(connectionLost);
     const playback = attempt.playback;
     attempt.playback = undefined;
     if (playback) {

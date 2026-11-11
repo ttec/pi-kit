@@ -62,6 +62,7 @@ export * from './voice-config-rest';
 export * from './voice-catalog-rest';
 export * from './voice-routing-rest';
 export * from './voice-live-rest';
+export * from './voice-debug';
 export * from './work-delivery';
 export * from './work-delivery-rest';
 export * from './voice-audio';

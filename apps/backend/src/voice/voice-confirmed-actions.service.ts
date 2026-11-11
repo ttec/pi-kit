@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
-import { createHash, randomInt, randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, existsSync } from 'node:fs';
 import { lstat, readlink } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -18,15 +18,45 @@ import * as git from '../worktree/worktree-git';
 import { resolveBase } from '../worktree/worktree-paths';
 import { WorktreeService } from '../worktree/worktree.service';
 import type { VoiceRuntimeLease } from './voice-live.service';
-import { type ConfirmedVoiceIntent, parseConfirmedVoiceIntent, spokenConfirmation } from './voice-confirmed-intent';
+import type { AuthorizedConfirmedVoiceIntent } from './voice-confirmed-intent';
 
 const lifetimeMs = 60_000;
 const maxTurnsPerSession = 4096;
 
 export interface VoiceConfirmedActionResult {
-  status: 'confirmationRequired' | 'done' | 'unavailable' | 'ambiguous' | 'stale' | 'unknown' | 'useApp' | 'conflict';
+  status:
+    | 'confirmationRequired'
+    | 'done'
+    | 'unavailable'
+    | 'ambiguous'
+    | 'stale'
+    | 'unknown'
+    | 'useApp'
+    | 'conflict'
+    | 'cancelled';
   message: string;
+  pending?: VoicePendingConfirmedAction;
 }
+
+export interface VoicePendingConfirmedAction {
+  readonly id: string;
+  readonly originalTurn: Readonly<{ id: string; text: string }>;
+  readonly summary: string;
+  readonly intent: AuthorizedConfirmedVoiceIntent;
+  readonly scope: Readonly<{
+    thread: string;
+    project: string;
+    computer: string;
+    branch?: string;
+    disposition?: 'keep' | 'remove';
+    strategy?: 'merge' | 'rebase';
+    worktreeRemoval?: RemoveFolder;
+  }>;
+}
+
+type Action = AuthorizedConfirmedVoiceIntent;
+type Turn = { id: string; text: string };
+type Input = { intent?: Action; pendingId?: string; cancel?: boolean; requireRestatement?: boolean };
 
 type FailureStatus = 'unavailable' | 'ambiguous' | 'stale' | 'useApp' | 'conflict';
 class Rejected extends Error {
@@ -49,15 +79,16 @@ interface Snapshot {
   key: string;
   description: string;
   handoffRemoval?: RemoveFolder;
+  branch?: string;
 }
 interface Challenge {
-  intent: ConfirmedVoiceIntent;
+  id: string;
+  intent: Action;
   target: Target;
   snapshot: Snapshot;
   instructionId: string;
-  code: string;
   expires: number;
-  readbackSent: boolean;
+  originalText: string;
 }
 interface Slot {
   lease: VoiceRuntimeLease;
@@ -91,15 +122,18 @@ function rowKey(row: ThreadRow): string {
 }
 
 function label(value: string): string {
-  return redact(value)
-    .replace(/[\u0000-\u001f\u007f]/gu, ' ')
-    .slice(0, 240);
+  return (
+    redact(value)
+      // eslint-disable-next-line no-control-regex -- Confirmation labels deliberately remove control characters.
+      .replace(/[\u0000-\u001f\u007f]/gu, ' ')
+      .slice(0, 240)
+  );
 }
 
 function exactLabel(value: string): string {
   const safe = label(value);
   if (safe !== value)
-    throw new Rejected('useApp', 'Use Pi-Kit to review this action. The exact target cannot be read back safely.');
+    throw new Rejected('useApp', 'Use Pi-Kit to review this action. The exact target cannot be described safely.');
   return safe;
 }
 
@@ -107,12 +141,6 @@ function exactLabel(value: string): string {
 @Injectable()
 export class VoiceConfirmedActions {
   private readonly slots = new Map<string, Slot>();
-
-  noteReadbackSent(lease: VoiceRuntimeLease, turnId: string): void {
-    lease.assertCurrent();
-    const pending = this.slots.get(lease.session.sessionId)?.pending;
-    if (pending?.instructionId === turnId && pending.expires > Date.now()) pending.readbackSent = true;
-  }
 
   constructor(
     private readonly database: DatabaseService,
@@ -126,16 +154,58 @@ export class VoiceConfirmedActions {
     private readonly worktrees: WorktreeService,
   ) {}
 
-  async handle(
+  proposeAuthorized(
     lease: VoiceRuntimeLease,
     signal: AbortSignal,
-    turn: { id: string; text: string },
-    options: { allowConfirmation?: boolean } = {},
-  ): Promise<VoiceConfirmedActionResult | undefined> {
-    const intent = parseConfirmedVoiceIntent(turn.text);
-    const code = spokenConfirmation(turn.text);
-    if (!intent && !code) return;
-    if (!turn.id || turn.id.length > 256) return { status: 'stale', message: stale().message };
+    turn: Turn,
+    intent: AuthorizedConfirmedVoiceIntent,
+    requireRestatement = true,
+  ): Promise<VoiceConfirmedActionResult> {
+    return this.apply(lease, signal, turn, { intent: structuredClone(intent), requireRestatement });
+  }
+
+  pending(lease: VoiceRuntimeLease): VoicePendingConfirmedAction | undefined {
+    lease.assertCurrent();
+    const pending = this.slot(lease).pending;
+    if (!pending || pending.expires <= Date.now()) return;
+    return this.pendingView(pending);
+  }
+
+  /** The host has verified the fresh final user turn against this exact pending scope. */
+  confirmAuthorized(
+    lease: VoiceRuntimeLease,
+    signal: AbortSignal,
+    turn: Turn,
+    pendingId: string,
+  ): Promise<VoiceConfirmedActionResult> {
+    return this.apply(lease, signal, turn, { pendingId });
+  }
+
+  cancelAuthorized(
+    lease: VoiceRuntimeLease,
+    signal: AbortSignal,
+    turnId: string,
+    pendingId: string,
+  ): Promise<VoiceConfirmedActionResult> {
+    return this.apply(lease, signal, { id: turnId, text: '' }, { pendingId, cancel: true });
+  }
+
+  private async apply(
+    lease: VoiceRuntimeLease,
+    signal: AbortSignal,
+    turn: Turn,
+    input: Input,
+  ): Promise<VoiceConfirmedActionResult> {
+    const { intent, pendingId, cancel } = input;
+    const confirming = !!pendingId;
+    if (
+      !turn.id ||
+      turn.id.length > 256 ||
+      Buffer.byteLength(turn.text) > 64 * 1024 ||
+      (cancel && !pendingId) ||
+      (!cancel && !turn.text.trim())
+    )
+      return { status: 'stale', message: stale().message };
     const sessionId = lease.session.sessionId;
     let commandId: string | undefined;
     let slot: Slot | undefined;
@@ -164,24 +234,16 @@ export class VoiceConfirmedActions {
       slot.busy = claimed = true;
       const pending = slot.pending;
       slot.pending = undefined;
-      if (options.allowConfirmation === false && (code || intent?.op !== 'unarchive'))
-        throw new Rejected(
-          'useApp',
-          'This voice profile cannot read back an exact confirmation. Use the existing Pi-Kit action.',
-        );
       if (
-        code &&
-        (!pending ||
-          !pending.readbackSent ||
-          pending.code !== code ||
-          pending.instructionId === turn.id ||
-          pending.expires <= Date.now())
+        confirming &&
+        (!pending || pending.id !== pendingId || pending.instructionId === turn.id || pending.expires <= Date.now())
       )
         throw stale();
-      const action = pending && code ? pending.intent : intent;
+      if (cancel) return { status: 'cancelled', message: 'The pending action was cancelled.' };
+      const action = pending && confirming ? pending.intent : intent;
       if (!action) throw stale();
       const target = this.resolve(lease, action);
-      if (pending && code && !this.sameTarget(target, pending.target)) throw stale();
+      if (pending && confirming && !this.sameTarget(target, pending.target)) throw stale();
       const assertTarget = () => {
         assertCurrent();
         const current = this.resolve(lease, action);
@@ -189,31 +251,37 @@ export class VoiceConfirmedActions {
       };
       const snapshot = await this.snapshot(action, target.row);
       assertTarget();
-      if (!code && action.op !== 'unarchive') {
-        const challenge = String(randomInt(100_000, 1_000_000));
-        const message = `Confirm ${snapshot.description} for ${this.where(target, exactLabel)}. The code is ${[...challenge].join(' ')}. Say confirm followed by the code.`;
+      if (!confirming) {
+        const summary = `${snapshot.description} for ${this.where(target, exactLabel)}`;
+        const message = input.requireRestatement
+          ? `Confirm ${summary}. In a separate response, restate the action and target, including its branch and worktree disposition where applicable.`
+          : `Confirm ${summary}. Ask the user to approve this exact action in a separate response.`;
         if (message.length > 1500)
-          throw new Rejected('useApp', 'Use Pi-Kit to review this action. The exact readback is too long for voice.');
+          throw new Rejected(
+            'useApp',
+            'Use Pi-Kit to review this action. The confirmation summary is too long for voice.',
+          );
         slot.pending = {
+          id: randomUUID(),
           intent: action,
           target,
           snapshot,
           instructionId: turn.id,
-          code: challenge,
           expires: Date.now() + lifetimeMs,
-          readbackSent: false,
+          originalText: turn.text,
         };
         return {
           status: 'confirmationRequired',
           message,
+          pending: this.pendingView(slot.pending),
         };
       }
-      if (pending && code && snapshot.key !== pending.snapshot.key) throw stale();
+      if (!pending || snapshot.key !== pending.snapshot.key) throw stale();
 
       const beforeMutation = async () => {
         if ((await this.snapshot(action, target.row)).key !== snapshot.key) throw stale();
         assertTarget();
-        if (pending && code && pending.expires <= Date.now()) throw stale();
+        if (pending.expires <= Date.now()) throw stale();
         if (commandId) return; // Fetch and the subsequent Git mutation share the same durable attempt.
         const id = randomUUID();
         const inserted = this.database.durable(() =>
@@ -226,7 +294,7 @@ export class VoiceConfirmedActions {
              (session_id, instruction_turn_id, confirmation_turn_id, command_id, thread_id, operation)
              VALUES (?, ?, ?, ?, ?, ?)`,
                 )
-                .run(sessionId, code ? pending!.instructionId : turn.id, turn.id, id, target.row.id, action.op).changes;
+                .run(sessionId, pending.instructionId, turn.id, id, target.row.id, action.op).changes;
             })
             .immediate(),
         );
@@ -259,6 +327,33 @@ export class VoiceConfirmedActions {
     }
   }
 
+  private pendingView(challenge: Challenge): VoicePendingConfirmedAction {
+    const { intent, target, snapshot } = challenge;
+    return Object.freeze({
+      id: challenge.id,
+      originalTurn: Object.freeze({ id: challenge.instructionId, text: challenge.originalText }),
+      summary: `${snapshot.description} for ${this.where(target, exactLabel)}`,
+      intent: Object.freeze({ ...intent, threadRef: Object.freeze({ ...intent.threadRef }) }),
+      scope: Object.freeze({
+        thread: exactLabel(target.row.title || `Untitled ${target.row.id.slice(0, 8)}`),
+        project: exactLabel(target.project),
+        computer: exactLabel(target.computer),
+        ...('branch' in intent
+          ? { branch: exactLabel(intent.branch) }
+          : snapshot.branch
+            ? { branch: exactLabel(snapshot.branch) }
+            : {}),
+        ...('disposition' in intent
+          ? { disposition: intent.disposition }
+          : intent.op === 'merge'
+            ? { disposition: 'keep' as const }
+            : {}),
+        ...('strategy' in intent ? { strategy: intent.strategy } : {}),
+        ...(snapshot.handoffRemoval ? { worktreeRemoval: snapshot.handoffRemoval } : {}),
+      }),
+    });
+  }
+
   private slot(lease: VoiceRuntimeLease): Slot {
     const id = lease.session.sessionId;
     const existing = this.slots.get(id);
@@ -277,44 +372,30 @@ export class VoiceConfirmedActions {
     return slot;
   }
 
-  private resolve(lease: VoiceRuntimeLease, intent: ConfirmedVoiceIntent): Target {
+  private resolve(lease: VoiceRuntimeLease, intent: Action): Target {
     const source = lease.session.voiceChatRef;
     const current = this.assignments.current(source)?.chat.chatRef;
     const selected = current && JSON.stringify(current);
     const projects = new Map(this.projects.listWorkspaces().map((project) => [project.cwd, project.name]));
-    let row: ThreadRow | undefined;
-    if (intent.current) {
-      if (current?.instanceId !== this.instance.instanceId) throw unavailable();
-      row = this.rows.get(current.threadId);
-    } else {
-      const matches = this.rows
-        .list({ includeArchived: true })
-        .filter(
-          (candidate) => projects.has(candidate.cwd) && candidate.title && fold(candidate.title) === fold(intent.name),
-        );
-      if (matches.length > 1)
-        throw new Rejected('ambiguous', 'More than one thread has that name. Use Pi-Kit to choose the exact thread.');
-      [row] = matches;
-    }
-    if (!row || !projects.has(row.cwd) || (intent.op !== 'delete' && row.archived !== (intent.op === 'unarchive')))
-      throw unavailable();
+    if (intent.threadRef.instanceId !== this.instance.instanceId) throw unavailable();
+    const row = this.rows.get(intent.threadRef.threadId);
+    if (!row || !projects.has(row.cwd) || (intent.op !== 'delete' && row.archived)) throw unavailable();
     const { id, cwd } = row;
     const title = row.title;
     if (
-      intent.current &&
       title &&
       this.rows
         .list({ cwd: row.cwd, includeArchived: true })
         .some((other) => other.id !== id && other.cwd === cwd && other.title && fold(other.title) === fold(title))
     )
       throw new Rejected(
-        'useApp',
-        'Another thread in this project has the same title. Use Pi-Kit to choose the exact thread.',
+        'ambiguous',
+        'Another thread in this project has the same title. Give the target a unique title before confirming.',
       );
     const project = projects.get(row.cwd)!;
     const sameName = [...projects.values()].filter((name) => fold(name) === fold(project)).length > 1;
     return {
-      row,
+      row: { ...row },
       revision: rowKey(row),
       project: sameName ? `${project} at ${row.cwd}` : project,
       computer: this.instance.identity().name,
@@ -332,9 +413,8 @@ export class VoiceConfirmedActions {
     );
   }
 
-  private async snapshot(action: ConfirmedVoiceIntent, row: ThreadRow): Promise<Snapshot> {
+  private async snapshot(action: Action, row: ThreadRow): Promise<Snapshot> {
     const path = row.worktreePath;
-    if (action.op === 'unarchive') return { key: '', description: 'unarchiving' };
     if (action.op === 'archive' || action.op === 'delete') {
       const disposition = path
         ? ` and ${action.disposition === 'keep' ? 'keeping' : 'removing'} the worktree “${exactLabel(path)}”`
@@ -350,10 +430,8 @@ export class VoiceConfirmedActions {
     }
     if (action.op === 'move') {
       if (path) throw unavailable();
-      const [project, settings] = await Promise.all([
-        this.worktrees.projectGit(row.cwd),
-        this.worktrees.settingsOf(row.cwd),
-      ]);
+      const project = await this.worktrees.projectGit(row.cwd);
+      const settings = this.worktrees.settingsOf(row.cwd);
       const base = resolveBase({ setting: settings.base, current: project.branch });
       if (
         !project.git ||
@@ -387,6 +465,7 @@ export class VoiceConfirmedActions {
       return {
         key: JSON.stringify([refs, state]),
         description: `creating branch “${exactLabel(action.branch)}” in ${source}`,
+        branch: refs.branch ?? undefined,
       };
     }
     if (action.op === 'handoff') {
@@ -401,6 +480,7 @@ export class VoiceConfirmedActions {
         key: JSON.stringify([refs, state, project]),
         description: `handing off ${source} and its changes to project folder “${exactLabel(row.cwd)}”, ${removal},`,
         handoffRemoval: state.removeFolder,
+        branch: refs.branch ?? undefined,
       };
     }
     if (!row.baseBranch || !refs.base) throw unavailable();
@@ -409,12 +489,14 @@ export class VoiceConfirmedActions {
       return {
         key: JSON.stringify([refs, state]),
         description: `syncing ${source} with “${base}” by ${action.strategy}`,
+        branch: refs.branch ?? undefined,
       };
     }
     const project = await this.gitState(row.cwd);
     return {
       key: JSON.stringify([refs, state, project]),
       description: `merging ${source} into “${base}” in the project folder, committing any uncommitted worktree changes and keeping the worktree,`,
+      branch: refs.branch ?? undefined,
     };
   }
 
@@ -466,7 +548,7 @@ export class VoiceConfirmedActions {
   }
 
   private async mutate(
-    action: ConfirmedVoiceIntent,
+    action: Action,
     target: Target,
     beforeMutation: () => Promise<void>,
     snapshot: Snapshot,
@@ -475,17 +557,16 @@ export class VoiceConfirmedActions {
     const where = this.where(target);
     switch (action.op) {
       case 'archive':
-      case 'unarchive':
         await this.threads.patch(
           row.id,
           {
-            archived: action.op === 'archive',
-            ...('disposition' in action ? { worktree: action.disposition } : {}),
+            archived: true,
+            worktree: action.disposition,
           },
           undefined,
           beforeMutation,
         );
-        return { status: 'done', message: `${action.op === 'archive' ? 'Archived' : 'Unarchived'} ${where}.` };
+        return { status: 'done', message: `Archived ${where}.` };
       case 'delete':
         await this.threads.remove(row.id, action.disposition, beforeMutation);
         return { status: 'done', message: `Deleted ${where}.` };

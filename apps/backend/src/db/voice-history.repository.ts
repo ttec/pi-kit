@@ -310,6 +310,25 @@ export class VoiceHistoryRepository {
     return Array.from(rows, ({ item_json }) => HistoryItemSchema.parse(JSON.parse(item_json)));
   }
 
+  captionPresentation(ref: VoiceChatRef, messageIds: readonly string[]) {
+    this.assertLocalChat(ref);
+    if (!messageIds.length) return [];
+    const placeholders = messageIds.map(() => '?').join(',');
+    return this.database.db
+      .prepare(
+        `
+      SELECT h.message_id AS messageId, h.session_id AS sessionId,
+             json_extract(u.final_json, '$.presentation.blockOrder') AS blockOrder,
+             json_extract(u.final_json, '$.presentation.fragmentOrder') AS fragmentOrder
+      FROM voice_history h JOIN voice_utterances u
+        ON u.chat_id = h.chat_id AND u.history_seq = h.history_seq AND u.session_id = h.session_id
+      WHERE h.chat_id = ? AND h.state = 'final' AND h.message_id IN (${placeholders})
+        AND u.input_id IS NULL AND json_type(u.final_json, '$.presentation') = 'object'
+    `,
+      )
+      .all(ref.voiceChatId, ...messageIds);
+  }
+
   hasHandoff(ref: VoiceChatRef, requestId: string): boolean {
     this.assertLocalChat(ref);
     return Boolean(

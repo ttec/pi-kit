@@ -14,11 +14,12 @@ import {
 import { TranslocoPipe } from '@pi-kit/i18n';
 import type { VoiceChatRef } from '@pi-kit/protocol';
 import { VoicePluginDialog, type VoiceSettingsSource } from '@pi-kit/settings/api';
+import { VoiceOutputBuffer } from './voice-output-buffer';
 import type { VoiceConversationDetails, VoiceSettingsOpener } from './voice-view-ports';
 
 @Component({
   selector: 'pk-voice-profile',
-  imports: [TranslocoPipe, VoicePluginDialog],
+  imports: [TranslocoPipe, VoiceOutputBuffer, VoicePluginDialog],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section [attr.aria-label]="'chat.voiceConversationView.profile.heading' | transloco">
@@ -78,6 +79,8 @@ import type { VoiceConversationDetails, VoiceSettingsOpener } from './voice-view
         </div>
       }
     </section>
+
+    <pk-voice-output-buffer />
 
     @if (source(); as settings) {
       <pk-voice-plugin-dialog [source]="settings" (closed)="close()" (saved)="settingsSaved.emit(ref())" />

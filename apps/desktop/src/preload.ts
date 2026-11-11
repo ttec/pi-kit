@@ -1,9 +1,11 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type { NativeWorkbenchBootstrap, OpenWorkbenchRequest, RemoteAccessSetupAction } from '@pi-kit/protocol';
 import { asOmarchyTheme, omarchyThemeFromArguments } from './omarchy-theme-handoff';
+import { VOICE_DEBUG_RENDERER_FLAG } from './voice-debug-startup';
 
 /** The only surface the renderer gets from Electron. Keep it minimal. */
 contextBridge.exposeInMainWorld('piKit', {
+  voiceDebug: process.argv.includes(VOICE_DEBUG_RENDERER_FLAG),
   setTrayThreads: (threads: unknown, labels: unknown): Promise<void> =>
     ipcRenderer.invoke('pi-kit:tray-threads', threads, labels),
   onTrayOpenThread: (callback: (threadId: string) => void): (() => void) => {

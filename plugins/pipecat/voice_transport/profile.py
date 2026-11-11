@@ -9,6 +9,7 @@ from websockets.exceptions import ConnectionClosed
 
 from .bounded_socket import AudioOverflow, Credit
 from .contracts import ContractError
+from .work_discovery import WorkTargets
 from .framing import advance_cursor, advance_epoch, decode_frame, encode_frame, new_cursor
 
 
@@ -37,19 +38,28 @@ class ProfileSession:
         self.stopped = asyncio.Event()
         self.commands = set()
         self.calls = {}
-        self.expired_work_reads = deque(maxlen=self.limit["pendingCalls"] * 2)
+        self.expired_work_replies = deque(maxlen=self.limit["pendingCalls"] * 2)
         self.writer = asyncio.Lock()
         self.senders = 0
-        self.work_updates = deque(maxlen=8)
-        self.required_work_updates = deque(maxlen=8)
-        self.feedback_queue = deque(maxlen=self.limit["pendingCalls"])
-        self.required_feedback = deque(maxlen=self.limit["pendingCalls"])
-        self.feedback_task = None
-        self.optional_feedback = None
+        self.captions = {}
+        self.caption_task = None
+        self.debug_enabled = False
+        self.debug_steps = deque(maxlen=24)
+        self.work_targets = WorkTargets()
+        self.work_event_cache = {}
+        self.work_event_processing = set()
+        self.work_event_attempts = {}
+        self.work_event_presented = set()
+        self.work_event_queue = deque(maxlen=32)
+        self.work_event_task = None
 
     def revoke(self):
         self.revoked = True
         self.ready = False
+        self.captions.clear()
+        self.debug_steps.clear()
+        if self.caption_task is not None:
+            self.caption_task.cancel()
         self.stopped.set()
         if self.pipeline is not None:
             self.pipeline.retire()
@@ -87,11 +97,12 @@ class ProfileSession:
                 elif kind == "start" and self.profile_id is None and self.snapshot is not None:
                     self.profile_id = parsed["effectiveConfig"]["profileId"]
                     self._task(group, self._start(parsed))
-                elif kind in {"historyReply", "workReadReply", "workProposalReply"}:
-                    reply = parsed if kind == "workProposalReply" else parsed["reply"]
+                elif kind in {"historyReply", "workReadReply", "workActionReply", "workEventsReply"}:
+                    reply = parsed if kind in {"workActionReply", "workEventsReply"} else parsed["reply"]
                     pending = self.calls.get(reply["callId"])
-                    if pending is None and kind == "workReadReply" and reply["callId"] in self.expired_work_reads:
-                        self.expired_work_reads.remove(reply["callId"])
+                    expired = (kind, reply["callId"])
+                    if pending is None and expired in self.expired_work_replies:
+                        self.expired_work_replies.remove(expired)
                         continue
                     if pending is None or pending[0] != kind or pending[1].done():
                         raise ContractError("Unexpected profile reply.")
@@ -102,11 +113,13 @@ class ProfileSession:
                     if kind == "flush":
                         self.ending = True
                         self.ready = False
-                        if self.feedback_task is not None:
-                            self.feedback_task.cancel()
                     self._task(group, self._input(parsed) if kind == "input" else self._flush(parsed))
-                elif kind == "workFeedback" and self.ready and not self.ending:
-                    self._queue_work_feedback(group, parsed["feedback"], parsed.get("context", []))
+                elif kind == "workEvent" and self.ready and not self.ending:
+                    if len(self.work_event_queue) == self.work_event_queue.maxlen:
+                        raise ContractError("Work event backpressure exceeded.")
+                    self.work_event_queue.append((parsed["event"], parsed["context"]))
+                    if self.work_event_task is None or self.work_event_task.done():
+                        self.work_event_task = self._task(group, self._drain_work_events())
                 else:
                     raise ContractError("Unexpected profile command.")
             except (ValueError, RecursionError):
@@ -120,77 +133,62 @@ class ProfileSession:
         task.add_done_callback(self.commands.discard)
         return task
 
-    def _queue_work_feedback(self, group, feedback, context):
-        status = feedback["status"]
-        readback_id = feedback.get("readbackId")
-        if status == "completed":
-            self.work_updates.append(feedback)
-            self.feedback_queue.append((feedback, context))
-        else:
-            if not readback_id:
-                self.required_work_updates.append(feedback)
-            if readback_id:
-                if any(item.get("readbackId") for item, _ in self.required_feedback):
-                    self._remember_missed_readback()
-                self.required_feedback = deque(
-                    ((item, ctx) for item, ctx in self.required_feedback if not item.get("readbackId")),
-                    maxlen=self.limit["pendingCalls"],
-                )
-                self.required_feedback.appendleft((feedback, context))
-            elif status in {"command", "readback"}:
-                position = next((index for index, (item, _) in enumerate(self.required_feedback)
-                                 if item["status"] not in {"command", "readback"}), len(self.required_feedback))
-                if len(self.required_feedback) == self.required_feedback.maxlen:
-                    self.required_feedback.pop()
-                self.required_feedback.insert(position, (feedback, context))
-            elif len(self.required_feedback) < self.required_feedback.maxlen:
-                self.required_feedback.append((feedback, context))
-            if self.optional_feedback is not None:
-                self.optional_feedback.cancel()
-        if self.feedback_task is None or self.feedback_task.done():
-            self.feedback_task = self._task(group, self._work_feedback())
+    def _remember_work_event(self, event):
+        self.work_event_cache[event["eventId"]] = event
+        while len(self.work_event_cache) > 32:
+            oldest = next(iter(self.work_event_cache))
+            self.work_event_cache.pop(oldest)
+            self.work_event_attempts.pop(oldest, None)
+            self.work_event_presented.discard(oldest)
 
-    async def _work_feedback(self):
-        while self.ready and not self.ending and (self.required_feedback or self.feedback_queue):
-            required = bool(self.required_feedback)
-            feedback, context = (self.required_feedback if required else self.feedback_queue).popleft()
-            readback_id = feedback.get("readbackId")
-            acknowledged = False
+    async def _drain_work_events(self):
+        while self.ready and not self.ending and self.work_event_queue:
+            await self._work_event(*self.work_event_queue.popleft())
+
+    async def work_events(self, request):
+        call_id = str(uuid.uuid4())
+        reply = await self._request(call_id, {"kind": "workEvents", "callId": call_id, "request": request}, "workEventsReply")
+        for event in reply["result"].get("events", []):
+            self._remember_work_event(event)
+        return reply["result"]
+
+    async def _work_event(self, event, context):
+        event_id = event["eventId"]
+        if event_id in self.work_event_processing or event_id in self.work_event_presented or self.work_event_attempts.get(event_id, 0) >= 2:
+            return
+        self.work_event_processing.add(event_id)
+        self.work_event_attempts[event_id] = self.work_event_attempts.get(event_id, 0) + 1
+        self._remember_work_event(event)
+        try:
+            if not (await self.work_events({"op": "accept", "eventId": event_id})).get("accepted"):
+                return
+            decision = event.get("decision") or await self.pipeline.interpret_work_event(event["feedback"], context)
+            self.current()
+            if decision is None:
+                return
+            if not (await self.work_events({"op": "decide", "eventId": event_id, **decision})).get("accepted"):
+                return
             try:
-                async with asyncio.timeout(12):
-                    self.current()
-                    if required:
-                        sent = await self.pipeline.work_feedback(feedback, context)
-                        if sent and readback_id:
-                            await self._send({"kind": "workReadbackSent", "readbackId": readback_id})
-                            acknowledged = True
-                    else:
-                        self.optional_feedback = asyncio.create_task(self.pipeline.work_feedback(feedback, context))
-                        try:
-                            await self.optional_feedback
-                        except asyncio.CancelledError:
-                            if asyncio.current_task().cancelling():
-                                raise
-                        finally:
-                            self.optional_feedback = None
-            except asyncio.CancelledError:
-                raise
+                if not await self.pipeline.present_work_event(event, decision):
+                    return
             except Exception:
-                # A missed spoken update remains available via the read-only tool.
-                continue
-            finally:
-                if readback_id and not acknowledged and self.ready:
-                    self._remember_missed_readback()
-
-    def _remember_missed_readback(self):
-        notice = {"status": "readback", "message": "If you missed a work confirmation, repeat the original instruction."}
-        if not self.required_work_updates or self.required_work_updates[-1] != notice:
-            self.required_work_updates.append(notice)
+                # Presentation is optional output. Keep its durable decision for replay without ending the call.
+                return
+            if not (await self.work_events({"op": "presented", "eventId": event_id})).get("accepted"):
+                return
+            self.work_event_presented.add(event_id)
+            self.work_event_cache[event_id] = {**event, "accepted": True, "presented": True, "decision": decision}
+        except (TimeoutError, ValueError):
+            # Undecided or unpresented events remain replayable on reconnect.
+            return
+        finally:
+            self.work_event_processing.discard(event_id)
 
     async def _start(self, message):
         from pipecat.workers.runner import WorkerRunner
         if message["session"] != self.session:
             raise ContractError("Profile does not match this capability.")
+        self.debug_enabled = message.get("voiceDebug") is True
         if self.profile_id == "modular":
             from voice_modular.pipeline import open_pipeline
 
@@ -199,6 +197,10 @@ class ProfileSession:
             from voice_live.pipeline import open_pipeline
 
             schema = "PipecatLiveConfig"
+        elif self.profile_id == "openai-realtime":
+            from voice_realtime.pipeline import open_pipeline
+
+            schema = "PipecatRealtimeConfig"
         else:
             raise ContractError("Profile is unavailable.")
         config = self.contracts.validate("C-P", schema, message["effectiveConfig"])
@@ -306,19 +308,29 @@ class ProfileSession:
             raise ContractError("Unexpected selected work history source.")
         return reply
 
-    async def propose_current_work(self, text):
-        call_id = str(uuid.uuid4())
-        reply = await self._request(call_id, {
-            "kind": "proposeCurrentWork", "callId": call_id, "text": text,
-        }, "workProposalReply")
-        return reply["staged"]
-
     async def read_work(self, operation, params):
         call_id = str(uuid.uuid4())
         return await self._request(call_id, {
             "kind": "workRead",
             "call": {"v": 1, "callId": call_id, "op": operation, "params": params},
         }, "workReadReply")
+
+    async def work_action(self, turn, action):
+        for attempt in range(2):
+            call_id = str(uuid.uuid4())
+            try:
+                reply = await self._request(call_id, {
+                    "kind": "workAction", "callId": call_id, "turn": turn, "action": action,
+                }, "workActionReply")
+                result = reply["result"]
+                return {"status": "unknown"} if attempt and result["status"] == "unavailable" else result
+            except TimeoutError:
+                if attempt or not self.ready or self.ending:
+                    raise
+
+    async def interrupt_work_action(self, turn):
+        if self.ready and not self.ending:
+            await self._send({"kind": "workActionInterrupted", "turn": turn})
 
     async def _request_history(self, call_id, message):
         return await self._request(call_id, message, "historyReply")
@@ -334,9 +346,9 @@ class ProfileSession:
             await self._send(message)
             async with asyncio.timeout(5):
                 return await asyncio.shield(future)
-        except TimeoutError:
-            if reply_kind == "workReadReply" and not future.done():
-                self.expired_work_reads.append(call_id)
+        except (TimeoutError, asyncio.CancelledError):
+            if reply_kind in {"workReadReply", "workActionReply"} and not future.done():
+                self.expired_work_replies.append((reply_kind, call_id))
             raise
         finally:
             self.calls.pop(call_id, None)
@@ -373,12 +385,58 @@ class ProfileSession:
         finally:
             self.senders -= 1
 
-    async def transcript(self, role, utterance_id, text, *, microphone=False):
+    def caption(self, update):
+        if not self.ready or self.ending or self.revoked:
+            return
+        self.captions[update["utteranceId"]] = update
+        if len(self.captions) > 8:
+            self.captions.pop(next(iter(self.captions)))
+        if self.caption_task is None:
+            self.caption_task = asyncio.create_task(self._flush_observations())
+
+    def debug_step(self, turn, step):
+        if not self.debug_enabled or not self.ready or self.ending or self.revoked:
+            return
+        self.debug_steps.append({"kind": "debugStep", "session": self.session, "turn": turn, "step": step})
+        if self.caption_task is None:
+            self.caption_task = asyncio.create_task(self._flush_observations())
+
+    async def _flush_observations(self):
+        debug_next = False
+        try:
+            while (self.captions or self.debug_steps) and self.ready and not self.ending:
+                # A display update may wait behind a control write, never the inverse.
+                await asyncio.sleep(0.08)
+                if not self.ready or self.ending:
+                    break
+                if self.senders or self.writer.locked():
+                    continue
+                if self.debug_steps and (debug_next or not self.captions):
+                    try:
+                        await self._send(self.debug_steps.popleft())
+                    except ContractError:
+                        pass
+                    debug_next = False
+                elif self.captions:
+                    update = self.captions.pop(next(iter(self.captions)))
+                    await self._send({"kind": "caption", "session": self.session, "update": update})
+                    debug_next = True
+        except (ConnectionClosed, ContractError, TimeoutError):
+            self.captions.clear()
+            self.debug_steps.clear()
+        finally:
+            self.caption_task = None
+
+    async def transcript(self, role, utterance_id, text, *, microphone=False, presentation=None, revision=1):
         if self.ready and text:
-            await self._event("transcriptUpdated", {
-                "utteranceId": utterance_id, "revision": 1, "role": role,
+            self.captions.pop(utterance_id, None)
+            payload = {
+                "utteranceId": utterance_id, "revision": revision, "role": role,
                 "text": text, "phase": "final",
-            }, microphone=microphone)
+            }
+            if presentation is not None:
+                payload["presentation"] = presentation
+            await self._event("transcriptUpdated", payload, microphone=microphone)
 
     async def failed(self):
         if self.revoked or self.ending or self.failure_sent:
@@ -592,8 +650,12 @@ class ProfileAudio:
                 header = {**self.playback, "framingVersion": 1, "sampleCount": len(block) // 2}
                 self.playback = advance_cursor(self.contracts, self.playback, header)
                 await self.sidecar._send(self.socket, encode_frame(self.contracts, header, block), self.check_authority)
+                duration = len(block) / rate
+                now = self.sidecar.loop.time()
+                # Keep the sample clock moving across ordinary timer and write delays.
+                # After a long stall, allow at most one packet to catch up.
+                self.next_send = max(self.next_send + duration, now) if self.segment_open else now + duration
                 self.segment_open = True
-                self.next_send = self.sidecar.loop.time() + len(block) / rate
                 if self.playback is None:
                     self.close()
                     return

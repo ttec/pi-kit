@@ -16,6 +16,7 @@
         "{workspaceRoot}/scripts/backend-runtime.cjs",
         "{workspaceRoot}/plugins/pipecat/modular/**/*",
         "{workspaceRoot}/plugins/pipecat/live/**/*",
+        "{workspaceRoot}/plugins/pipecat/realtime/**/*",
         "{workspaceRoot}/plugins/pipecat/registration.ts",
         "{workspaceRoot}/packages/pi-kit-learn/**/*",
         "{workspaceRoot}/packages/pi-kit-meat-proxy/**/*",

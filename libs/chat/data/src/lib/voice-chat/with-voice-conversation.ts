@@ -41,6 +41,12 @@ import {
 } from './voice-control-requests';
 import { voiceInactivity } from './voice-inactivity';
 import {
+  storedLiveTranscript,
+  updateLiveTranscript,
+  type LiveTranscriptEvent,
+  type LiveVoiceTranscript,
+} from './live-voice-transcript';
+import {
   VoiceSurfaceCapture,
   type LiveVoiceCaptureReservation,
   type VoiceAudioCaptureScope,
@@ -85,6 +91,7 @@ interface ConversationState {
   issue: Issue | undefined;
   takeoverExpiresAt: number | undefined;
   audioState: BrowserVoiceAudioState;
+  liveTranscript: LiveVoiceTranscript | undefined;
   countdownSeconds: number | undefined;
   pendingInput: PendingInput | undefined;
   reconcilingStart: boolean;
@@ -110,6 +117,7 @@ interface Conversation {
   audio?: Audio;
   audioCapture?: VoiceAudioCaptureScope;
   audioWasActive: boolean;
+  readyCueHandled: boolean;
   audioFailures: number;
   audioHealthySince?: number;
   audioFault?: BrowserVoiceAudioState;
@@ -118,6 +126,7 @@ interface Conversation {
   unsubscribe?: () => void;
   heartbeatSeq: number;
   lastEventSeq: number;
+  lastCaptionSeq: number;
   heartbeat?: ReturnType<typeof setTimeout>;
   inactivity?: ReturnType<typeof setTimeout>;
   activityAt?: number;
@@ -147,6 +156,7 @@ export function withVoiceConversation<_>() {
       issue: undefined,
       takeoverExpiresAt: undefined,
       audioState: { phase: 'idle' },
+      liveTranscript: undefined,
       countdownSeconds: undefined,
       pendingInput: undefined,
       reconcilingStart: false,
@@ -154,6 +164,13 @@ export function withVoiceConversation<_>() {
     withComputed((store) => {
       const translate = inject(Language).t;
       return {
+        selectedLiveTranscript: computed(() => {
+          const selected = store.savedView()?.ref;
+          const transcript = store.liveTranscript();
+          return selected && transcript && sameVoiceChat(selected, transcript.session.voiceChatRef)
+            ? transcript
+            : undefined;
+        }),
         canSendText: computed(
           () =>
             store.phase() === 'connected' &&
@@ -183,6 +200,7 @@ export function withVoiceConversation<_>() {
       let reservation: LiveVoiceCaptureReservation | undefined;
       let pending: StartAttempt | undefined;
       let live: Conversation | undefined;
+      let stopEndCue: (() => void) | undefined;
       let destroyed = false;
       let reconciliation: AbortController | undefined;
 
@@ -219,16 +237,27 @@ export function withVoiceConversation<_>() {
         run.unsubscribe?.();
         run.audioCapture?.release();
         run.audio?.close();
+        const transcript = store.liveTranscript();
+        const stored =
+          transcript && sameSession(transcript.session, run.session) ? storedLiveTranscript(transcript) : undefined;
+        const retained = stored?.fragments.size ? stored : undefined;
         patchState(store, {
           active: undefined,
           audioState: { phase: 'idle' },
+          liveTranscript: destroyed ? undefined : retained,
           countdownSeconds: undefined,
           pendingInput: undefined,
           phase: pending ? 'starting' : 'idle',
           issue: issue ?? store.issue(),
         });
         releaseIfIdle();
-        if (!destroyed) store._refreshSavedVoiceView(run.session.voiceChatRef);
+        if (!destroyed) {
+          const retireTranscript = () => {
+            if (retained && store.liveTranscript() === retained)
+              patchState(store, { liveTranscript: { ...retained, retired: true } });
+          };
+          void store._refreshSavedVoiceView(run.session.voiceChatRef).then(retireTranscript, retireTranscript);
+        }
       }
 
       function updateInactivity(run: Conversation): boolean {
@@ -310,12 +339,24 @@ export function withVoiceConversation<_>() {
           run.audioHealthySince = undefined;
         }
         if (state.phase === 'reconnect-required') {
+          run.readyCueHandled = true;
           run.audioFault = state;
           scheduleAudioRetry(run);
         } else {
           patchState(store, { audioState: state });
         }
         if (healthy) {
+          if (state.captureReady && !run.readyCueHandled) {
+            run.readyCueHandled = true;
+            const selected = store.savedView()?.ref;
+            if (
+              selected &&
+              sameVoiceChat(selected, run.session.voiceChatRef) &&
+              !store.playbackMuted() &&
+              !store.micMuted()
+            )
+              run.audio?.playCue?.('ready');
+          }
           run.audioWasActive = true;
           run.activityAt ??= now;
           if (run.pausedAt !== undefined) run.activityAt += now - run.pausedAt;
@@ -343,7 +384,7 @@ export function withVoiceConversation<_>() {
             sameVoiceChat(view.history.chatRef, ref)
           ) {
             patchState(store, { active: { ...active, history: view.history, target: view.target } });
-            store._acceptSavedVoiceHistory(ref, view.history, visit);
+            store._acceptSavedVoiceHistory(ref, view.history, visit, view.captionPresentation);
           }
         } catch {
           // Retain the last confirmed view on a failed refresh.
@@ -358,7 +399,13 @@ export function withVoiceConversation<_>() {
       }
 
       function takeObservation(run: Conversation, event: VoiceConversationObservation): void {
-        if (live !== run || run.ending || !sameSession(run.session, event.session)) return;
+        if (live !== run || !sameSession(run.session, event.session)) return;
+        if (
+          run.ending &&
+          event.type !== 'transcriptStored' &&
+          !(event.type === 'captionUpdated' && event.payload.phase === 'final')
+        )
+          return;
         if (event.type === 'activity') {
           noteActivity(run);
           return;
@@ -368,6 +415,14 @@ export function withVoiceConversation<_>() {
           void refreshActive(run);
           return;
         }
+        if (event.type === 'captionUpdated') {
+          if (event.seq <= run.lastCaptionSeq) return;
+          run.lastCaptionSeq = event.seq;
+          const { stored, ...caption } = event.payload;
+          takeTranscript(run, { type: 'updated', ...caption }, stored?.messageId);
+          if (stored && !run.ending) void refreshActive(run);
+          return;
+        }
         if (event.seq <= run.lastEventSeq) return;
         run.lastEventSeq = event.seq;
         if (event.type === 'sessionStatus') {
@@ -375,7 +430,8 @@ export function withVoiceConversation<_>() {
         } else if (event.type === 'sessionEnding') {
           retireConversation(run, 'ownerLost');
         } else if (event.type === 'transcriptStored') {
-          void refreshActive(run);
+          takeTranscript(run, { type: 'stored', ...event.payload });
+          if (!run.ending) void refreshActive(run);
         } else if (event.type === 'textAccepted') {
           observeTextAcceptance(run, event.payload.inputId);
           if (run.ending) return;
@@ -391,6 +447,21 @@ export function withVoiceConversation<_>() {
             });
           }
         }
+      }
+
+      function takeTranscript(run: Conversation, event: LiveTranscriptEvent, messageId?: string): void {
+        const transcript = store.liveTranscript();
+        const previous = transcript && sameSession(transcript.session, run.session) ? transcript.fragments : undefined;
+        let fragments = updateLiveTranscript(previous, event);
+        if (messageId)
+          fragments = updateLiveTranscript(fragments, {
+            type: 'stored',
+            utteranceId: event.utteranceId,
+            revision: event.revision,
+            messageId,
+          });
+        if (fragments !== previous)
+          patchState(store, { liveTranscript: { session: run.session, fragments, retired: false } });
       }
 
       function takeStatus(run: Conversation, status?: SessionStatusView): boolean {
@@ -446,15 +517,20 @@ export function withVoiceConversation<_>() {
           if (reason !== 'failure' && adapter) {
             await bounded(() => adapter.flushCapture(), flushMs, run.lifetime.signal).catch(() => undefined);
           }
+          const endCue = reason === 'hangup' && live === run ? adapter?.takeEndCue?.() : undefined;
           run.audio?.close();
           run.audio = undefined;
-          if (live !== run) return false;
+          if (live !== run) {
+            endCue?.(false);
+            return false;
+          }
           let failure: Issue | undefined;
           try {
             failure = await endOnServer(control, run.session, params, run.lifetime.signal);
           } catch (error) {
             failure = error instanceof VoiceDeadline ? 'endTimedOut' : 'endFailed';
           }
+          stopEndCue = endCue?.(!failure && live === run && !store.playbackMuted());
           retireConversation(run, issue ?? failure);
           return failure === undefined;
         });
@@ -559,7 +635,9 @@ export function withVoiceConversation<_>() {
           heartbeatSeq: 0,
           acceptedInputs: new Set(),
           lastEventSeq: 0,
+          lastCaptionSeq: 0,
           audioWasActive: false,
+          readyCueHandled: false,
           audioFailures: 0,
         };
         pending = undefined;
@@ -568,6 +646,7 @@ export function withVoiceConversation<_>() {
           pendingChat: undefined,
           takeoverExpiresAt: undefined,
           active: { session: run.session, history: view.history, target: view.target },
+          liveTranscript: undefined,
         });
         try {
           const deadline = Date.now() + startMs;
@@ -698,6 +777,8 @@ export function withVoiceConversation<_>() {
           patchState(store, { issue: 'captureBusy' });
           return;
         }
+        stopEndCue?.();
+        stopEndCue = undefined;
         const attempt = (pending = {
           params: { voiceChatRef: ref, startId: crypto.randomUUID() },
           lifetime: new AbortController(),
@@ -796,11 +877,20 @@ export function withVoiceConversation<_>() {
           return undefined;
         },
         setMicMuted(muted: boolean) {
+          if (store.micMuted() === muted) return;
           patchState(store, { micMuted: muted });
-          if (store.phase() === 'connected') live?.audio?.setMicMuted(muted);
+          if (!live || store.phase() !== 'connected') return;
+          const canPlay = store.audioState().phase === 'active' && !store.audioState().issue && !store.playbackMuted();
+          if (canPlay && !muted) live.readyCueHandled = true;
+          live.audio?.setMicMuted(muted);
+          if (canPlay) live.audio?.playCue?.(muted ? 'mute' : 'unmute');
         },
         setPlaybackMuted(muted: boolean) {
           patchState(store, { playbackMuted: muted });
+          if (muted) {
+            stopEndCue?.();
+            stopEndCue = undefined;
+          }
           if (store.phase() === 'connected') live?.audio?.setPlaybackMuted(muted);
         },
         continueConversation() {
@@ -828,6 +918,7 @@ export function withVoiceConversation<_>() {
         },
         _destroyConversation() {
           destroyed = true;
+          stopEndCue?.();
           reconciliation?.abort();
           if (pending) retireStart(pending);
           if (live) retireConversation(live);

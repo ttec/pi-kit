@@ -209,12 +209,25 @@ export const VoiceFinishSessionReplySchema = voiceReplySchema(
   VoiceContextFreeErrorSchema,
 ).meta({ id: 'VoiceFinishSessionReply' });
 
+export const VoiceCaptionPresentationSchema = z.strictObject({
+  blockOrder: VoiceRevisionSchema,
+  fragmentOrder: VoiceRevisionSchema,
+});
 const transcriptFields = {
   utteranceId: z.uuid(),
   revision: VoiceGenerationSchema,
   text: voiceTextSchema(textBytes, true),
   phase: z.enum(['partial', 'final']),
+  presentation: VoiceCaptionPresentationSchema.optional(),
 };
+export const VoiceCaptionPartialSchema = z.strictObject({
+  ...transcriptFields,
+  role: z.enum(['user', 'assistant']),
+  phase: z.literal('partial'),
+  presentation: VoiceCaptionPresentationSchema,
+  text: voiceTextSchema(8192),
+});
+export type VoiceCaptionPartial = z.infer<typeof VoiceCaptionPartialSchema>;
 export const VoiceTranscriptUpdateSchema = z
   .discriminatedUnion('role', [
     z.strictObject({ ...transcriptFields, role: z.literal('user'), inputId: inputIdentity.inputId.optional() }),
@@ -278,6 +291,17 @@ export const VoiceHostSessionEventSchema = z
   .refine(fitsControlBudget, 'The live event is too large.')
   .meta({ id: 'VoiceHostSessionEvent' });
 export type VoiceHostSessionEvent = z.infer<typeof VoiceHostSessionEventSchema>;
+
+export const VoiceCaptionStreamEventSchema = liveEvent(
+  'captionUpdated',
+  z.strictObject({
+    ...transcriptFields,
+    role: z.enum(['user', 'assistant']),
+    presentation: VoiceCaptionPresentationSchema,
+    stored: z.strictObject({ messageId: inputIdentity.messageId, ...historyPosition }).optional(),
+  }),
+).meta({ id: 'VoiceCaptionStreamEvent' });
+export type VoiceCaptionStreamEvent = z.infer<typeof VoiceCaptionStreamEventSchema>;
 
 /** Internal assembly for the adapter. History and checkpoint bytes use separately bounded transport. */
 export const VoiceSessionBootstrapSchema = z

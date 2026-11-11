@@ -32,16 +32,27 @@ import {
   VoiceHostSessionEventSchema,
   VoiceProfileWorkReadCallSchema,
   VoiceProfileWorkReadReplySchema,
-  VoiceProfileWorkFeedbackSchema,
+  VoiceProfileWorkActionResultSchema,
   VoiceMicrophoneFinalEventSchema,
   VoiceRoutingPeerCallSchema,
+  VOICE_DEBUG_ROUTES,
+  VoiceDebugHistorySchema,
+  type VoiceDebugHistoryRequestSchema,
+  type VoiceDebugPluginStep,
   type VoiceHostSessionEvent,
   type SessionRef,
+  type ThreadRef,
   type HistoryPage,
   type VoiceChatRef,
   type VoicePluginConfigSnapshot,
   type VoiceProfileWorkFeedback,
   type VoiceProfileWorkContext,
+  type VoiceProfileWorkAction,
+  type VoiceProfileWorkActionResult,
+  type VoiceProfileWorkActionTurn,
+  type VoiceProfileWorkEvent,
+  type VoiceProfileWorkEventsRequest,
+  type VoiceProfileWorkEventsResult,
 } from '@pi-kit/protocol';
 import {
   VoiceSessionRepository,
@@ -65,21 +76,39 @@ import { VoiceChatsService } from './voice-chats.service';
 import { VoiceCurrentWorkHistory } from './voice-current-work-history';
 import { VoiceHistoryReaderService } from './voice-history-reader.service';
 import { VoiceLivePluginRegistry, type VoiceLiveAdapter, type VoiceLiveHost } from './voice-live-plugin.service';
-import { VoiceWorkProposals } from './voice-work-proposals';
 import { VoiceRoutingPeer } from './voice-routing-peer.service';
 import { WorkRoutingService } from './work-routing.service';
 import { VoicePluginRegistry } from './plugin-registry';
 import { VoiceSurfaceService, type VoiceSurface } from './voice-surface.service';
-import { VoiceWorkActions } from './voice-work-actions.service';
-import { parseVoiceWorkIntent } from './voice-work-intent';
-import { VoiceConfirmedActions } from './voice-confirmed-actions.service';
-import { parseConfirmedVoiceIntent, spokenConfirmation } from './voice-confirmed-intent';
+import { VoiceWorkActions, type VoiceWorkActionResult } from './voice-work-actions.service';
+import { type VoiceWorkIntent, type VoiceSendDestination } from './voice-work-intent';
+import { VoiceConfirmedActions, type VoiceConfirmedActionResult } from './voice-confirmed-actions.service';
+import type { AuthorizedConfirmedVoiceIntent } from './voice-confirmed-intent';
 import { AguiService } from '../agui/agui.service';
 import { WorkDeliveryService } from '../agui/work-delivery.service';
 import { WorkDeliveryHost } from '../agui/work-delivery-host';
-import type { TrackedWorkQuestion, TrackedWorkResult, TrackedWorkRunRef } from '../agui/tracked-work-result';
+import type { TrackedWorkResult } from '../agui/tracked-work-result';
 import { ThreadsRepository } from '../db/threads.repository';
 import { RedactionService } from '../db/redaction.service';
+import { VoiceCaptionFeed } from './voice-caption-feed';
+import { voiceDebugRunForRequest } from './voice-debug-grant';
+import {
+  VoiceDebugTrace,
+  projectVoiceDebugDispatch,
+  projectVoiceDebugPluginStep,
+  projectVoiceDebugReply,
+} from './voice-debug-trace';
+import {
+  VoiceCaptionHistorySchema,
+  type VoiceCaptionHistoryRequestSchema,
+  type VoiceCaptionStreamSchema,
+  type VoiceCaptionStreamEvent,
+} from '@pi-kit/protocol';
+import {
+  VoiceWorkEventsRepository,
+  type VoiceWorkEventAccess,
+  type VoiceWorkEvent,
+} from '../db/voice-work-events.repository';
 
 type Start = z.infer<typeof VoiceLiveStartSchema>;
 class LiveRuntimeError extends Error {
@@ -91,10 +120,63 @@ const flushSchema = z.strictObject({
   checkpoint: VoiceSavePluginStateParamsSchema,
   finish: VoiceFinishSessionParamsSchema,
 });
-const workAnswer =
-  /^(?:answer|antwort)(?:\s+(?:(?:work question|question|frage)\s+)?([1-9][0-9]*|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|eins|zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn|elf|zwölf))?(?:\s*:\s*|\s+(?:with|is|mit|lautet)\s+)(\S[\s\S]*)$/iu;
-const englishQuestionNumbers = 'one two three four five six seven eight nine ten eleven twelve'.split(' ');
-const germanQuestionNumbers = 'eins zwei drei vier fünf sechs sieben acht neun zehn elf zwölf'.split(' ');
+const workTurnLifetime = 30_000;
+const workSpeechGapMs = 5_000;
+const workSpeechBytes = 4_096;
+
+type WorkSpeechPosition = { blockOrder: number; fragmentOrder: number };
+type AcceptedWorkTurn = {
+  identity: VoiceProfileWorkActionTurn;
+  text: string;
+  acceptedAt: number;
+  expiresAt: number;
+  targetRevision: string;
+  previousText?: string;
+  previousRequest?: Pick<AcceptedWorkTurn, 'identity' | 'text' | 'expiresAt' | 'targetRevision'>;
+  speech?: WorkSpeechPosition;
+  precursor?: string;
+  claimed?: boolean;
+  continuationClosed?: boolean;
+  action?: { key: string; result: Promise<VoiceProfileWorkActionResult> };
+};
+type WorkClarification = {
+  id: string;
+  expiresAt: number;
+  next?: VoiceProfileWorkActionTurn;
+  project?: string;
+  targetRevision?: string;
+} & (
+  | { field: 'text'; target: ThreadRef }
+  | { field: 'thread'; text: string; propose?: true }
+  | { field: 'send'; target: ThreadRef; text: string }
+);
+type NativeWorkDecision =
+  | VoiceWorkIntent
+  | AuthorizedConfirmedVoiceIntent
+  | { op: 'confirm'; pendingId: string }
+  | { op: 'cancel'; pendingId: string }
+  | { op: 'answer'; questionId: string; answer: string }
+  | {
+      op: 'resolveActivation';
+      target: ThreadRef;
+      project: string;
+      commandId: string;
+      revision: string;
+      activate: boolean;
+    };
+type TargetWorkAction = Extract<VoiceProfileWorkAction, { thread?: string }>;
+type WorkFieldClarification = {
+  id: string;
+  expiresAt: number;
+  next?: VoiceProfileWorkActionTurn;
+  field: 'thread' | 'title' | 'branch';
+  action: TargetWorkAction;
+  source: string;
+  pinned?: ThreadRef;
+  remaining: number;
+  targetRevision?: string;
+};
+
 interface Runtime {
   authority: VoicePluginAuthority;
   surface: VoiceSurface;
@@ -111,18 +193,32 @@ interface Runtime {
   pending: Set<Promise<unknown>>;
   heartbeat?: { seq: number; eventId: string };
   hostSeq: number;
+  captions: VoiceCaptionFeed;
+  debug?: ReturnType<VoiceDebugTrace['begin']>;
   workActive: boolean;
-  nextQuestion: number;
-  questions: Map<number, TrackedWorkRunRef & TrackedWorkQuestion>;
-  announcedWorkRuns: Set<string>;
   workContext: VoiceProfileWorkContext;
-  workReadback?: { id: string; turnId: string };
+  nativeWorkActions: boolean;
+  lastUserWorkTurn?: AcceptedWorkTurn;
+  workTurn?: AcceptedWorkTurn;
+  workClarification?: WorkClarification;
+  workFieldClarification?: WorkFieldClarification;
+  workActivation?: {
+    id: string;
+    target: ThreadRef;
+    project: string;
+    commandId: string;
+    revision: string;
+    expiresAt: number;
+    next?: VoiceProfileWorkActionTurn;
+  };
+  provenWorkTargets: Map<string, { ref: ThreadRef; expiresAt: number }>;
 }
 interface SurfaceReservation {
   surface: VoiceSurface;
   start: Start;
   admission: VoiceSurfaceAdmission;
   predecessor?: Runtime;
+  debugRun?: string;
 }
 
 export interface VoiceRuntimeLease {
@@ -136,12 +232,15 @@ export interface VoiceRuntimeLease {
 /** Owns live runtime provenance and asynchronous lifetime; durable ownership remains in T12. */
 @Injectable()
 export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
+  private readonly voiceDebug = new VoiceDebugTrace();
   private readonly runtimes = new Map<string, Runtime>();
   private readonly reservations = new Map<string, SurfaceReservation>();
   private readonly starts = new Map<string, Promise<unknown>>();
   private timer?: ReturnType<typeof setInterval>;
   private ready = false;
   private workResults?: Subscription;
+  private readonly workEventCursor = new WeakMap<Runtime, number>();
+  private readonly workEventInFlight = new WeakMap<Runtime, { eventId: string; sequence: number }>();
 
   constructor(
     private readonly sessions: VoiceSessionRepository,
@@ -161,14 +260,16 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
     private readonly selectedWork: VoiceCurrentWorkHistory,
     private readonly routing: WorkRoutingService,
     private readonly routingPeer: VoiceRoutingPeer,
-    private readonly workProposals?: VoiceWorkProposals,
-    @Inject(VoiceWorkActions) private readonly workActions?: Pick<VoiceWorkActions, 'execute'>,
+    @Inject(VoiceWorkActions)
+    private readonly workActions?: Pick<VoiceWorkActions, 'executeAuthorized' | 'pinWorkTarget'> &
+      Partial<Pick<VoiceWorkActions, 'activateCreated'>>,
     private readonly agui?: AguiService,
     private readonly workDelivery?: WorkDeliveryService,
     private readonly deliveryHost?: WorkDeliveryHost,
     private readonly threads?: ThreadsRepository,
     private readonly confirmedActions?: VoiceConfirmedActions,
     private readonly redaction?: RedactionService,
+    private readonly workEvents?: VoiceWorkEventsRepository,
   ) {}
 
   onModuleInit(): void {
@@ -205,7 +306,8 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
     this.requireReady();
     if (this.starts.has(surface.surfaceId))
       return Promise.resolve(this.failure(VoiceStartSessionReplySchema, input.call.callId, 'SESSION_STALE'));
-    const operation = Promise.resolve().then(() => this.startOnSurface(surface, input));
+    const debugRun = voiceDebugRunForRequest(request, VOICE_DEBUG_ROUTES.start);
+    const operation = Promise.resolve().then(() => this.startOnSurface(surface, input, debugRun));
     this.starts.set(surface.surfaceId, operation);
     void operation
       .finally(() => {
@@ -215,7 +317,7 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
     return operation;
   }
 
-  private async startOnSurface(surface: VoiceSurface, input: Start) {
+  private async startOnSurface(surface: VoiceSurface, input: Start, debugRun?: string) {
     const { call } = input;
     let reservation: SurfaceReservation | undefined;
     try {
@@ -249,7 +351,7 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
       );
       const prepared = this.sessions.prepareSurfaceStart(call.params, prior?.authority);
       if (prepared.kind === 'replay') return this.startReply(call.callId, prepared.result);
-      reservation = { surface, start: input, admission: prepared.admission, predecessor: prior };
+      reservation = { surface, start: input, admission: prepared.admission, predecessor: prior, debugRun };
       this.reservations.set(surface.surfaceId, reservation);
       if (prior) {
         this.endRuntime(prior, 'chatSwitch');
@@ -299,7 +401,7 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
     if (reservation.predecessor && !reservation.predecessor.fenced) return { kind: 'pending' };
     const result = this.sessions.releaseSurfaceStart(reservation.admission);
     if (result.kind === 'assigned') {
-      this.launch(reservation.surface, result.status.session);
+      this.launch(reservation.surface, result.status.session, reservation.debugRun);
       this.sessions.completeSurfaceStart(reservation.admission);
       this.reservations.delete(reservation.surface.surfaceId);
     } else if (result.kind !== 'reserved') this.abandonAdmission(reservation);
@@ -319,13 +421,11 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
     try {
       const runtime = this.runtime(surface, input.session);
       const stored = this.records.submitText(runtime.authority, input.call.params);
+      runtime.debug?.link({ source: 'typed', id: stored.inputId }, stored.messageId);
       const claim = this.records.claimApplication(runtime.authority, stored.inputId);
       if (claim.claimed) {
         this.rememberWorkContext(runtime, 'user', input.call.params.text);
-        const contextOnly = this.dispatchWorkTurn(runtime, {
-          id: `input:${stored.inputId}`,
-          text: input.call.params.text,
-        });
+        this.acceptWorkTurn(runtime, { source: 'typed', id: stored.inputId }, input.call.params.text);
         this.notify(runtime, 'textAccepted', {
           inputId: stored.inputId,
           messageId: stored.messageId,
@@ -340,7 +440,6 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
             output = await runtime.adapter!.input({
               ...stored,
               text: input.call.params.text,
-              ...(contextOnly ? { contextOnly: true } : {}),
             });
           } catch {
             // A lost connected reply remains unknown. Actual ending failure must precede producer settlement.
@@ -430,7 +529,70 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
     return VoiceLiveStatusSchema.parse({ status: this.sessions.status(input.voiceChatRef) });
   }
 
-  private launch(surface: VoiceSurface, session: SessionRef): void {
+  captions(request: Request, input: z.infer<typeof VoiceCaptionStreamSchema>) {
+    const surface = this.surfaces.resolve(request, input.handle);
+    this.requireReady();
+    let runtime: Runtime;
+    try {
+      runtime = this.runtime(surface, input.session);
+    } catch (error) {
+      if (error instanceof VoiceWriteRejected || error instanceof HistoryError)
+        throw new ConflictException('The voice session is no longer active.');
+      throw error;
+    }
+    return (send: (event: VoiceCaptionStreamEvent) => boolean, close: () => void) =>
+      runtime.captions.subscribe(
+        input.afterSeq,
+        (event) => {
+          try {
+            this.surfaces.assertCurrent(runtime.surface);
+            this.assertRuntime(runtime, runtime.ending);
+          } catch {
+            return false;
+          }
+          return send(event);
+        },
+        close,
+      );
+  }
+
+  captionHistory(request: Request, input: z.infer<typeof VoiceCaptionHistoryRequestSchema>) {
+    this.surfaces.resolve(request, input.handle);
+    this.requireReady();
+    try {
+      this.localConfig(input.voiceChatRef);
+      return VoiceCaptionHistorySchema.parse({
+        items: this.historyRecords.captionPresentation(input.voiceChatRef, input.messageIds),
+      });
+    } catch (error) {
+      if (error instanceof HistoryError) throw new ForbiddenException('This voice chat is unavailable.');
+      throw error;
+    }
+  }
+
+  debugHistory(request: Request, input: z.infer<typeof VoiceDebugHistoryRequestSchema>) {
+    const runId = voiceDebugRunForRequest(request, VOICE_DEBUG_ROUTES.history);
+    if (!runId) throw new ForbiddenException('Voice diagnostics require an opted-in desktop launch.');
+    const surface = this.surfaces.resolve(request, input.handle);
+    this.requireReady();
+    try {
+      this.localConfig(input.voiceChatRef);
+      return VoiceDebugHistorySchema.parse({
+        entries: input.keepSurface
+          ? []
+          : this.voiceDebug.history({
+              runId,
+              surfaceId: surface.surfaceId,
+              voiceChatRef: input.voiceChatRef,
+            }),
+      });
+    } catch (error) {
+      if (error instanceof HistoryError) throw new ForbiddenException('This voice chat is unavailable.');
+      throw error;
+    }
+  }
+
+  private launch(surface: VoiceSurface, session: SessionRef, debugRun?: string): void {
     if (this.runtimes.has(session.sessionId)) return;
     const snapshot = this.sessions.snapshot(session);
     const runtime: Runtime = {
@@ -444,11 +606,21 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
       revoke: new Set(),
       pending: new Set(),
       hostSeq: 0,
+      captions: new VoiceCaptionFeed(session),
+      ...(debugRun
+        ? {
+            debug: this.voiceDebug.begin({
+              runId: debugRun,
+              surfaceId: surface.surfaceId,
+              sessionId: session.sessionId,
+              voiceChatRef: session.voiceChatRef,
+            }),
+          }
+        : {}),
       workActive: false,
-      nextQuestion: 0,
-      questions: new Map(),
-      announcedWorkRuns: new Set(),
       workContext: [],
+      provenWorkTargets: new Map(),
+      nativeWorkActions: this.plugins.get(snapshot.config)?.nativeWorkActions === true,
     };
     this.runtimes.set(session.sessionId, runtime);
     const boot = Promise.resolve().then(async () => {
@@ -506,6 +678,7 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
 
   private host(runtime: Runtime, confirmedOnly: boolean): VoiceLiveHost {
     return Object.freeze({
+      ...(runtime.debug ? { voiceDebug: true as const } : {}),
       assertCurrent: (ending?: boolean) => this.assertRuntime(runtime, ending),
       failed: () => {
         if (runtime.fenced) return;
@@ -513,13 +686,39 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
         this.endRuntime(runtime, 'failure');
       },
       event: (value: unknown) => this.event(runtime, value),
+      caption: (session: SessionRef, update: Parameters<NonNullable<VoiceLiveHost['caption']>>[1]) => {
+        if (!sameVoiceSession(runtime.authority.session, session)) throw new VoiceWriteRejected('stale');
+        if (runtime.ending || runtime.fenced) return;
+        try {
+          this.assertRuntime(runtime);
+        } catch (error) {
+          runtime.captions.close();
+          if (error instanceof VoiceWriteRejected || error instanceof HistoryError) return;
+          throw error;
+        }
+        if (update.role === 'assistant') this.closeWorkSpeech(runtime);
+        runtime.captions.publish(update);
+      },
+      debugStep: (session: SessionRef, turn: VoiceProfileWorkActionTurn, step: VoiceDebugPluginStep) => {
+        const trace = runtime.debug;
+        if (!trace || !sameVoiceSession(runtime.authority.session, session) || !trace.linked(turn)) return;
+        try {
+          this.assertRuntime(runtime);
+        } catch {
+          return;
+        }
+        trace.add(
+          turn,
+          projectVoiceDebugPluginStep(step, { secrets: runtime.secrets, patterns: this.redaction?.extraPatterns() }),
+        );
+      },
       microphoneFinal: (value: unknown) => this.event(runtime, VoiceMicrophoneFinalEventSchema.parse(value), true),
-      workReadbackSent: (id: string) => {
-        const readback = runtime.workReadback;
-        if (readback?.id !== id) return;
-        this.assertRuntime(runtime);
-        runtime.workReadback = undefined;
-        this.confirmedActions?.noteReadbackSent(this.runtimeLease(runtime), readback.turnId);
+      workAction: (turn: VoiceProfileWorkActionTurn, action: VoiceProfileWorkAction) =>
+        this.debugWorkAction(runtime, turn, action),
+      workEvents: (request: VoiceProfileWorkEventsRequest) => this.workEventRequest(runtime, request),
+      interruptWorkTurn: (turn: VoiceProfileWorkActionTurn) => {
+        const active = runtime.workTurn?.identity;
+        if (active?.source === turn.source && active.id === turn.id) runtime.workTurn = undefined;
       },
       beginCheckpoint: (writeId: string) => this.beginCheckpoint(runtime, writeId),
       history: async (call: Parameters<VoiceLiveHost['history']>[0]) => {
@@ -534,10 +733,6 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
       currentWorkHistory: (request: Parameters<VoiceLiveHost['currentWorkHistory']>[0]) =>
         this.prepareCurrentWorkHistory(runtime, request),
       readWork: (call: Parameters<VoiceLiveHost['readWork']>[0]) => this.readWork(runtime, call),
-      proposeCurrentWork: (text: string) => {
-        if ([...runtime.secrets].some((secret) => containsSecret(text, secret))) return false;
-        return this.workProposals?.stage(this.runtimeLease(runtime), text) ?? false;
-      },
       inputs: (after = 0) => {
         this.assertRuntime(runtime);
         return this.inputs.forResume(runtime.authority.session.voiceChatRef, after);
@@ -546,6 +741,26 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
       onRevoke: (callback: () => void) => {
         return this.subscribeRevocation(runtime, callback);
       },
+    });
+  }
+
+  private debugWorkAction(runtime: Runtime, turn: VoiceProfileWorkActionTurn, action: VoiceProfileWorkAction) {
+    const trace = runtime.debug;
+    if (!trace?.linked(turn)) return this.executeWorkAction(runtime, turn, action);
+    const redaction = { secrets: runtime.secrets, patterns: this.redaction?.extraPatterns() };
+    const capture = (project: () => ReturnType<typeof projectVoiceDebugDispatch>) => {
+      try {
+        this.assertRuntime(runtime);
+        trace.add(turn, project());
+      } catch {
+        // A diagnostic failure cannot affect the real action or its reply.
+      }
+    };
+    const operation = this.executeWorkAction(runtime, turn, action);
+    queueMicrotask(() => capture(() => projectVoiceDebugDispatch(action, redaction)));
+    return operation.then((result) => {
+      queueMicrotask(() => capture(() => projectVoiceDebugReply(result, redaction)));
+      return result;
     });
   }
 
@@ -565,11 +780,33 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
       }
       this.reconcile();
       this.notify(runtime, 'sessionStatus', { state: result.state, statusRevision: result.statusRevision });
+      if (event.type === 'pluginReady') queueMicrotask(() => this.replayWorkEvents(runtime));
       return result;
     }
     const result = this.records.acceptRecordEvent(runtime.authority, event);
-    if (microphone && event.type === 'transcriptUpdated' && 'freshFinal' in result && result.freshFinal) {
-      this.dispatchWorkTurn(runtime, { id: `microphone:${event.payload.utteranceId}`, text: event.payload.text });
+    const historyOnlyUserSpeech =
+      !microphone &&
+      event.type === 'transcriptUpdated' &&
+      event.payload.role === 'user' &&
+      !event.payload.inputId &&
+      this.plugins.get(runtime.config)?.unacceptedSpeechIsHistoryOnly === true;
+    if (event.type === 'transcriptUpdated' && 'freshFinal' in result && result.freshFinal) {
+      if (event.payload.role === 'user' && !event.payload.inputId && !historyOnlyUserSpeech)
+        runtime.debug?.link({ source: 'microphone', id: event.payload.utteranceId }, result.messageId);
+      if (microphone) {
+        this.acceptWorkTurn(
+          runtime,
+          { source: 'microphone', id: event.payload.utteranceId },
+          event.payload.text,
+          event.payload.presentation,
+        );
+      } else if (!historyOnlyUserSpeech) {
+        this.closeWorkSpeech(runtime);
+        if (event.payload.role === 'user' && !event.payload.inputId) {
+          if (runtime.lastUserWorkTurn) runtime.lastUserWorkTurn.continuationClosed = true;
+          runtime.workClarification = undefined;
+        }
+      }
     }
     if (
       event.type === 'transcriptUpdated' &&
@@ -577,7 +814,18 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
       result.freshFinal &&
       (event.payload.role === 'assistant' || !event.payload.inputId)
     ) {
-      this.rememberWorkContext(runtime, event.payload.role, event.payload.text);
+      if (!historyOnlyUserSpeech) this.rememberWorkContext(runtime, event.payload.role, event.payload.text);
+      const { role, utteranceId, revision, phase, text, presentation } = event.payload;
+      if (presentation && phase === 'final')
+        runtime.captions.publish({
+          role,
+          utteranceId,
+          revision,
+          phase,
+          text,
+          presentation,
+          stored: { messageId: result.messageId, historySeq: result.historySeq },
+        });
     }
     if (event.type === 'transcriptUpdated' && event.payload.phase === 'final')
       this.notify(runtime, 'transcriptStored', {
@@ -589,193 +837,874 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
     return result;
   }
 
-  private dispatchWorkTurn(runtime: Runtime, turn: { id: string; text: string }): boolean {
-    const answer = workAnswer.exec(turn.text.trim());
-    const intent = parseVoiceWorkIntent(turn.text);
-    const confirmed = parseConfirmedVoiceIntent(turn.text) || spokenConfirmation(turn.text);
-    if ((!intent && !answer && !confirmed) || runtime.ending || this.hasSecret(runtime, turn.text)) return false;
-    if (!runtime.adapter?.workFeedback) return false;
-    if (confirmed ? !this.confirmedActions : !answer && !this.workActions) return false;
-    // The model still answers focus questions using the newly selected work context.
-    const contextOnly = intent?.op !== 'focus';
-    if (runtime.workActive) {
-      this.publishWorkFeedback(runtime, { status: 'command', outcome: 'unavailable' });
-      return contextOnly;
-    }
-    const lease = this.runtimeLease(runtime);
-    const controller = new AbortController();
-    const unlisten = lease.onRevoke(() => controller.abort());
-    runtime.workActive = true;
-    const run = async () => {
-      if (confirmed) {
-        runtime.workReadback = undefined;
-        const result = await this.confirmedActions?.handle(lease, controller.signal, turn, {
-          allowConfirmation: runtime.config.pluginId === 'pipecat' && runtime.config.profileId === 'modular',
-        });
-        if (!result) return;
-        const exact = this.workDisplayText(runtime, result.message, 1500) === result.message;
-        const readbackId = exact && result.status === 'confirmationRequired' ? randomUUID() : undefined;
-        if (readbackId) runtime.workReadback = { id: readbackId, turnId: turn.id };
-        this.publishWorkFeedback(runtime, {
-          status: 'readback',
-          message: exact ? result.message : 'Use Pi-Kit to review this work action.',
-          ...(readbackId ? { readbackId } : {}),
-        });
-        return;
-      }
-      if (answer) {
-        await this.answerWorkQuestion(runtime, answer, controller.signal);
-        return;
-      }
-      if (!this.workActions) return;
-      const result = await this.workActions.execute(lease, controller.signal, turn, intent?.op);
-      if (result.status === 'instructionRequired') return;
-      if (result.op === 'focus' && result.status === 'done') return;
-      const title = result.title && this.workDisplayText(runtime, result.title, 200);
-      const delivery = result.delivery?.status;
-      const outcome =
-        result.status === 'done' && delivery
-          ? ({ queued: 'queued', visible: 'delivered', unknown: 'unknown', failed: 'unavailable' } as const)[delivery]
-          : result.status;
-      this.publishWorkFeedback(runtime, {
-        status: 'command',
-        outcome,
-        ...(title ? { title } : {}),
-      });
-    };
-    this.track(
-      runtime,
-      Promise.resolve()
-        .then(run)
-        .catch(() => {
-          this.publishWorkFeedback(runtime, { status: 'command', outcome: 'unavailable' });
-        })
-        .finally(() => {
-          runtime.workActive = false;
-          unlisten();
-        }),
-    );
-    return contextOnly;
+  private closeWorkSpeech(runtime: Runtime): void {
+    if (runtime.lastUserWorkTurn) runtime.lastUserWorkTurn.speech = undefined;
   }
 
-  private async answerWorkQuestion(runtime: Runtime, answer: RegExpExecArray, signal: AbortSignal): Promise<void> {
-    const label = answer[1]?.toLowerCase();
-    const number = label
-      ? Number(label) || Math.max(englishQuestionNumbers.indexOf(label), germanQuestionNumbers.indexOf(label)) + 1
-      : runtime.questions.size === 1
-        ? runtime.questions.keys().next().value
+  private acceptWorkTurn(
+    runtime: Runtime,
+    identity: VoiceProfileWorkActionTurn,
+    text: string,
+    speech?: WorkSpeechPosition,
+  ): void {
+    if (!runtime.nativeWorkActions) return;
+    const pending = runtime.workClarification;
+    if (pending) {
+      if (pending.next || pending.expiresAt <= Date.now()) runtime.workClarification = undefined;
+      else pending.next = identity;
+    }
+    const field = runtime.workFieldClarification;
+    if (field) {
+      if (field.next || field.expiresAt <= Date.now()) runtime.workFieldClarification = undefined;
+      else field.next = identity;
+    }
+    const activation = runtime.workActivation;
+    if (activation) {
+      if (activation.next || activation.expiresAt <= Date.now()) runtime.workActivation = undefined;
+      else activation.next = identity;
+    }
+    const previous = runtime.lastUserWorkTurn;
+    const acceptedAt = Date.now();
+    const targetRevision = this.routing.currentTargetRevision(runtime.authority.session.voiceChatRef);
+    const precursor =
+      identity.source === 'microphone' &&
+      speech &&
+      previous?.identity.source === 'microphone' &&
+      previous.speech &&
+      !previous.claimed &&
+      !runtime.workActive &&
+      previous.identity.id !== identity.id &&
+      previous.speech.blockOrder === speech.blockOrder &&
+      previous.speech.fragmentOrder < speech.fragmentOrder &&
+      acceptedAt >= previous.acceptedAt &&
+      acceptedAt - previous.acceptedAt <= workSpeechGapMs &&
+      targetRevision === previous.targetRevision &&
+      Buffer.byteLength(previous.text) + 1 + Buffer.byteLength(text) <= workSpeechBytes
+        ? previous.text
         : undefined;
-    const question = number && runtime.questions.get(number);
-    if (!question || !this.agui) {
-      this.publishWorkFeedback(runtime, {
-        status: 'command',
-        outcome: runtime.questions.size > 1 && !answer[1] ? 'ambiguous' : 'unavailable',
-      });
-      return;
-    }
-    const value = answer[2];
-    if (value.length > 2000 || (question.answer.type === 'select' && !question.answer.options.includes(value))) {
-      this.publishWorkFeedback(runtime, { status: 'command', outcome: 'unavailable' });
-      return;
-    }
-    const assertAccess = () => {
-      if (!this.ownsWorkResult(runtime, question)) throw new VoiceWriteRejected('stale');
+    runtime.workTurn = runtime.lastUserWorkTurn = {
+      identity,
+      text,
+      acceptedAt,
+      expiresAt: acceptedAt + workTurnLifetime,
+      targetRevision,
+      previousText: previous && previous.expiresAt > acceptedAt ? previous.text : undefined,
+      previousRequest:
+        previous &&
+        !previous.claimed &&
+        !previous.continuationClosed &&
+        !runtime.workActive &&
+        previous.expiresAt > acceptedAt &&
+        Buffer.byteLength(previous.text) + Buffer.byteLength(text) <= workSpeechBytes
+          ? {
+              identity: previous.identity,
+              text: previous.text,
+              expiresAt: previous.expiresAt,
+              targetRevision: previous.targetRevision,
+            }
+          : undefined,
+      speech,
+      precursor,
     };
-    const accepted = await this.agui.resumeTrackedWork({ ...question, value }, signal, assertAccess);
-    if (accepted && number) runtime.questions.delete(number);
-    this.publishWorkFeedback(runtime, { status: 'command', outcome: accepted ? 'answered' : 'unavailable' });
   }
 
-  private routeWorkResult(result: TrackedWorkResult): void {
-    for (const runtime of this.runtimes.values()) {
-      if (
-        !runtime.adapter?.workFeedback ||
-        runtime.announcedWorkRuns.has(result.runId) ||
-        !this.ownsWorkResult(runtime, result)
-      )
-        continue;
-      if (runtime.announcedWorkRuns.size === 128) {
-        const oldest = runtime.announcedWorkRuns.values().next().value;
-        if (oldest) runtime.announcedWorkRuns.delete(oldest);
-      }
-      runtime.announcedWorkRuns.add(result.runId);
-      const row = this.threads?.get(result.threadRef.threadId);
-      const title = this.workDisplayText(runtime, row?.title || 'Work thread', 200) || 'Work thread';
-      for (const [number, question] of runtime.questions) {
-        if (question.requestId === result.requestId) runtime.questions.delete(number);
-      }
-      if (result.status === 'inputNeeded') {
-        const questions = [];
-        for (const question of result.questions) {
-          const options = question.answer.type === 'select' ? question.answer.options : undefined;
-          if (options?.some((value) => this.workDisplayText(runtime, value, 120) !== value)) continue;
-          if (runtime.questions.size >= 12) break;
-          const number = ++runtime.nextQuestion;
-          runtime.questions.set(number, { ...result, ...question });
-          questions.push({
-            number,
-            text: this.workDisplayText(runtime, question.text, 500),
-            ...(options ? { options } : {}),
-          });
+  private async executeWorkAction(
+    runtime: Runtime,
+    identity: VoiceProfileWorkActionTurn,
+    action: VoiceProfileWorkAction,
+  ): Promise<VoiceProfileWorkActionResult> {
+    this.assertRuntime(runtime);
+    const turn = runtime.workTurn;
+    if (
+      !turn ||
+      turn.expiresAt <= Date.now() ||
+      turn.identity.source !== identity.source ||
+      turn.identity.id !== identity.id
+    )
+      return { status: 'unavailable' };
+    const actions = this.workActions;
+    if (
+      !actions?.executeAuthorized ||
+      !actions.pinWorkTarget ||
+      this.hasSecret(runtime, turn.text) ||
+      this.hasSecret(runtime, action)
+    )
+      return { status: 'unavailable' };
+    const key = JSON.stringify(action);
+    if (turn.action) return turn.action.key === key ? turn.action.result : { status: 'unavailable' };
+    turn.claimed = true;
+    if (runtime.workActive) return { status: 'unavailable' };
+    const speech = turn.speech;
+    const precursor =
+      speech &&
+      turn.precursor &&
+      action.name === 'sendWorkMessage' &&
+      !action.clarificationId &&
+      !action.reference &&
+      !action.continuation &&
+      action.evidence &&
+      action.text &&
+      !turn.text.includes(action.evidence) &&
+      turn.precursor.includes(action.evidence) &&
+      turn.text.includes(action.text)
+        ? turn.precursor
+        : undefined;
+    if (precursor && turn.targetRevision !== this.routing.currentTargetRevision(runtime.authority.session.voiceChatRef))
+      return { status: 'conflict' };
+    const priorExpires =
+      action.name === 'sendWorkMessage' && action.continuation ? turn.previousRequest?.expiresAt : undefined;
+    const grounded = precursor ? { ...turn, text: `${precursor}\n${turn.text}` } : turn;
+    if (precursor && this.hasSecret(runtime, precursor)) return { status: 'unavailable' };
+    const decision = this.groundWorkAction(runtime, grounded, action, actions.pinWorkTarget.bind(actions));
+    if ('status' in decision) {
+      if (decision.clarification || decision.status === 'cancelled')
+        turn.action = { key, result: Promise.resolve(decision) };
+      return decision;
+    }
+    const linkedRevision =
+      'clarificationId' in action && action.clarificationId
+        ? action.name === 'sendWorkMessage' || action.name === 'resolveProposedSend'
+          ? runtime.workClarification?.targetRevision
+          : runtime.workFieldClarification?.targetRevision
+        : undefined;
+    const defaultRevision =
+      linkedRevision ?? (precursor || this.usesActiveDefault(action) ? turn.targetRevision : undefined);
+    runtime.workClarification = undefined;
+    runtime.workFieldClarification = undefined;
+    const intent = decision;
+    let targetConflict = false;
+    const controller = new AbortController();
+    const runtimeLease = this.runtimeLease(runtime);
+    const unlisten = runtimeLease.onRevoke(() => controller.abort());
+    const lease: VoiceRuntimeLease = {
+      ...runtimeLease,
+      assertCurrent: () => {
+        runtimeLease.assertCurrent();
+        if (runtime.workTurn !== turn || turn.expiresAt <= Date.now()) throw new VoiceWriteRejected('stale');
+        if (
+          (priorExpires !== undefined && (priorExpires <= Date.now() || turn.continuationClosed)) ||
+          (action.name === 'resolveProposedSend' && turn.continuationClosed)
+        )
+          throw new VoiceWriteRejected('stale');
+        if (precursor && (turn.speech !== speech || turn.precursor !== precursor))
+          throw new VoiceWriteRejected('stale');
+        if (
+          defaultRevision !== undefined &&
+          defaultRevision !== this.routing.currentTargetRevision(runtime.authority.session.voiceChatRef)
+        ) {
+          targetConflict = true;
+          throw new VoiceWriteRejected('stale');
         }
-        if (questions.length)
-          this.publishWorkFeedback(runtime, { status: result.status, threadRef: result.threadRef, title, questions });
-      } else {
-        this.publishWorkFeedback(runtime, {
-          status: result.status,
-          threadRef: result.threadRef,
-          title,
-          summary: this.workDisplayText(runtime, result.summary, 500),
+      },
+    };
+    runtime.workActive = true;
+    const turnId = `${identity.source === 'typed' ? 'input' : 'microphone'}:${identity.id}`;
+    const result = Promise.resolve()
+      .then(async (): Promise<VoiceWorkActionResult | VoiceConfirmedActionResult> => {
+        const accepted = { id: turnId, text: turn.text };
+        if (intent.op === 'answer') {
+          const question = this.workEvents?.question(this.workEventAccess(runtime), intent.questionId);
+          if (!question || !this.agui)
+            return { status: 'unavailable', message: 'This work question is no longer available.' };
+          const assertAccess = () => {
+            lease.assertCurrent();
+            if (!this.workEvents!.question(this.workEventAccess(runtime), intent.questionId))
+              throw new VoiceWriteRejected('stale');
+          };
+          const answered = await this.agui.resumeTrackedWork(
+            { ...question, value: intent.answer },
+            controller.signal,
+            assertAccess,
+          );
+          return {
+            status: answered ? 'done' : 'unavailable',
+            message: answered
+              ? 'The answer was sent to the original work question.'
+              : 'This work question is no longer pending.',
+          };
+        }
+        if (intent.op === 'resolveActivation') {
+          runtime.workActivation = undefined;
+          if (!intent.activate) return { status: 'done', message: 'The current Work Thread is unchanged.' };
+          const status = await actions.activateCreated?.(lease, intent.target, intent.revision, lease.assertCurrent, {
+            project: intent.project,
+            commandId: intent.commandId,
+          });
+          return {
+            status: status ?? 'unavailable',
+            message:
+              status === 'done' ? 'The new Work Thread is now active.' : 'The new Work Thread was not activated.',
+          };
+        }
+        if (intent.op === 'confirm')
+          return this.confirmedActions!.confirmAuthorized(lease, controller.signal, accepted, intent.pendingId);
+        if (intent.op === 'cancel')
+          return Promise.resolve(
+            this.confirmedActions!.cancelAuthorized(lease, controller.signal, turnId, intent.pendingId),
+          );
+        if ('threadRef' in intent)
+          return this.confirmedActions!.proposeAuthorized(
+            lease,
+            controller.signal,
+            accepted,
+            intent,
+            !usesRealtimeWorkActions(runtime),
+          );
+        return actions.executeAuthorized!(lease, controller.signal, turnId, intent);
+      })
+      .then((receipt): VoiceProfileWorkActionResult => {
+        if (targetConflict && receipt.status !== 'done') return { status: 'conflict' };
+        if ('message' in receipt) {
+          const pending = receipt.pending;
+          const parsed = VoiceProfileWorkActionResultSchema.safeParse({
+            status: receipt.status,
+            message: this.workDisplayText(runtime, receipt.message, 1500),
+            ...(pending && !this.hasSecret(runtime, pending)
+              ? {
+                  pending: {
+                    id: pending.id,
+                    action: pending.intent.op,
+                    summary: pending.summary,
+                    originalTurn: pending.originalTurn,
+                    scope: pending.scope,
+                  },
+                }
+              : {}),
+          });
+          return parsed.success ? parsed.data : { status: 'unknown' };
+        }
+        const delivery = receipt.delivery?.status;
+        const activation = receipt.activation;
+        const clarification =
+          intent.op === 'create' &&
+          activation === 'pending' &&
+          receipt.target &&
+          receipt.project &&
+          receipt.commandId &&
+          turn.targetRevision === this.routing.currentTargetRevision(runtime.authority.session.voiceChatRef)
+            ? { id: randomUUID(), field: 'activation' as const }
+            : undefined;
+        if (clarification && receipt.target && receipt.project && receipt.commandId) {
+          runtime.workActivation = {
+            id: clarification.id,
+            target: receipt.target,
+            project: receipt.project,
+            commandId: receipt.commandId,
+            revision: turn.targetRevision,
+            expiresAt: Date.now() + workTurnLifetime,
+          };
+        }
+        if (
+          receipt.target &&
+          !this.hasSecret(runtime, receipt.target) &&
+          (receipt.status === 'done' || intent.op === 'create' || !!receipt.delivery)
+        ) {
+          this.rememberWorkTarget(runtime, receipt.target);
+        }
+        const status =
+          receipt.status === 'done' && delivery
+            ? ({ queued: 'queued', visible: 'delivered', unknown: 'unknown', failed: 'unavailable' } as const)[delivery]
+            : receipt.status;
+        const parsed = VoiceProfileWorkActionResultSchema.safeParse({
+          status,
+          ...(intent.op === 'focus' && status === 'done' && receipt.title && !this.hasSecret(runtime, receipt.title)
+            ? { message: this.workDisplayText(runtime, `Current work thread: ${JSON.stringify(receipt.title)}.`, 1500) }
+            : {}),
+          ...(receipt.error && !this.hasSecret(runtime, receipt.error)
+            ? { error: { ...receipt.error, message: this.workDisplayText(runtime, receipt.error.message, 1000) } }
+            : {}),
+          ...(receipt.target &&
+          (receipt.status === 'done' || intent.op === 'create' || !!receipt.delivery) &&
+          !this.hasSecret(runtime, receipt.target)
+            ? { threadRef: receipt.target }
+            : {}),
+          ...(receipt.title && !this.hasSecret(runtime, receipt.title)
+            ? { threadTitle: this.workDisplayText(runtime, receipt.title, 200) }
+            : {}),
+          ...(clarification ? { clarification } : {}),
+          ...(intent.op === 'create' && receipt.target
+            ? {
+                stages: {
+                  creation: 'done',
+                  ...(receipt.placement ? { placement: receipt.placement } : {}),
+                  ...(activation
+                    ? { activation: activation === 'pending' && !clarification ? 'conflict' : activation }
+                    : {}),
+                  ...(intent.text
+                    ? {
+                        delivery: delivery
+                          ? (
+                              {
+                                queued: 'queued',
+                                visible: 'delivered',
+                                unknown: 'unknown',
+                                failed: 'unavailable',
+                              } as const
+                            )[delivery]
+                          : receipt.status === 'unavailable'
+                            ? 'unavailable'
+                            : 'unknown',
+                      }
+                    : {}),
+                },
+              }
+            : {}),
+        });
+        return parsed.success ? parsed.data : { status: 'unknown' };
+      })
+      .catch((): VoiceProfileWorkActionResult => ({ status: targetConflict ? 'conflict' : 'unknown' }))
+      .finally(() => {
+        runtime.workActive = false;
+        unlisten();
+      });
+    turn.action = { key, result };
+    this.track(runtime, result);
+    return result;
+  }
+
+  private groundWorkAction(
+    runtime: Runtime,
+    turn: NonNullable<Runtime['workTurn']>,
+    action: VoiceProfileWorkAction,
+    pinTarget: VoiceWorkActions['pinWorkTarget'],
+    continuation?: { source: string; pinned?: ThreadRef; remaining: number; targetRevision?: string },
+  ): NativeWorkDecision | VoiceProfileWorkActionResult {
+    const realtime = usesRealtimeWorkActions(runtime);
+    const evidence = action.evidence ?? '';
+    if (!realtime && (!evidence.trim() || !turn.text.includes(evidence))) return { status: 'instructionRequired' };
+    if (realtime && (('reference' in action && action.reference) || ('continuation' in action && action.continuation)))
+      return { status: 'instructionRequired' };
+    if ('thread' in action && action.thread !== undefined) return { status: 'instructionRequired' };
+    if (action.name === 'resolveProposedSend') {
+      if (!realtime && evidence.trim() !== turn.text.trim()) return { status: 'instructionRequired' };
+      const pending = runtime.workClarification;
+      if (
+        pending?.field !== 'send' ||
+        pending.id !== action.clarificationId ||
+        pending.next !== turn.identity ||
+        pending.expiresAt <= Date.now()
+      )
+        return { status: 'stale' };
+      if (!action.send) {
+        runtime.workClarification = undefined;
+        return { status: 'cancelled' };
+      }
+      if (
+        pending.targetRevision !== undefined &&
+        pending.targetRevision !== this.routing.currentTargetRevision(runtime.authority.session.voiceChatRef)
+      )
+        return { status: 'conflict' };
+      return {
+        op: 'send',
+        target: { kind: 'pinned', ref: pending.target, project: pending.project },
+        text: pending.text,
+      };
+    }
+    if (action.name === 'resolveCreatedThreadActivation') {
+      if (!realtime && evidence.trim() !== turn.text.trim()) return { status: 'instructionRequired' };
+      const pending = runtime.workActivation;
+      if (
+        !pending ||
+        pending.id !== action.clarificationId ||
+        pending.next !== turn.identity ||
+        pending.expiresAt <= Date.now()
+      )
+        return { status: 'stale' };
+      if (pending.revision !== this.routing.currentTargetRevision(runtime.authority.session.voiceChatRef))
+        return { status: 'conflict' };
+      return {
+        op: 'resolveActivation',
+        target: pending.target,
+        project: pending.project,
+        commandId: pending.commandId,
+        revision: pending.revision,
+        activate: action.activate,
+      };
+    }
+    if ('clarificationId' in action && action.clarificationId && action.name !== 'sendWorkMessage') {
+      const draft = runtime.workFieldClarification;
+      if (
+        !draft ||
+        draft.id !== action.clarificationId ||
+        draft.next !== turn.identity ||
+        draft.expiresAt <= Date.now() ||
+        draft.action.name !== action.name
+      )
+        return { status: 'unavailable' };
+      const incoming = action as unknown as Record<string, unknown>;
+      const original = draft.action as unknown as Record<string, unknown>;
+      for (const [field, value] of Object.entries(original)) {
+        if (
+          !['evidence', 'clarificationId', 'targetUnresolved', draft.field].includes(field) &&
+          incoming[field] !== undefined &&
+          JSON.stringify(incoming[field]) !== JSON.stringify(value)
+        )
+          return { status: 'instructionRequired' };
+      }
+      if (
+        draft.targetRevision !== undefined &&
+        draft.targetRevision !== this.routing.currentTargetRevision(runtime.authority.session.voiceChatRef)
+      )
+        return { status: 'conflict' };
+      if (draft.field !== 'thread' && action.targetRef && !draft.action.targetRef)
+        return { status: 'instructionRequired' };
+      const value = incoming[draft.field];
+      const selectedRef = draft.field === 'thread' ? action.targetRef : undefined;
+      if (!selectedRef && (typeof value !== 'string' || (!realtime && !containsWorkName(turn.text, value))))
+        return { status: 'instructionRequired' };
+      const source = `${draft.source}\n${turn.text}`;
+      if (Buffer.byteLength(source) > 64 * 1024 || draft.remaining <= 0) return { status: 'instructionRequired' };
+      const merged = {
+        ...draft.action,
+        evidence: action.evidence,
+        ...(selectedRef ? { targetRef: selectedRef } : { [draft.field]: value }),
+      };
+      delete merged.clarificationId;
+      delete merged.targetUnresolved;
+      return this.groundWorkAction(runtime, { ...turn, text: source }, merged, pinTarget, {
+        source,
+        pinned: draft.pinned,
+        remaining: draft.remaining - 1,
+        targetRevision: draft.targetRevision,
+      });
+    }
+    if (action.name === 'answerWorkQuestion') {
+      const question = this.workEvents?.question(this.workEventAccess(runtime), action.questionId);
+      if (!question || !this.agui) return { status: 'unavailable' };
+      const snapshot = this.workQuestionCandidates(runtime);
+      if (!snapshot.complete) return { status: 'ambiguous' };
+      const candidates = snapshot.questions;
+      const selected = candidates.find((candidate) => candidate.questionId === action.questionId);
+      if (!selected) return { status: 'unavailable' };
+      if (candidates.length > 1) {
+        const referenced = candidates.filter(
+          (candidate) => containsWorkName(turn.text, candidate.title) || turn.text.includes(candidate.text),
+        );
+        if (referenced.length !== 1 || referenced[0].questionId !== selected.questionId) return { status: 'ambiguous' };
+      }
+      if (!realtime && !turn.text.includes(action.answer)) return { status: 'instructionRequired' };
+      if (question.answer.type === 'text')
+        return action.choice === undefined
+          ? { op: 'answer', questionId: action.questionId, answer: action.answer }
+          : { status: 'instructionRequired' };
+      const normalize = (value: string) => value.normalize('NFC').toLocaleLowerCase();
+      const matching = question.answer.options.filter((option) => normalize(option) === normalize(action.answer));
+      const value =
+        action.choice === undefined
+          ? matching.length === 1
+            ? matching[0]
+            : undefined
+          : question.answer.options[action.choice - 1];
+      if (!value) return { status: 'instructionRequired' };
+      if (matching.length === 1 && value !== matching[0]) return { status: 'instructionRequired' };
+      return { op: 'answer', questionId: action.questionId, answer: value };
+    }
+    const earlier = action.name === 'sendWorkMessage' && action.continuation ? turn.previousRequest : undefined;
+    if (action.name === 'sendWorkMessage' && action.continuation) {
+      const supplied = action.continuation;
+      if (
+        !earlier ||
+        turn.continuationClosed ||
+        turn.precursor ||
+        earlier.expiresAt <= Date.now() ||
+        this.hasSecret(runtime, earlier.text) ||
+        earlier.identity.source !== supplied.turn.source ||
+        earlier.identity.id !== supplied.turn.id
+      )
+        return { status: 'stale' };
+      if (
+        action.clarificationId ||
+        action.reference ||
+        !action.text ||
+        !turn.text.includes(action.text) ||
+        !supplied.evidence.trim() ||
+        !earlier.text.includes(supplied.evidence)
+      )
+        return { status: 'instructionRequired' };
+      if (earlier.targetRevision !== turn.targetRevision && this.usesActiveDefault(action))
+        return { status: 'conflict' };
+    }
+    const literalName = (name?: string) =>
+      realtime ||
+      name === undefined ||
+      containsWorkName(turn.text, name) ||
+      (earlier !== undefined && containsWorkName(earlier.text, name));
+    if (action.name === 'confirmWorkAction' || action.name === 'cancelWorkAction') {
+      const pending = this.confirmedActions?.pending(this.runtimeLease(runtime));
+      if (!pending || pending.id !== action.pendingId) return { status: 'stale' };
+      if (
+        action.name === 'confirmWorkAction' &&
+        !realtime &&
+        (!containsWorkName(turn.text, pending.scope.thread) ||
+          ((pending.intent.op === 'move' || pending.intent.op === 'branch') &&
+            (!pending.scope.branch || !containsWorkName(turn.text, pending.scope.branch))))
+      )
+        return { status: 'instructionRequired' };
+      return { op: action.name === 'confirmWorkAction' ? 'confirm' : 'cancel', pendingId: pending.id };
+    }
+    if (!(action.name === 'sendWorkMessage' && action.clarificationId) && !literalName(action.project))
+      return { status: 'instructionRequired' };
+    if (action.name === 'createWorkThread') {
+      if (!literalName(action.project) || !literalName(action.title)) return { status: 'instructionRequired' };
+      if (
+        !realtime &&
+        (action.reference
+          ? !action.text || !turn.text.includes(action.reference) || !turn.previousText?.includes(action.text)
+          : action.text && !containsSeparateSpans(turn.text, evidence, action.text))
+      )
+        return { status: 'instructionRequired' };
+      return {
+        op: 'create',
+        project: action.project,
+        title: action.title,
+        worktree: action.placement === 'worktree',
+        text: action.text,
+        ...(action.activation ? { activation: action.activation, targetRevision: turn.targetRevision } : {}),
+      };
+    }
+    const pending = runtime.workClarification;
+    if (realtime && !action.targetRef && !action.clarificationId && !continuation?.pinned)
+      return { status: 'instructionRequired' };
+    const proven = action.targetRef && runtime.provenWorkTargets.get(this.workTargetKey(action.targetRef));
+    if (action.targetRef && (!proven || proven.expiresAt <= Date.now() || action.targetUnresolved))
+      return { status: 'unavailable' };
+    const target: VoiceSendDestination = proven
+      ? { kind: 'pinned', ref: proven.ref, project: action.project }
+      : { kind: 'current', project: action.project };
+    if (action.name !== 'sendWorkMessage') {
+      if (
+        this.usesActiveDefault(action) &&
+        turn.targetRevision !== this.routing.currentTargetRevision(runtime.authority.session.voiceChatRef)
+      )
+        return { status: 'conflict' };
+      if (action.name === 'renameWorkThread' && !literalName(action.title)) return { status: 'instructionRequired' };
+      if ('branch' in action && !literalName(action.branch)) return { status: 'instructionRequired' };
+      const stage = (field: WorkFieldClarification['field'], ref?: ThreadRef): VoiceProfileWorkActionResult => {
+        if (continuation && continuation.remaining <= 0) return { status: 'instructionRequired' };
+        const id = randomUUID();
+        runtime.workFieldClarification = {
+          id,
+          expiresAt: Date.now() + workTurnLifetime,
+          field,
+          action: structuredClone(action),
+          source: continuation?.source ?? turn.text,
+          pinned: ref,
+          remaining: continuation?.remaining ?? 2,
+          targetRevision:
+            continuation?.targetRevision ?? (this.usesActiveDefault(action) ? turn.targetRevision : undefined),
+        };
+        return { status: 'instructionRequired', clarification: { id, field } };
+      };
+      if (action.targetUnresolved || (action.name === 'focusWorkThread' && target.kind === 'current'))
+        return stage('thread');
+      const pinned = pinTarget(
+        this.runtimeLease(runtime),
+        continuation?.pinned ? { kind: 'pinned', ref: continuation.pinned, project: action.project } : target,
+        action.name === 'restoreWorkThread' || action.name === 'deleteWorkThread',
+      );
+      if (typeof pinned === 'string') return !proven && pinned !== 'ambiguous' ? stage('thread') : { status: pinned };
+      if (action.name === 'renameWorkThread' && !action.title) return stage('title', pinned);
+      if ((action.name === 'moveWorkThreadIntoWorktree' || action.name === 'createWorktreeBranch') && !action.branch)
+        return stage('branch', pinned);
+      const selected = { kind: 'pinned' as const, ref: pinned, project: action.project };
+      switch (action.name) {
+        case 'renameWorkThread':
+          return { op: 'rename', target: selected, title: action.title! };
+        case 'focusWorkThread':
+          return { op: 'focus', target: selected };
+        case 'forkWorkThread':
+          return { op: 'fork', target: selected };
+        case 'cloneWorkThread':
+          return { op: 'clone', target: selected };
+        case 'restoreWorkThread':
+          return { op: 'restore', target: selected };
+      }
+      if (!this.confirmedActions) return { status: 'unavailable' };
+      switch (action.name) {
+        case 'archiveWorkThread':
+          return { op: 'archive', threadRef: pinned, disposition: action.disposition ?? 'keep' };
+        case 'deleteWorkThread':
+          return { op: 'delete', threadRef: pinned, disposition: action.disposition ?? 'keep' };
+        case 'syncWorktree':
+          return { op: 'sync', threadRef: pinned, strategy: action.strategy ?? 'merge' };
+        case 'mergeWorktree':
+          return { op: 'merge', threadRef: pinned };
+        case 'moveWorkThreadIntoWorktree':
+          return { op: 'move', threadRef: pinned, branch: action.branch! };
+        case 'createWorktreeBranch':
+          return { op: 'branch', threadRef: pinned, branch: action.branch! };
+        case 'handOffWorkThreadToLocal':
+          return { op: 'handoff', threadRef: pinned };
+      }
+      return { status: 'unavailable' };
+    }
+    const stageProposal = (ref: ThreadRef, text: string, targetRevision?: string): VoiceProfileWorkActionResult => {
+      const row = this.threads?.get(ref.threadId);
+      const workspace = row && this.projects.listWorkspaces().find(({ cwd }) => cwd === row.cwd);
+      if (
+        !row ||
+        !workspace ||
+        row.archived ||
+        Buffer.byteLength(text) > 1000 ||
+        this.workDisplayText(runtime, text, 1000) !== text ||
+        this.hasSecret(runtime, [row.title, workspace.name])
+      )
+        return { status: 'instructionRequired' };
+      const id = randomUUID();
+      runtime.workClarification = {
+        id,
+        expiresAt: Date.now() + workTurnLifetime,
+        field: 'send',
+        target: ref,
+        text,
+        project: row.cwd,
+        targetRevision,
+      };
+      return {
+        status: 'confirmationRequired',
+        clarification: { id, field: 'send' },
+        sendProposal: {
+          threadTitle: this.workDisplayText(runtime, row.title || 'Work thread', 200),
+          projectName: this.workDisplayText(runtime, workspace.name, 200),
+          text,
+        },
+      };
+    };
+    if (action.clarificationId) {
+      if (action.reference || (action.project !== undefined && action.project !== pending?.project))
+        return { status: 'instructionRequired' };
+      if (pending?.id !== action.clarificationId || pending.next !== turn.identity || pending.expiresAt <= Date.now())
+        return { status: 'unavailable' };
+      if (
+        pending.targetRevision !== undefined &&
+        pending.targetRevision !== this.routing.currentTargetRevision(runtime.authority.session.voiceChatRef)
+      )
+        return { status: 'conflict' };
+      if (
+        pending.field === 'text' &&
+        !action.targetRef &&
+        !action.targetUnresolved &&
+        action.text &&
+        (realtime || turn.text.includes(action.text))
+      ) {
+        if (action.propose) return stageProposal(pending.target, action.text, pending.targetRevision);
+        return {
+          op: 'send',
+          target: { kind: 'pinned', ref: pending.target, project: pending.project },
+          text: action.text,
+        };
+      }
+      if (pending.field === 'thread' && proven && (action.text === undefined || action.text === pending.text)) {
+        if (action.propose || pending.propose) return stageProposal(proven.ref, pending.text, pending.targetRevision);
+        return { op: 'send', target: { ...target, project: pending.project }, text: pending.text };
+      }
+      return { status: 'instructionRequired' };
+    }
+    const referenced =
+      action.reference &&
+      action.text &&
+      turn.text.includes(action.reference) &&
+      turn.previousText?.includes(action.text) &&
+      !this.hasSecret(runtime, turn.previousText);
+    if (
+      !realtime &&
+      !earlier &&
+      (action.reference ? !referenced : action.text && !containsSeparateSpans(turn.text, evidence, action.text))
+    )
+      return { status: 'instructionRequired' };
+    if (
+      this.usesActiveDefault(action) &&
+      turn.targetRevision !== this.routing.currentTargetRevision(runtime.authority.session.voiceChatRef)
+    )
+      return { status: 'conflict' };
+    const pinned = action.targetUnresolved ? 'unavailable' : pinTarget(this.runtimeLease(runtime), target);
+    if (typeof pinned !== 'string') {
+      if (action.text) {
+        if (action.propose)
+          return stageProposal(pinned, action.text, this.usesActiveDefault(action) ? turn.targetRevision : undefined);
+        return { op: 'send', target: { kind: 'pinned', ref: pinned, project: action.project }, text: action.text };
+      }
+      runtime.workClarification = {
+        id: randomUUID(),
+        expiresAt: Date.now() + workTurnLifetime,
+        field: 'text',
+        target: pinned,
+        project: action.project,
+        targetRevision: this.usesActiveDefault(action) ? turn.targetRevision : undefined,
+      };
+    } else if (action.text && !proven) {
+      runtime.workClarification = {
+        id: randomUUID(),
+        expiresAt: Date.now() + workTurnLifetime,
+        field: 'thread',
+        text: action.text,
+        propose: action.propose,
+        project: action.project,
+        targetRevision: this.usesActiveDefault(action) ? turn.targetRevision : undefined,
+      };
+    } else {
+      return { status: pinned };
+    }
+    return {
+      status: pinned === 'ambiguous' ? 'ambiguous' : 'instructionRequired',
+      clarification: { id: runtime.workClarification.id, field: runtime.workClarification.field },
+    };
+  }
+
+  private workEventAccess(runtime: Runtime): VoiceWorkEventAccess {
+    const assertCurrent = () => {
+      this.assertRuntime(runtime);
+      this.assertAudioRuntime(runtime);
+    };
+    const canReadTarget = (ref: ThreadRef) =>
+      !!this.deliveryHost?.ownsWorkTarget(ref) &&
+      !!this.threads?.get(ref.threadId) &&
+      !this.threads.get(ref.threadId)?.archived;
+    return {
+      source: runtime.authority.session.voiceChatRef,
+      assertCurrent,
+      canReadTarget,
+      assertAccess: ({ threadRef }) => {
+        assertCurrent();
+        if (!canReadTarget(threadRef)) throw new VoiceWriteRejected('stale');
+        return true;
+      },
+    };
+  }
+
+  private workEventView(runtime: Runtime, event: VoiceWorkEvent): VoiceProfileWorkEvent {
+    const result = event.result;
+    const title = this.workDisplayText(
+      runtime,
+      this.threads?.get(result.threadRef.threadId)?.title || 'Work thread',
+      200,
+    );
+    const feedback: VoiceProfileWorkFeedback =
+      result.status === 'inputNeeded'
+        ? {
+            status: 'inputNeeded',
+            threadRef: result.threadRef,
+            title,
+            questions: result.questions.map((question, index) => ({
+              number: index + 1,
+              questionId: event.questions.find((q) => q.interruptId === question.interruptId)!.questionId,
+              pending: this.agui?.isTrackedWorkQuestionPending(result, question.interruptId) ?? false,
+              text: this.workDisplayText(runtime, question.text, 500),
+              ...(question.answer.type === 'select'
+                ? { options: question.answer.options.map((option) => this.workDisplayText(runtime, option, 120)) }
+                : {}),
+            })),
+          }
+        : {
+            status: result.status,
+            threadRef: result.threadRef,
+            title,
+            summary: this.workDisplayText(runtime, result.summary, 500),
+          };
+    return {
+      eventId: event.eventId,
+      sequence: event.sequence,
+      feedback,
+      accepted: event.accepted,
+      presented: event.presented,
+      ...(event.decision ? { decision: event.decision } : {}),
+    };
+  }
+
+  private workQuestionCandidates(runtime: Runtime) {
+    const questions =
+      this.workEvents
+        ?.activeQuestions(
+          this.workEventAccess(runtime),
+          (ref, interruptId) => this.agui?.isTrackedWorkQuestionPending(ref, interruptId) ?? false,
+        )
+        .map((question) => ({
+          questionId: question.questionId,
+          title: this.workDisplayText(
+            runtime,
+            this.threads?.get(question.threadRef.threadId)?.title || 'Work thread',
+            200,
+          ),
+          text: this.workDisplayText(runtime, question.text, 500),
+          ...(question.answer.type === 'select'
+            ? { options: question.answer.options.map((option) => this.workDisplayText(runtime, option, 120)) }
+            : {}),
+        })) ?? [];
+    return questions.length <= 12 ? { questions, complete: true } : { questions: [], complete: false };
+  }
+
+  private workEventRequest(runtime: Runtime, request: VoiceProfileWorkEventsRequest): VoiceProfileWorkEventsResult {
+    if (request.op === 'activeTarget') {
+      this.assertRuntime(runtime);
+      this.assertAudioRuntime(runtime);
+      const ref = this.routing.currentLocalTarget(runtime.authority.session.voiceChatRef);
+      if (!ref || this.hasSecret(runtime, ref)) return { targetRef: null };
+      this.rememberWorkTarget(runtime, ref);
+      return { targetRef: ref };
+    }
+    if (!this.workEvents) return { accepted: false };
+    const access = this.workEventAccess(runtime);
+    if (request.op === 'questions') return this.workQuestionCandidates(runtime);
+    if (request.op === 'list')
+      return { events: this.workEvents.list(access, request).map((event) => this.workEventView(runtime, event)) };
+    if (request.op === 'accept') {
+      const accepted = this.workEvents.accept(access, request.eventId);
+      const flight = this.workEventInFlight.get(runtime);
+      if (accepted && flight?.eventId === request.eventId) {
+        this.workEventCursor.set(runtime, flight.sequence);
+        this.workEventInFlight.delete(runtime);
+        queueMicrotask(() => this.replayWorkEvents(runtime));
+      }
+      return { accepted };
+    }
+    if (request.op === 'presented') return { accepted: this.workEvents.presented(access, request.eventId) };
+    if (
+      request.speech &&
+      (this.hasSecret(runtime, request.speech) ||
+        this.workDisplayText(runtime, request.speech, 1500) !== request.speech)
+    )
+      return { accepted: false };
+    return {
+      accepted: this.workEvents.decide(access, request.eventId, {
+        relevance: request.relevance,
+        ...(request.speech ? { speech: request.speech } : {}),
+      }),
+    };
+  }
+
+  private replayWorkEvents(runtime: Runtime): void {
+    if (!this.workEvents || !runtime.adapter?.workEvent || this.workEventInFlight.has(runtime)) return;
+    try {
+      const context = runtime.workContext.map(({ role, text }) => ({
+        role,
+        text: this.workDisplayText(runtime, text, 1000),
+      }));
+      for (const event of this.workEvents.list(this.workEventAccess(runtime), {
+        pendingOnly: true,
+        afterSequence: this.workEventCursor.get(runtime),
+        limit: 1,
+      })) {
+        const flight = { eventId: event.eventId, sequence: event.sequence };
+        this.workEventInFlight.set(runtime, flight);
+        void runtime.adapter.workEvent(this.workEventView(runtime, event), context).catch(() => {
+          if (this.workEventInFlight.get(runtime) === flight) this.workEventInFlight.delete(runtime);
         });
       }
+    } catch {
+      /* A later authenticated reconnect can replay undecided events. */
     }
   }
 
-  private ownsWorkResult(runtime: Runtime, result: TrackedWorkRunRef): boolean {
-    try {
-      this.assertRuntime(runtime);
-      this.assertAudioRuntime(runtime);
-      if (!this.deliveryHost?.ownsWorkTarget(result.threadRef)) return false;
-      return !!this.workDelivery?.readVoiceSender(
-        runtime.authority.session.voiceChatRef,
-        result.requestId,
-        ({ threadRef }) => {
-          if (threadRef.instanceId !== result.threadRef.instanceId || threadRef.threadId !== result.threadRef.threadId)
-            throw new VoiceWriteRejected('stale');
-          return true;
-        },
-        runtime.authority.session,
-      );
-    } catch {
-      return false;
-    }
-  }
-
-  private publishWorkFeedback(runtime: Runtime, feedback: VoiceProfileWorkFeedback): void {
-    try {
-      this.assertRuntime(runtime);
-      this.assertAudioRuntime(runtime);
-      const parsed = VoiceProfileWorkFeedbackSchema.safeParse(feedback);
-      if (parsed.success && !this.hasSecret(runtime, parsed.data)) {
-        const context =
-          parsed.data.status === 'completed'
-            ? runtime.workContext.flatMap(({ role, text }) => {
-                const safe = this.workDisplayText(runtime, text, 300);
-                return safe && !this.hasSecret(runtime, safe) ? [{ role, text: safe }] : [];
-              })
-            : undefined;
-        void runtime.adapter?.workFeedback?.(parsed.data, context).catch(() => undefined);
-      }
-    } catch {
-      // Feedback is only admissible while the originating conversation owns the live surface.
-    }
+  private routeWorkResult(_result: TrackedWorkResult): void {
+    for (const runtime of this.runtimes.values()) this.replayWorkEvents(runtime);
   }
 
   private rememberWorkContext(runtime: Runtime, role: 'user' | 'assistant', text: string): void {
-    const safe = this.workDisplayText(runtime, text, 300);
+    const safe = this.workDisplayText(runtime, text, 1000);
     if (!safe || this.hasSecret(runtime, safe)) return;
-    if (runtime.workContext.length === 4) runtime.workContext.shift();
+    if (runtime.workContext.length === 12) runtime.workContext.shift();
     runtime.workContext.push({ role, text: safe });
+    while (Buffer.byteLength(JSON.stringify(runtime.workContext), 'utf8') > 12 * 1024) runtime.workContext.shift();
   }
 
   private hasSecret(runtime: Runtime, value: unknown): boolean {
@@ -882,8 +1811,45 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
+  private usesActiveDefault(action: VoiceProfileWorkAction): boolean {
+    switch (action.name) {
+      case 'createWorkThread':
+      case 'focusWorkThread':
+      case 'resolveCreatedThreadActivation':
+      case 'resolveProposedSend':
+      case 'confirmWorkAction':
+      case 'cancelWorkAction':
+      case 'answerWorkQuestion':
+        return false;
+      default:
+        return !action.thread && !action.targetRef && !action.targetUnresolved && !action.clarificationId;
+    }
+  }
+
+  private workTargetKey(ref: ThreadRef): string {
+    return JSON.stringify([ref.instanceId, ref.threadId]);
+  }
+
+  private rememberWorkTarget(runtime: Runtime, ref: ThreadRef): void {
+    if (ref.instanceId !== runtime.authority.session.voiceChatRef.instanceId) return;
+    const key = this.workTargetKey(ref);
+    runtime.provenWorkTargets.delete(key);
+    runtime.provenWorkTargets.set(key, {
+      ref: { instanceId: ref.instanceId, threadId: ref.threadId },
+      expiresAt: Date.now() + 120_000,
+    });
+    if (runtime.provenWorkTargets.size > 256)
+      runtime.provenWorkTargets.delete(runtime.provenWorkTargets.keys().next().value!);
+  }
+
   private async readWork(runtime: Runtime, value: Parameters<VoiceLiveHost['readWork']>[0]) {
-    const call = VoiceProfileWorkReadCallSchema.parse(value);
+    const profileCall = VoiceProfileWorkReadCallSchema.parse(value);
+    const includeArchived = profileCall.op === 'findChats' && profileCall.params.includeArchived === true;
+    const call =
+      profileCall.op === 'findChats'
+        ? { ...profileCall, params: { ...profileCall.params, includeArchived: undefined } }
+        : profileCall;
+    if (call.op === 'findChats') delete call.params.includeArchived;
     const failure = (code: 'INVALID_ARGUMENT' | 'INSTANCE_UNAVAILABLE' | 'ACCESS_DENIED') =>
       VoiceProfileWorkReadReplySchema.parse({
         v: 1,
@@ -903,10 +1869,18 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
     const { session, surfaceId } = runtime.authority;
     let assertPeer: (() => void) | undefined;
     try {
+      if (
+        includeArchived &&
+        call.op === 'findChats' &&
+        (call.params.instanceId ?? call.params.projectRef?.instanceId ?? session.voiceChatRef.instanceId) !==
+          session.voiceChatRef.instanceId
+      )
+        return () => failure('INVALID_ARGUMENT');
       const reply = await this.routing.execute(call, {
         source: session.voiceChatRef,
         principalId: `voice:${session.sessionId}`,
-        connectionId: JSON.stringify([surfaceId, session.sessionId, session.generation]),
+        connectionId: JSON.stringify([surfaceId, session.sessionId, session.generation, includeArchived]),
+        includeArchivedWork: includeArchived,
         allowRemote: true,
         assertCurrent,
         remote: (owner, request) => {
@@ -932,7 +1906,48 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
         } catch {
           return failure('ACCESS_DENIED');
         }
-        return hasSecret(reply) ? failure('INSTANCE_UNAVAILABLE') : VoiceProfileWorkReadReplySchema.parse(reply);
+        if (hasSecret(reply)) return failure('INSTANCE_UNAVAILABLE');
+        const enriched =
+          reply.ok && call.op === 'findChats' && 'items' in reply.result
+            ? {
+                ...reply,
+                result: {
+                  ...reply.result,
+                  items: reply.result.items.map((item) => {
+                    if (
+                      !('chatRef' in item) ||
+                      item.chatRef.type !== 'work' ||
+                      item.chatRef.instanceId !== session.voiceChatRef.instanceId
+                    )
+                      return item;
+                    const row = this.threads?.get(item.chatRef.threadId);
+                    const lastUsed = row && Math.max(row.updatedAt, row.lastOpenedAt ?? 0);
+                    return row
+                      ? {
+                          ...item,
+                          ...(lastUsed ? { lastUsedAt: new Date(lastUsed).toISOString() } : {}),
+                          ...(includeArchived ? { archived: row.archived } : {}),
+                        }
+                      : item;
+                  }),
+                },
+              }
+            : reply;
+        const validated = VoiceProfileWorkReadReplySchema.safeParse(enriched);
+        const checked = validated.success ? validated.data : VoiceProfileWorkReadReplySchema.parse(reply);
+        if (checked.ok && call.op === 'findChats' && 'items' in checked.result) {
+          for (const item of checked.result.items) {
+            if ('chatRef' in item && item.chatRef.type === 'work') this.rememberWorkTarget(runtime, item.chatRef);
+          }
+        }
+        if (
+          checked.ok &&
+          call.op === 'getChatStatus' &&
+          'chatRef' in checked.result &&
+          checked.result.chatRef.type === 'work'
+        )
+          this.rememberWorkTarget(runtime, checked.result.chatRef);
+        return checked;
       };
     } finally {
       unlisten();
@@ -1124,6 +2139,8 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
   private fence(runtime: Runtime): void {
     if (runtime.fenced) return;
     runtime.fenced = true;
+    runtime.debug?.finish();
+    runtime.captions.close();
     this.revoke(runtime);
     runtime.secrets.clear();
     runtime.checkpoint?.release();
@@ -1182,6 +2199,26 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
       return this.failure(schema, callId, error.code === 'ID_CONFLICT' ? 'ID_CONFLICT' : 'STATE_INCOMPATIBLE');
     throw error;
   }
+}
+
+function usesRealtimeWorkActions(runtime: Runtime): boolean {
+  return runtime.config.pluginId === 'pipecat' && runtime.config.profileId === 'openai-realtime';
+}
+
+function containsSeparateSpans(text: string, first: string, second: string): boolean {
+  const firstStart = text.indexOf(first);
+  const secondStart = text.indexOf(second);
+  return (
+    firstStart >= 0 &&
+    secondStart >= 0 &&
+    (firstStart + first.length <= text.lastIndexOf(second) || secondStart + second.length <= text.lastIndexOf(first))
+  );
+}
+
+function containsWorkName(text: string, name: string): boolean {
+  if (!name || name !== name.trim()) return false;
+  const escaped = name.normalize('NFC').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(?<![\\p{L}\\p{N}\\p{M}_])${escaped}(?![\\p{L}\\p{N}\\p{M}_])`, 'u').test(text.normalize('NFC'));
 }
 
 function delay(milliseconds: number) {

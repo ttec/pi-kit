@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { VoiceModelMetadata } from '@pi-kit/protocol';
+import type { VoiceModelMetadata, VoicePluginConfigCandidate, VoicePluginConfigValues } from '@pi-kit/protocol';
 import { modularLanguages, modularModels, modularProvider, modularVoices } from './config-options';
 
 const profileId = 'modular';
@@ -39,9 +39,10 @@ export const modularConfigSchema = z
   })
   .meta({ id: 'PipecatModularConfig' });
 
-export function normalizeModularConfig(input: unknown): z.infer<typeof modularConfigSchema> {
+export function normalizeModularConfig(input: unknown, uiLanguage = 'en'): z.infer<typeof modularConfigSchema> {
   const candidate = modularCandidateSchema.parse(input);
   const fixed = candidate.fixedConfig;
+  const fallbackLanguage = mutableConfig.shape.language.safeParse(uiLanguage);
   const provider = { service: modularProvider, credentialSlot: modularProvider } as const;
   return {
     profileId,
@@ -51,7 +52,7 @@ export function normalizeModularConfig(input: unknown): z.infer<typeof modularCo
       tts: { ...provider, model: fixed?.tts?.model ?? modularModels.tts[0] },
     },
     mutableConfig: {
-      language: candidate.mutableConfig?.language ?? modularLanguages[0],
+      language: candidate.mutableConfig?.language ?? fallbackLanguage.data ?? modularLanguages[0],
       voice: candidate.mutableConfig?.voice ?? modularVoices[0],
     },
   };
@@ -61,7 +62,19 @@ export const modularProfileValidator = {
   profileId,
   configSchemaVersion,
   secretSlots: [modularProvider],
-  normalize: normalizeModularConfig,
+  requiredSecretSlots: [modularProvider],
+  builtInDefaults: () => ({ profileId: profileId }),
+  projectDefaults(
+    candidate: VoicePluginConfigCandidate,
+    canonical: VoicePluginConfigValues,
+  ): VoicePluginConfigCandidate {
+    if (candidate.mutableConfig?.language) return canonical;
+    const voice = candidate.mutableConfig?.voice;
+    return { ...canonical, mutableConfig: voice ? { voice } : {} };
+  },
+  normalize(candidate: VoicePluginConfigCandidate, _status: unknown, context: { uiLanguage: string }) {
+    return normalizeModularConfig(candidate, context.uiLanguage);
+  },
   canonicalSchema: modularConfigSchema,
   modelMetadata(values: unknown): VoiceModelMetadata | undefined {
     const saved = fixedConfig.safeParse(values);

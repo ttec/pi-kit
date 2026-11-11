@@ -61,6 +61,19 @@ export class VoiceWorkDelivery implements OnModuleDestroy {
     private readonly sessions: VoiceSessionRepository,
   ) {}
 
+  availabilityError(): VoiceContextFreeError | undefined {
+    const capability = this.host.capability();
+    if (capability.state === 'ready') return undefined;
+    return {
+      code: 'INSTANCE_UNAVAILABLE',
+      message:
+        capability.state === 'unsupported' && capability.reason === 'notConfigured'
+          ? 'Tracked work delivery is not configured for this data directory. Complete local work-delivery setup before sending.'
+          : 'Tracked work delivery is currently unavailable for this data directory.',
+      recovery: 'none',
+    };
+  }
+
   selectedProposalTarget(source: VoiceChatRef): VoiceWorkProposal['target'] | undefined {
     if (this.host.capability().state !== 'ready') return undefined;
     const selected = this.assignments.current(source)?.chat;
@@ -86,6 +99,9 @@ export class VoiceWorkDelivery implements OnModuleDestroy {
     approvedTarget?: ThreadRef,
   ): Promise<SendChatMessageReply> {
     try {
+      const unavailable = this.availabilityError();
+      if (unavailable)
+        return SendChatMessageReplySchema.parse({ v: 1, callId: call.callId, ok: false, error: unavailable });
       this.host.assertAvailable();
       const access = this.authorize(lease, signal);
       const { requestId, target: selectedTarget, text, delivery, retryConfirmation } = call.params;

@@ -14,6 +14,7 @@ import audioContract from '../../../../../../../doc/voice/contracts/v1/c-a.schem
 // eslint-disable-next-line @nx/enforce-module-boundaries -- The published connection fixture is generated JSON outside Nx projects.
 import fixtures from '../../../../../../../doc/voice/contracts/v1/fixtures.json';
 import { VoiceSurfaceCapture } from '../voice-surface-capture';
+import { playbackBufferMonitor } from './playback-buffer-monitor';
 import { BrowserVoiceAudio, type VoiceAudioTransport, type VoiceAudioTransportEvents } from './voice-audio-adapter';
 
 const initial = VoiceAudioConnectionSchema.parse(
@@ -103,7 +104,7 @@ function webAudio() {
   });
   const devices = Object.assign(new EventTarget(), { getUserMedia });
   const connectable = () => ({ connect: vi.fn(), disconnect: vi.fn() });
-  const bufferSource = () => ({ ...connectable(), start: vi.fn(), stop: vi.fn() });
+  const bufferSource = () => ({ ...connectable(), start: vi.fn(), stop: vi.fn(), playbackRate: { value: 1 } });
   class MockContext {
     destination = {};
     currentTime = 0;
@@ -185,6 +186,54 @@ function setup(available = true) {
 }
 
 describe('browser voice audio lifecycle', () => {
+  it('reports capture readiness only after a real microphone block on the admitted connection', async () => {
+    const f = setup();
+    await f.adapter.start(session);
+    expect(f.state).toHaveBeenLastCalledWith(expect.objectContaining({ phase: 'active', captureReady: false }));
+    const [tap] = f.nodes;
+    f.streams[0].track.muted = true;
+    tap.block();
+    expect(f.state).toHaveBeenLastCalledWith(expect.objectContaining({ captureReady: false }));
+    f.streams[0].track.muted = false;
+    tap.block(block, block * 2);
+    expect(f.state).toHaveBeenLastCalledWith(expect.objectContaining({ captureReady: true }));
+    const publications = f.state.mock.calls.length;
+    tap.block(block, block * 3);
+    expect(f.state).toHaveBeenCalledTimes(publications);
+    f.adapter.setMicMuted(true);
+    expect(f.state).toHaveBeenLastCalledWith(expect.objectContaining({ captureReady: false }));
+    f.adapter.close();
+  });
+
+  it('plays local cues on the output context and holds only that context for a confirmed end cue', async () => {
+    vi.useFakeTimers();
+    const f = setup();
+    await f.adapter.start(session);
+    f.adapter.playCue('ready');
+    expect(f.sources[0].connect).toHaveBeenCalledWith(f.contexts[0].destination);
+    expect(f.sources[0].start).toHaveBeenCalledOnce();
+    expect(f.link.write).not.toHaveBeenCalled();
+    f.adapter.setPlaybackMuted(true);
+    f.adapter.playCue('mute');
+    expect(f.sources[0].stop).toHaveBeenCalledOnce();
+    expect(f.sources).toHaveLength(1);
+    f.adapter.setPlaybackMuted(false);
+
+    const flushed = f.adapter.flushCapture();
+    f.nodes[0].finish();
+    await expect(flushed).resolves.toBe(true);
+    const finish = f.adapter.takeEndCue();
+    f.adapter.close();
+    expect(f.streams[0].track.stop).toHaveBeenCalledOnce();
+    expect(f.link.close).toHaveBeenCalledOnce();
+    expect(f.contexts[0].close).not.toHaveBeenCalled();
+    expect(f.sources).toHaveLength(1);
+    finish?.(true);
+    expect(f.sources[1].start).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(f.contexts[0].close).toHaveBeenCalledOnce();
+  });
+
   it('borrows one live reservation across real adapter reconnect and retires only its own claim', async () => {
     const browser = webAudio();
     const surface = new VoiceSurfaceCapture();
@@ -357,6 +406,19 @@ describe('browser voice audio lifecycle', () => {
         captureRates: { contextHz: 48_000, deviceHz: 48_000 },
       }),
     );
+  });
+
+  it('reports the current output and separates connection loss from a playback underrun', async () => {
+    const fixture = setup();
+    await fixture.adapter.start(session);
+    const underruns = playbackBufferMonitor.snapshot().underruns;
+    fixture.playback(0, 0, 1440);
+    expect(playbackBufferMonitor.snapshot()).toMatchObject({ phase: 'playing', targetMs: 60 });
+    fixture.contexts[0].currentTime = 0.08;
+    fixture.close();
+    expect(playbackBufferMonitor.snapshot()).toMatchObject({ phase: 'connection-lost', underruns });
+    fixture.adapter.close();
+    expect(playbackBufferMonitor.snapshot()).toMatchObject({ phase: 'idle', underruns });
   });
 
   it('mutes immediately on request and activates only the backend playback epoch, without skipping a wire sequence', async () => {
@@ -638,7 +700,7 @@ describe('browser voice audio lifecycle', () => {
         wire.playback(sequence, sequence * 2400, 2400);
       }
       await vi.advanceTimersByTimeAsync(20);
-      wire.playback(20, 48_000, 1);
+      wire.playback(20, 48_000, 480);
       await vi.advanceTimersByTimeAsync(0);
       expect(wire.link.write.mock.calls[0][0]).toEqual([
         { kind: 'audioDiscontinuity', code: 'AUDIO_DISCONTINUITY', direction: 'playback', streamEpoch: 0 },
@@ -648,7 +710,7 @@ describe('browser voice audio lifecycle', () => {
       wire = transport(`44444444-4444-4444-8444-44444444444${index}`);
       fixture.connect.mockResolvedValueOnce(wire.link);
       await fixture.adapter.reconnect();
-      previous.playback(21, 48_001, 2400);
+      previous.playback(21, 48_480, 2400);
       expect(fixture.sources).toHaveLength(20 * (index + 1));
     }
     expect(fixture.sources.every(({ stop }) => stop.mock.calls.length === 1)).toBe(true);

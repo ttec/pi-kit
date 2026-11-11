@@ -116,9 +116,9 @@ export class ThreadsService implements OnApplicationBootstrap, OnModuleDestroy {
   }
 
   /** Projected owner status for voice discovery, without opening a thread or touching its activity. */
-  voiceWorkChats(workspace?: string) {
+  voiceWorkChats(workspace?: string, includeArchived = false) {
     const lookups = this.status.lookups();
-    return this.threads.list({ cwd: workspace }).map((row) => this.voiceWorkChatView(row, lookups));
+    return this.threads.list({ cwd: workspace, includeArchived }).map((row) => this.voiceWorkChatView(row, lookups));
   }
 
   voiceWorkChat(threadId: string) {

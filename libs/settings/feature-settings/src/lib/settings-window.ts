@@ -23,6 +23,7 @@ import { KeybindingsSection } from '@pi-kit/settings/feature-keybindings';
 import { ModelsSection, ProvidersSection } from '@pi-kit/settings/feature-providers';
 import { ProjectsSection } from '@pi-kit/settings/feature-projects-trust';
 import { VoiceSection } from './voice-section';
+import { VoiceThreadsSection } from './voice-threads-section';
 import { RemoteAccessSection } from './remote-access-section';
 import { EnvironmentPeersSection } from './environment-peers-section';
 import { EnvironmentSection } from './environment-section';
@@ -57,6 +58,7 @@ import { ComputerUseSection } from './computer-use-section';
     ProjectsSection,
     ProvidersSection,
     VoiceSection,
+    VoiceThreadsSection,
     TranslocoPipe,
   ],
   template: `
@@ -229,6 +231,9 @@ import { ComputerUseSection } from './computer-use-section';
                   @case ('advanced') {
                     <pk-advanced-section />
                   }
+                  @case ('voice-threads') {
+                    <pk-voice-threads-section />
+                  }
                   @case ('voice') {
                     <pk-voice-section />
                   }
@@ -296,7 +301,9 @@ export class SettingsWindow {
   }
 
   protected icon(id: SettingsSectionId): PkIconName {
-    return id === 'remote-access' ? 'settings-mcp' : `settings-${id}`;
+    if (id === 'remote-access') return 'settings-mcp';
+    if (id === 'voice-threads') return 'settings-voice';
+    return `settings-${id}`;
   }
 
   protected sectionsOf(group: string): SettingsSection[] {

@@ -17,7 +17,7 @@ const connection = {
 const runtime = { executable: process.execPath, pluginDir: process.cwd() };
 
 function fixture(script: string, options: { paired?: boolean; response?: typeof connection; timeout?: number } = {}) {
-  const launch = vi.fn(() => spawn(process.execPath, ['-e', script], { stdio: ['pipe', 'pipe', 'ignore'] }));
+  const launch = vi.fn(() => spawn(process.execPath, ['-e', script], { stdio: ['pipe', 'pipe', 'pipe'] }));
   const request = vi.fn<typeof fetch>(async (url) =>
     Response.json(
       String(url).endsWith('/list')
@@ -27,13 +27,36 @@ function fixture(script: string, options: { paired?: boolean; response?: typeof 
   );
   const owner = new ManagedPipecat(launch, request, options.timeout ?? 5000);
   const status = vi.fn();
-  return { owner, launch, request, status, start: () => owner.start(runtime, endpoint, 'app://pi-kit', status) };
+  const diagnostic = vi.fn();
+  return {
+    owner,
+    launch,
+    request,
+    status,
+    diagnostic,
+    start: () => owner.start(runtime, endpoint, 'app://pi-kit', status, diagnostic),
+  };
 }
 
 const emitsPairing = `console.log(${JSON.stringify(JSON.stringify(pairing))});`;
 const exitsOnEof = 'process.stdin.on("end", () => process.exit(0)); process.stdin.resume();';
 
 describe('managed Pipecat', () => {
+  it('forwards only fixed work-action diagnostics from the child', async () => {
+    const valid = 'PI_KIT_WORK_ACTION gpt-live selected resolveWorkRequest';
+    const binding = 'PI_KIT_WORK_ACTION gpt-live bindingCrossedTurn -';
+    const f = fixture(
+      emitsPairing +
+        `process.stderr.write(${JSON.stringify(`provider transcript\n${valid} private argument\n${'x'.repeat(256)}\n${valid}\n${binding}\n`)});` +
+        exitsOnEof,
+    );
+    try {
+      await f.start();
+      await vi.waitFor(() => expect(f.diagnostic.mock.calls).toEqual([[valid], [binding]]));
+    } finally {
+      await f.owner.stop();
+    }
+  });
   it('pairs through the authenticated backend and stops only its own child on EOF', async () => {
     const f = fixture(emitsPairing + exitsOnEof);
     try {

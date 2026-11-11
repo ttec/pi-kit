@@ -19,6 +19,7 @@ export type SettingsSectionId =
   | 'attendant'
   | 'advanced'
   | 'voice'
+  | 'voice-threads'
   | 'computer-use'
   | 'remote-access';
 export type SettingsNavGroup = 'App' | 'pi' | 'Workspace';
@@ -129,6 +130,13 @@ export const settingsSections = (translate: Translate): readonly SettingsSection
     desktopOnly: true,
   },
   {
+    id: 'voice-threads',
+    label: translate('settings.voiceThreads.title'),
+    group: 'App',
+    intro: translate('settings.voiceThreads.intro'),
+    desktopOnly: true,
+  },
+  {
     id: 'voice',
     label: translate('shared.catalog.voice'),
     group: 'App',
@@ -139,7 +147,7 @@ export const settingsSections = (translate: Translate): readonly SettingsSection
 
 export const SETTINGS_NAV_GROUPS: readonly SettingsNavGroup[] = ['App', 'pi', 'Workspace'];
 
-/** Where a setting lives: one of pi’s own files, pi-kit’s SQLite database, the folder’s `.pi/`, macOS itself (a privacy permission it grants the app), or the system's sign-in services. */
+/** Where a setting lives: one of piâ€™s own files, pi-kitâ€™s SQLite database, the folderâ€™s `.pi/`, macOS itself (a privacy permission it grants the app), or the system's sign-in services. */
 export type SettingsStorage = 'pi' | 'pi-kit' | 'project' | 'macos' | 'system';
 
 export interface SettingEntry {
@@ -850,6 +858,17 @@ export const settingsCatalog = (translate: Translate): readonly SettingEntry[] =
     keywords: 'redact mask secret token key pattern regex export share bug report privacy',
   },
 
+  {
+    id: 'voice-thread-profiles',
+    section: 'voice-threads',
+    group: translate('settings.voiceThreads.title'),
+    name: translate('shell.voiceSetup.editDefaults'),
+    description: translate('settings.voiceThreads.intro'),
+    storage: 'pi-kit',
+    keywords:
+      'voice thread profile defaults language model api key credential sprach profil standards sprache schlüssel',
+  },
+
   // ---- Voice
   {
     id: 'voice-engine',
@@ -1022,7 +1041,7 @@ export function storageTitle(translate: Translate, entry: Pick<SettingEntry, 'st
 }
 
 /**
- * The ids of the settings that match a search: every word of the query must occur in the setting’s name, description, group, keywords or section
+ * The ids of the settings that match a search: every word of the query must occur in the settingâ€™s name, description, group, keywords or section
  * title (case-insensitive). An empty query matches every setting.
  */
 export function searchSettings(

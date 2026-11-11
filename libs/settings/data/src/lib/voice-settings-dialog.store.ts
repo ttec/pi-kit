@@ -142,7 +142,15 @@ export const VoiceSettingsDialogStore = signalStore(
               if (!emit(result.type, result.payload)) throw new Error();
               patchState(store, {
                 phase: result.type === 'saved' ? 'saved' : 'ready',
-                error: result.type === 'saved' ? '' : language.t('settings.voiceEditor.saveFailed'),
+                error:
+                  result.type === 'saved'
+                    ? ''
+                    : language.t(
+                        result.type === 'validationFailed' &&
+                          result.payload.fieldErrors.some(({ code }) => code === 'REQUIRED_CREDENTIAL')
+                          ? 'settings.voiceEditor.requiredCredential'
+                          : 'settings.voiceEditor.saveFailed',
+                      ),
               });
             } catch {
               if (active()) {

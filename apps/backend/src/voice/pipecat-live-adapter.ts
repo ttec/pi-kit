@@ -6,7 +6,6 @@ import {
   type GetChatHistoryReply,
   type VoiceHostSessionEvent,
   type VoiceProfileHostMessage,
-  type VoiceProfileWorkFeedback,
   type VoiceProfileWorkContext,
   type VoiceSessionBootstrap,
 } from '@pi-kit/protocol';
@@ -27,7 +26,6 @@ export class PipecatLiveAdapter implements VoiceLiveAdapter {
     VOICE_PROFILE_LIMITS.historyCallBurst,
     VOICE_PROFILE_LIMITS.historyCallsPerSecond,
   );
-  private readonly proposalBudget = new AudioCredit(2, 1);
   private readonly receiveBudget = new AudioCredit(40, 20);
   private writes = Promise.resolve();
   private queued = 0;
@@ -71,7 +69,13 @@ export class PipecatLiveAdapter implements VoiceLiveAdapter {
     const { historySnapshot, state, ...metadata } = bootstrap;
     await this.send({ v: 1, kind: 'historySnapshot', page: historySnapshot });
     if (state) await this.send({ v: 1, kind: 'checkpointSnapshot', checkpoint: state });
-    await this.send({ v: 1, kind: 'start', ...metadata, credential });
+    await this.send({
+      v: 1,
+      kind: 'start',
+      ...metadata,
+      credential,
+      ...(this.host.voiceDebug ? { voiceDebug: true } : {}),
+    });
   }
 
   onHostEvent(event: VoiceHostSessionEvent): void {
@@ -85,9 +89,12 @@ export class PipecatLiveAdapter implements VoiceLiveAdapter {
     return this.request({ v: 1, kind: 'input', callId: randomUUID(), input }, 'applied');
   }
 
-  workFeedback(feedback: VoiceProfileWorkFeedback, context?: VoiceProfileWorkContext): Promise<void> {
+  workEvent(
+    event: Parameters<NonNullable<VoiceLiveAdapter['workEvent']>>[0],
+    context: VoiceProfileWorkContext,
+  ): Promise<void> {
     if (this.ending) return Promise.resolve();
-    return this.send({ v: 1, kind: 'workFeedback', feedback, ...(context?.length ? { context } : {}) });
+    return this.send({ v: 1, kind: 'workEvent', event, context });
   }
 
   flush(input: Parameters<VoiceLiveAdapter['flush']>[0]): Promise<unknown> {
@@ -130,11 +137,21 @@ export class PipecatLiveAdapter implements VoiceLiveAdapter {
 
   private receive(value: unknown): void {
     const message = VoiceProfileSidecarMessageSchema.parse(value);
+    if (message.kind === 'caption') {
+      this.host.caption?.(message.session, message.update);
+      return;
+    }
+    if (message.kind === 'debugStep') {
+      this.host.debugStep?.(message.session, message.turn, message.step);
+      return;
+    }
     this.host.assertCurrent(true);
     switch (message.kind) {
-      case 'workReadbackSent':
-        this.host.workReadbackSent?.(message.readbackId);
+      case 'workEvents': {
+        const result = this.host.workEvents?.(message.request) ?? { accepted: false };
+        void this.send({ v: 1, kind: 'workEventsReply', callId: message.callId, result });
         return;
+      }
       case 'microphoneFinal':
       case 'event': {
         if (message.event.type === 'inputApplied') throw new Error('Unsolicited profile input receipt.');
@@ -186,14 +203,17 @@ export class PipecatLiveAdapter implements VoiceLiveAdapter {
           },
         );
         return;
-      case 'proposeCurrentWork': {
-        if (this.ending || this.lifetime.signal.aborted) return;
-        const staged = this.proposalBudget.spend(1) && this.host.proposeCurrentWork(message.text);
-        void this.send({ v: 1, kind: 'workProposalReply', callId: message.callId, staged }).catch(() => {
-          if (!this.ending && !this.lifetime.signal.aborted) this.socket?.close();
-        });
+      case 'workAction':
+        this.read(
+          () =>
+            this.host.workAction?.(message.turn, message.action) ?? Promise.resolve({ status: 'unavailable' } as const),
+          (result) => ({ v: 1, kind: 'workActionReply', callId: message.callId, result }),
+          { v: 1, kind: 'workActionReply', callId: message.callId, result: { status: 'unavailable' } },
+        );
         return;
-      }
+      case 'workActionInterrupted':
+        this.host.interruptWorkTurn?.(message.turn);
+        return;
       case 'interrupt':
         if (!this.ending && this.bootstrap) this.audio.interruptProfile(this.bootstrap.session);
         return;

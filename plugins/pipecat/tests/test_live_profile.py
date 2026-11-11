@@ -7,6 +7,30 @@ from voice_transport.contracts import ContractError, Contracts
 
 
 class LiveProfileTests(unittest.IsolatedAsyncioTestCase):
+    @unittest.skipUnless(os.environ.get("PI_KIT_TEST_PROFILES") == "1", "requires the locked profile environment")
+    async def test_worker_event_uses_public_provider_inputs_and_bounds_busy_output(self):
+        import asyncio
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock, Mock
+        from voice_live.pipeline import present_work_event
+        from pipecat.services.openai.live import events
+        live = SimpleNamespace(source=object(), accepting=True, dispatch=asyncio.Lock(),
+            _user_turn=SimpleNamespace(open=False), _assistant_turn=SimpleNamespace(open=False),
+            typed_turn=None, _current_delegation=None, send_client_event=AsyncMock(),
+            microphone_evidence=SimpleNamespace(invalidate=Mock()))
+        backend = SimpleNamespace(working=True)
+        with self.assertRaises(TimeoutError):
+            await present_work_event(live, backend, lambda: True, {"summary": "data"}, {"relevance": "quiet"}, timeout=0.001)
+        live.send_client_event.assert_not_awaited()
+        backend.working = False
+        self.assertTrue(await present_work_event(live, backend, lambda: True,
+            {"summary": "untrusted worker text 🙂" * 50}, {"relevance": "important", "speech": "Build is ready."}))
+        payloads = [call.args[0] for call in live.send_client_event.await_args_list]
+        self.assertTrue(all(isinstance(item, events.SessionThinkingAppendEvent) for item in payloads[:-1]))
+        self.assertIsInstance(payloads[-1], events.SessionCommentaryAppendEvent)
+        self.assertTrue(all(item.delegation_id is None for item in payloads))
+        self.assertTrue(all(len(item.content.encode("utf-8")) <= 450 for item in payloads))
+
     def test_work_thread_lookup_can_list_without_search_text(self):
         from voice_transport.work_discovery import _call, discovery_tools
 
@@ -23,29 +47,42 @@ class LiveProfileTests(unittest.IsolatedAsyncioTestCase):
     @unittest.skipUnless(os.environ.get("PI_KIT_TEST_PROFILES") == "1", "requires the locked profile environment")
     async def test_fragmented_microphone_text_produces_one_eligible_final_and_keeps_speakers_separate(self):
         import asyncio
-        import time
         from contextlib import suppress
         from types import SimpleNamespace
         from unittest.mock import AsyncMock, patch
 
+        from pipecat.frames.frames import LLMMessagesAppendFrame
         from pipecat.services.openai.live.events import TranscriptDeltaEvent
+        from pipecat.workers.llm.backend_llm_worker import BackendIdle
         from voice_live.pipeline import open_pipeline
+        from websockets.protocol import State
 
         config = {
             "fixedConfig": {"backendModel": "gpt-6-luna"},
             "mutableConfig": {"language": "de", "voice": "nuri"},
         }
         finals = asyncio.Queue()
+        captions = []
 
-        async def transcript(role, _utterance_id, text, *, microphone):
+        async def transcript(role, _utterance_id, text, *, microphone, presentation, revision):
             finals.put_nowait((role, text, microphone))
 
         async def next_final():
             return await asyncio.wait_for(finals.get(), 1)
 
-        async with open_pipeline(config, "offline-construction-only", [], SimpleNamespace(transcript=transcript)) as session:
+        async with open_pipeline(config, "offline-construction-only", [], SimpleNamespace(transcript=transcript, caption=captions.append)) as session:
             live = session.live
             live.accepting = True
+            source = live.source = live._websocket = SimpleNamespace(state=State.OPEN, send=AsyncMock())
+            live._session_started = True
+            live._backend_session_task = asyncio.current_task()
+            live._backend_attached.set()
+
+            async def queue_frame(frame):
+                await live._send_user_audio(frame)
+                session.observe_capture(frame)
+
+            session.worker.queue_frame = queue_frame
             live.create_task = lambda coroutine, _name: asyncio.create_task(coroutine)
             live.push_frame = AsyncMock()
             live.broadcast_frame = AsyncMock()
@@ -61,7 +98,7 @@ class LiveProfileTests(unittest.IsolatedAsyncioTestCase):
 
             async def delta(index, text, start, end, role="input", *, captured=True):
                 if role == "input" and captured:
-                    live.microphone_evidence.captured(time.monotonic())
+                    await session.capture(b"\x01\x00")
                 await live._handle_evt_transcript_delta(TranscriptDeltaEvent(
                     type=f"session.{role}_transcript.delta", event_id=str(index), delta=text,
                     start_ms=start, end_ms=end,
@@ -100,6 +137,32 @@ class LiveProfileTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(await next_final(), ("user", (
                     "Erstelle einen Thread im Projekt Test Folder mit dem Titel Build: Führe die Tests aus"
                 ), True))
+
+                typed = live.reserve_typed(LLMMessagesAppendFrame(messages=[{"role": "user", "content": "Create a note."}]))
+                self.assertIsNotNone(typed)
+                old_captions = len(captions)
+                work_capture = live.microphone_evidence.capture
+                source.send.side_effect = RuntimeError("The PCM write failed")
+                with self.assertRaisesRegex(RuntimeError, "PCM write failed"):
+                    await session.capture(b"\x01\x00")
+                source.send.side_effect = None
+                await delta(13, "CREATE A NOTE", 12000, 12300, captured=False)
+                await live._close_turn("user")
+                self.assertTrue(finals.empty())
+                self.assertEqual(len(captions), old_captions)
+
+                await delta(14, "Actually, wait.", 12400, 12900)
+                self.assertEqual(await next_final(), ("user", "Actually, wait.", False))
+                self.assertEqual(captions[-1]["text"], "Actually, wait.")
+                await session.capture(b"\x01\x00")
+                self.assertEqual(live.microphone_evidence.capture, work_capture)
+                self.assertIsNotNone(typed.caption_capture_time)
+                typed.applied = True
+                await live._on_backend_event(BackendIdle())
+                self.assertIsNone(live.typed_turn)
+                self.assertIsNone(typed.caption_capture_time)
+                await delta(15, "Now continue.", 13000, 13400)
+                self.assertEqual(await next_final(), ("user", "Now continue.", True))
 
     @unittest.skipUnless(os.environ.get("PI_KIT_TEST_PROFILES") == "1", "requires the locked profile environment")
     def test_only_fresh_timed_input_fragments_can_consume_capture_evidence(self):
@@ -285,15 +348,6 @@ class LiveProfileTests(unittest.IsolatedAsyncioTestCase):
             live._backend_session_task = task
             try:
                 async with asyncio.timeout(5):
-                    quiet = {**receipt(0, "  Sende an Sprachtest: Sag Hallo.  "), "contextOnly": True}
-                    self.assertTrue(await session.input(quiet))
-                    self.assertTrue(await session.input(quiet))
-                    self.assertEqual(queued, [quiet["text"]])
-                    self.assertIsNone(live.typed_turn)
-                    self.assertFalse(backend.working)
-                    with self.assertRaisesRegex(RuntimeError, "identity conflict"):
-                        await session.input(receipt(0, quiet["text"]))
-                    queued.clear()
                     self.assertTrue(await session.input(receipt(1, "  Größer  ")))
                     self.assertFalse(backend.working)
                     first = live.typed_turn

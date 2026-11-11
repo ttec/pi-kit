@@ -3,7 +3,8 @@ import { VoiceConversationStore } from '@pi-kit/chat/data';
 import { PkIcon, PkTip } from '@pi-kit/design-system';
 import { TranslocoPipe } from '@pi-kit/i18n';
 import type { VoiceChatRef } from '@pi-kit/protocol';
-import { sameVoiceRef, VoiceConversationPresentation } from './voice-view-ports';
+import { injectVoiceSessionActions, voiceStatusLabels } from './voice-session-actions';
+import { sameVoiceRef } from './voice-view-ports';
 
 @Component({
   selector: 'pk-voice-session-buttons',
@@ -11,6 +12,22 @@ import { sameVoiceRef, VoiceConversationPresentation } from './voice-view-ports'
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'inline-flex shrink-0 items-center gap-0.5' },
   template: `
+    @let status = actions.status();
+    @let label = statusLabels[status] | transloco;
+    <span
+      class="voice-status me-2"
+      data-testid="voice-session-status"
+      [attr.data-state]="status"
+      [attr.role]="announceStatus() ? 'status' : null"
+      [pkTip]="label"
+    >
+      @if (status === 'muted') {
+        <pk-icon name="mic-off" size="13" aria-hidden="true" />
+      } @else {
+        <span class="voice-status-light" aria-hidden="true"></span>
+      }
+      <span class="sr-only">{{ label }}</span>
+    </span>
     @let action =
       (active()
         ? 'chat.voiceConversationView.controls.end'
@@ -66,31 +83,53 @@ import { sameVoiceRef, VoiceConversationPresentation } from './voice-view-ports'
       </button>
     }
   `,
+  styles: `
+    .voice-status {
+      display: inline-grid;
+      width: 1rem;
+      min-height: 1rem;
+      place-items: center;
+      color: color-mix(in oklab, var(--color-base-content) 68%, var(--color-base-100));
+    }
+    .voice-status-light {
+      width: 0.5rem;
+      height: 0.5rem;
+      border-radius: 50%;
+      background: currentColor;
+    }
+    .voice-status[data-state='connecting'],
+    .voice-status[data-state='connected'],
+    .voice-status[data-state='reconnecting'],
+    .voice-status[data-state='takeover'],
+    .voice-status[data-state='ending'] {
+      color: var(--color-warning);
+    }
+    .voice-status[data-state='ready'] {
+      color: var(--color-success);
+    }
+    .voice-status[data-state='disconnected'] {
+      color: var(--color-error);
+    }
+  `,
 })
 export class VoiceSessionButtons {
   readonly ref = input.required<VoiceChatRef>();
+  readonly global = input(false);
   protected readonly store = inject(VoiceConversationStore);
-  private readonly presentation = inject(VoiceConversationPresentation);
-  protected readonly active = computed(() => sameVoiceRef(this.store.active()?.session.voiceChatRef, this.ref()));
-  private readonly details = computed(() => this.presentation.details(this.ref()));
-  protected readonly resume = computed(
-    () => sameVoiceRef(this.store.lastStartedChat(), this.ref()) || !!this.details()?.hasPriorSession,
+  protected readonly actions = injectVoiceSessionActions(this.ref);
+  protected readonly statusLabels = voiceStatusLabels;
+  protected readonly announceStatus = computed(
+    () => !this.global() || !sameVoiceRef(this.store.savedView()?.ref, this.ref()),
   );
-  protected readonly disabled = computed(() => {
-    const phase = this.store.phase();
-    if (this.active()) return phase !== 'connected';
-    return (
-      (phase !== 'idle' && phase !== 'connected') ||
-      this.store.reconcilingStart() ||
-      !this.details() ||
-      this.details()?.canStart === false
-    );
-  });
+  protected readonly active = this.actions.active;
+  protected readonly resume = this.actions.resume;
+  protected readonly disabled = computed(() =>
+    this.active() ? this.store.phase() !== 'connected' : !this.actions.canStart(),
+  );
 
   protected toggle(): void {
     if (this.disabled()) return;
     if (this.active()) void this.store.end();
-    else if (this.resume()) void this.store.resume(this.ref());
-    else void this.store.start(this.ref());
+    else void this.actions.start();
   }
 }

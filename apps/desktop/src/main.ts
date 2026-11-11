@@ -15,6 +15,7 @@ import {
   Tray,
 } from 'electron';
 import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { APP_ORIGIN, registerAppScheme, serveRenderer } from './app-protocol';
@@ -67,6 +68,8 @@ import { RemoteAccessSetup } from './remote-access-setup';
 import { SafeStorageEncryption } from './instance-key-encryption';
 import { VoiceSettingsGuard, configureVoiceSettingsConfinement } from './voice-settings-guard';
 import { mayAuthorizeAppRequest, voiceAudioWebSocketUrl } from './voice-audio-requests';
+import { markVoiceDebugRequest, voiceDebugAtStartup } from './voice-debug-requests';
+import { VOICE_DEBUG_RENDERER_FLAG } from './voice-debug-startup';
 import { WorkbenchWindows } from './workbench-windows';
 import { OrdinaryWindowRouter } from './ordinary-window';
 import { ApplicationWindows } from './application-windows';
@@ -103,6 +106,8 @@ let background: ServiceManager | undefined;
 let switching = false;
 /** Started by the Windows sign-in entry: supervise the host, no window. */
 const SUPERVISOR = process.argv.includes(SUPERVISOR_FLAG);
+const voiceDebugRun = !SUPERVISOR && voiceDebugAtStartup(process.argv) ? randomUUID() : undefined;
+let voiceDebugWindow: number | undefined;
 let backendReady = false;
 let endpoint: BackendEndpoint | undefined;
 const voiceSettingsGuard = new VoiceSettingsGuard(() => endpoint?.url);
@@ -384,6 +389,7 @@ function setSplashStatus(splash: BrowserWindow | undefined, text: string): void 
 
 function createWindow(bootstrap?: NativeWorkbenchBootstrap): BrowserWindow {
   const theme = startingTheme();
+  const voiceDebug = voiceDebugRun !== undefined && bootstrap === undefined;
   const win = new BrowserWindow({
     width: 1440,
     height: 900,
@@ -399,9 +405,19 @@ function createWindow(bootstrap?: NativeWorkbenchBootstrap): BrowserWindow {
       nodeIntegration: false,
       sandbox: true,
       // The preload hands this to the page before its first paint, so the window never opens in other colours.
-      additionalArguments: theme ? [omarchyThemeArgument(theme)] : [],
+      additionalArguments: [
+        ...(theme ? [omarchyThemeArgument(theme)] : []),
+        ...(voiceDebug ? [VOICE_DEBUG_RENDERER_FLAG] : []),
+      ],
     },
   });
+  if (voiceDebug) {
+    const id = win.webContents.id;
+    voiceDebugWindow = id;
+    win.once('closed', () => {
+      if (voiceDebugWindow === id) voiceDebugWindow = undefined;
+    });
+  }
   workbenchWindows.registerWindow(win, bootstrap);
   voiceSettingsGuard.attach(win.webContents);
   // Electron does not identify the popup's initiating frame: keep the modal window closed to external opening while editing credentials.
@@ -679,6 +695,7 @@ function authorizeAppRequests({ url, token }: BackendEndpoint): void {
         return;
       }
       const headers = details.requestHeaders;
+      markVoiceDebugRequest(details, url, RENDERER_ORIGIN, voiceDebugWindow, token, voiceDebugRun);
       if (mayAuthorizeAppRequest(details, url, RENDERER_ORIGIN)) headers['Authorization'] = `Bearer ${token}`;
       callback({ requestHeaders: headers });
     },
@@ -896,11 +913,17 @@ async function boot(): Promise<void> {
     resources,
     pluginDir,
   });
-  await managedPipecat.start(voiceRuntime, endpoint, RENDERER_ORIGIN, (status) => {
-    const text = pipecatStatusText[status];
-    setSplashStatus(splash, text);
-    mainLog?.line(text);
-  });
+  await managedPipecat.start(
+    voiceRuntime,
+    endpoint,
+    RENDERER_ORIGIN,
+    (status) => {
+      const text = pipecatStatusText[status];
+      setSplashStatus(splash, text);
+      mainLog?.line(text);
+    },
+    (line) => mainLog?.line(line),
+  );
   if (shutdownStarted) throw new StartupCancelled();
   const { url, token } = endpoint;
 

@@ -7,17 +7,19 @@ import {
   ViewEncapsulation,
   afterNextRender,
   computed,
+  effect,
   inject,
+  signal,
   viewChild,
 } from '@angular/core';
 import { CopilotChatView } from '@copilotkit/angular';
 import { VoiceConversationStore } from '@pi-kit/chat/data';
 import { TranslocoPipe } from '@pi-kit/i18n';
-import type { VoiceChatRef } from '@pi-kit/protocol';
+import type { VoiceChatRef, VoiceDebugEntry } from '@pi-kit/protocol';
 import { VoiceComposer } from './voice-composer';
 import { VoiceSessionControls } from './voice-session-controls';
 import { VoiceTranscript } from './voice-transcript';
-import { sameVoiceRef, VoiceConversationPresentation, VoiceWorkRouting } from './voice-view-ports';
+import { sameVoiceRef, VoiceConversationPresentation, VoiceDebugHistory, VoiceWorkRouting } from './voice-view-ports';
 
 @Component({
   selector: 'pk-voice-conversation-view',
@@ -31,11 +33,21 @@ export class VoiceConversationView {
   protected readonly store = inject(VoiceConversationStore);
   private readonly presentation = inject(VoiceConversationPresentation, { optional: true });
   private readonly routing = inject(VoiceWorkRouting, { optional: true });
+  private readonly debug = inject(VoiceDebugHistory, { optional: true });
   private readonly injector = inject(Injector);
   private readonly destroyRef = inject(DestroyRef);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly primaryAction = viewChild<ElementRef<HTMLButtonElement>>('primary');
   private readonly heading = viewChild<ElementRef<HTMLElement>>('heading');
+  private readonly selectedRef = computed(() => this.store.savedView()?.ref);
+  private readonly debugSnapshot = signal<{ ref: VoiceChatRef; entries: readonly VoiceDebugEntry[] } | undefined>(
+    undefined,
+  );
+  protected readonly debugEntries = computed(() => {
+    const ref = this.selectedRef();
+    const snapshot = this.debugSnapshot();
+    return ref && sameVoiceRef(snapshot?.ref, ref) ? snapshot?.entries : undefined;
+  });
   protected readonly selection = computed(() => {
     const selected = this.store.savedView();
     return selected ? [selected] : [];
@@ -69,6 +81,25 @@ export class VoiceConversationView {
     const ref = this.activeRef();
     return !!ref && sameVoiceRef(this.store.savedView()?.ref, ref);
   });
+
+  constructor() {
+    const debug = this.debug;
+    if (debug)
+      effect((cleanup) => {
+        const ref = this.selectedRef();
+        if (!ref) return;
+        this.debugSnapshot.set(undefined);
+        let current = true;
+        const stop = debug.observe(ref, (entries) => {
+          if (current && sameVoiceRef(this.selectedRef(), ref)) this.debugSnapshot.set({ ref, entries });
+        });
+        cleanup(() => {
+          current = false;
+          stop();
+        });
+      });
+  }
+
   protected cancel(): void {
     this.store.cancelStart();
     this.restoreAfterRender();

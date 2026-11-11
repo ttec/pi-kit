@@ -1,9 +1,16 @@
 import { z } from 'zod';
-import { VoiceWorkProposalTextSchema } from './work-delivery-rest';
-import { VoiceThreadRefSchema, WorkChatRefSchema } from './voice-contract-core';
+import { VoiceDebugPluginStepSchema } from './voice-debug';
+import {
+  VoiceContextFreeErrorSchema,
+  VoiceDateTimeOutputSchema,
+  VoiceThreadRefSchema,
+  WorkChatRefSchema,
+  voiceReplySchema,
+} from './voice-contract-core';
 import {
   FindChatsCallSchema,
-  FindChatsReplySchema,
+  VoiceChatsPageSchema,
+  VOICE_ROUTING_LIMITS,
   FindInstancesCallSchema,
   FindInstancesReplySchema,
   FindProjectsCallSchema,
@@ -20,6 +27,7 @@ import {
   HistoryPageSchema,
 } from './chat-history';
 import {
+  VoiceCaptionPartialSchema,
   VoiceCheckpointSchema,
   VoiceFinishSessionParamsSchema,
   VoiceMicrophoneFinalEventSchema,
@@ -49,7 +57,12 @@ export const VoiceProfileWorkReadCallSchema = z
     FindInstancesCallSchema,
     FindProjectsCallSchema,
     FindChatsCallSchema.safeExtend({
-      params: FindChatsCallSchema.shape.params.safeExtend({ type: z.literal('work') }).meta({ id: undefined }),
+      params: FindChatsCallSchema.shape.params
+        .safeExtend({
+          type: z.literal('work'),
+          includeArchived: z.literal(true).optional(),
+        })
+        .meta({ id: undefined }),
     }).meta({ id: undefined }),
     GetChatStatusCallSchema.safeExtend({
       params: z.strictObject({ chatRef: WorkChatRefSchema }),
@@ -62,7 +75,18 @@ export const VoiceProfileWorkReadReplySchema = z
     ListInstancesReplySchema,
     FindInstancesReplySchema,
     FindProjectsReplySchema,
-    FindChatsReplySchema,
+    voiceReplySchema(
+      VoiceChatsPageSchema.safeExtend({
+        items: VoiceChatsPageSchema.shape.items.element.options[0]
+          .safeExtend({
+            lastUsedAt: VoiceDateTimeOutputSchema.optional(),
+            archived: z.boolean().optional(),
+          })
+          .array()
+          .max(VOICE_ROUTING_LIMITS.pageItems),
+      }).meta({ id: undefined }),
+      VoiceContextFreeErrorSchema,
+    ),
     GetChatStatusReplySchema,
   ])
   .meta({ id: 'VoiceProfileWorkReadReply' });
@@ -70,39 +94,235 @@ export const VoiceProfileWorkReadReplySchema = z
 export type VoiceProfileWorkReadCall = z.infer<typeof VoiceProfileWorkReadCallSchema>;
 export type VoiceProfileWorkReadReply = z.infer<typeof VoiceProfileWorkReadReplySchema>;
 
+const workName = z.string().min(1).max(200);
+const workTarget = {
+  thread: workName.optional(),
+  project: workName.optional(),
+  clarificationId: id.optional(),
+  targetRef: VoiceThreadRefSchema.optional(),
+  targetUnresolved: z.literal(true).optional(),
+};
+const workAssignment = {
+  text: VoiceSubmitTextParamsSchema.shape.text.optional(),
+  reference: z.string().min(1).max(100).optional(),
+};
+export const VoiceProfileWorkActionTurnSchema = z.strictObject({ source: z.enum(['typed', 'microphone']), id });
+const actionEvidence = z.string().min(1).max(400).optional();
+export const VoiceProfileWorkActionSchema = z.discriminatedUnion('name', [
+  z.strictObject({
+    name: z.literal('createWorkThread'),
+    evidence: actionEvidence,
+    project: workName.optional(),
+    title: workName.optional(),
+    placement: z.enum(['local', 'worktree']).optional(),
+    activation: z.enum(['activate', 'ask']).optional(),
+    ...workAssignment,
+  }),
+  z.strictObject({
+    name: z.literal('sendWorkMessage'),
+    evidence: actionEvidence,
+    ...workTarget,
+    ...workAssignment,
+    continuation: z
+      .strictObject({
+        turn: VoiceProfileWorkActionTurnSchema,
+        evidence: z.string().min(1).max(400),
+      })
+      .optional(),
+    propose: z.literal(true).optional(),
+  }),
+  z.strictObject({
+    name: z.literal('resolveProposedSend'),
+    evidence: actionEvidence,
+    clarificationId: id,
+    send: z.boolean(),
+  }),
+  z.strictObject({
+    name: z.literal('renameWorkThread'),
+    evidence: actionEvidence,
+    ...workTarget,
+    title: workName.optional(),
+  }),
+  z.strictObject({ name: z.literal('focusWorkThread'), evidence: actionEvidence, ...workTarget }),
+  z.strictObject({ name: z.literal('forkWorkThread'), evidence: actionEvidence, ...workTarget }),
+  z.strictObject({ name: z.literal('cloneWorkThread'), evidence: actionEvidence, ...workTarget }),
+  z.strictObject({ name: z.literal('restoreWorkThread'), evidence: actionEvidence, ...workTarget }),
+  z.strictObject({
+    name: z.literal('archiveWorkThread'),
+    evidence: actionEvidence,
+    ...workTarget,
+    disposition: z.enum(['keep', 'remove']).optional(),
+  }),
+  z.strictObject({
+    name: z.literal('deleteWorkThread'),
+    evidence: actionEvidence,
+    ...workTarget,
+    disposition: z.enum(['keep', 'remove']).optional(),
+  }),
+  z.strictObject({
+    name: z.literal('syncWorktree'),
+    evidence: actionEvidence,
+    ...workTarget,
+    strategy: z.enum(['merge', 'rebase']).optional(),
+  }),
+  z.strictObject({ name: z.literal('mergeWorktree'), evidence: actionEvidence, ...workTarget }),
+  z.strictObject({
+    name: z.literal('moveWorkThreadIntoWorktree'),
+    evidence: actionEvidence,
+    ...workTarget,
+    branch: workName.optional(),
+  }),
+  z.strictObject({
+    name: z.literal('createWorktreeBranch'),
+    evidence: actionEvidence,
+    ...workTarget,
+    branch: workName.optional(),
+  }),
+  z.strictObject({ name: z.literal('handOffWorkThreadToLocal'), evidence: actionEvidence, ...workTarget }),
+  z.strictObject({
+    name: z.literal('resolveCreatedThreadActivation'),
+    evidence: actionEvidence,
+    clarificationId: id,
+    activate: z.boolean(),
+  }),
+  z.strictObject({ name: z.literal('confirmWorkAction'), evidence: actionEvidence, pendingId: id }),
+  z.strictObject({ name: z.literal('cancelWorkAction'), evidence: actionEvidence, pendingId: id }),
+  z.strictObject({
+    name: z.literal('answerWorkQuestion'),
+    evidence: actionEvidence,
+    questionId: id,
+    answer: z.string().min(1).max(2000),
+    choice: z.number().int().min(1).max(12).optional(),
+  }),
+]);
+export const VoiceProfilePendingWorkActionSchema = z.strictObject({
+  id,
+  action: z.enum(['archive', 'delete', 'sync', 'merge', 'move', 'branch', 'handoff']),
+  summary: z.string().min(1).max(1500),
+  originalTurn: z.strictObject({ id: z.string().min(1).max(256), text: VoiceSubmitTextParamsSchema.shape.text }),
+  scope: z.strictObject({
+    thread: z.string().min(1).max(240),
+    project: z.string().min(1).max(500),
+    computer: z.string().min(1).max(240),
+    branch: workName.optional(),
+    disposition: z.enum(['keep', 'remove']).optional(),
+    strategy: z.enum(['merge', 'rebase']).optional(),
+    worktreeRemoval: z.enum(['ask', 'now', 'after-7-days', 'never']).optional(),
+  }),
+});
+export const VoiceProfileWorkActionResultSchema = z.strictObject({
+  status: z.enum([
+    'done',
+    'queued',
+    'delivered',
+    'placementPending',
+    'instructionRequired',
+    'unavailable',
+    'ambiguous',
+    'unknown',
+    'confirmationRequired',
+    'cancelled',
+    'stale',
+    'useApp',
+    'conflict',
+  ]),
+  message: z.string().min(1).max(1500).optional(),
+  pending: VoiceProfilePendingWorkActionSchema.optional(),
+  threadRef: VoiceThreadRefSchema.optional(),
+  threadTitle: workName.optional(),
+  error: VoiceContextFreeErrorSchema.optional(),
+  stages: z
+    .strictObject({
+      creation: z.literal('done'),
+      placement: z.enum(['pending', 'ready']).optional(),
+      activation: z.enum(['done', 'pending', 'conflict', 'unavailable']).optional(),
+      delivery: z.enum(['queued', 'delivered', 'unavailable', 'unknown']).optional(),
+    })
+    .optional(),
+  clarification: z
+    .strictObject({
+      id,
+      field: z.enum(['thread', 'text', 'title', 'branch', 'activation', 'send']),
+    })
+    .optional(),
+  sendProposal: z
+    .strictObject({
+      threadTitle: workName,
+      projectName: workName,
+      text: z.string().min(1).max(1000),
+    })
+    .optional(),
+});
+export type VoiceProfileWorkAction = z.infer<typeof VoiceProfileWorkActionSchema>;
+export type VoiceProfileWorkActionTurn = z.infer<typeof VoiceProfileWorkActionTurnSchema>;
+export type VoiceProfileWorkActionResult = z.infer<typeof VoiceProfileWorkActionResultSchema>;
+
 const start = VoiceSessionBootstrapSchema.shape;
 const checkpoint = VoiceSavePluginStateParamsSchema.shape;
 const workOrigin = { threadRef: VoiceThreadRefSchema, title: z.string().min(1).max(200) };
 const workQuestion = z.strictObject({
+  questionId: id.optional(),
+  pending: z.boolean().optional(),
   number: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
   text: z.string().max(500),
   options: z.array(z.string().min(1).max(120)).min(1).max(12).optional(),
 });
 export const VoiceProfileWorkFeedbackSchema = z.discriminatedUnion('status', [
-  z.strictObject({ status: z.literal('readback'), message: z.string().min(1).max(1500), readbackId: id.optional() }),
   z.strictObject({ status: z.literal('completed'), ...workOrigin, summary: z.string().max(500) }),
   z.strictObject({ status: z.literal('failed'), ...workOrigin, summary: z.string().max(500) }),
   z.strictObject({ status: z.literal('inputNeeded'), ...workOrigin, questions: z.array(workQuestion).min(1).max(4) }),
-  z.strictObject({
-    status: z.literal('command'),
-    outcome: z.enum([
-      'done',
-      'queued',
-      'delivered',
-      'unavailable',
-      'ambiguous',
-      'unknown',
-      'placementPending',
-      'answered',
-    ]),
-    title: z.string().min(1).max(200).optional(),
-  }),
 ]);
 export type VoiceProfileWorkFeedback = z.infer<typeof VoiceProfileWorkFeedbackSchema>;
 const workContext = z
-  .array(z.strictObject({ role: z.enum(['user', 'assistant']), text: z.string().min(1).max(300) }))
-  .max(4);
+  .array(z.strictObject({ role: z.enum(['user', 'assistant']), text: z.string().min(1).max(1000) }))
+  .max(12);
 export type VoiceProfileWorkContext = z.infer<typeof workContext>;
+const workDecision = z.strictObject({
+  relevance: z.enum(['quiet', 'important']),
+  speech: z.string().min(1).max(1500).optional(),
+});
+export const VoiceProfileWorkEventSchema = z.strictObject({
+  eventId: id,
+  sequence: z.number().int().positive(),
+  feedback: VoiceProfileWorkFeedbackSchema,
+  accepted: z.boolean(),
+  presented: z.boolean(),
+  decision: workDecision.optional(),
+});
+export const VoiceProfileWorkEventsRequestSchema = z.discriminatedUnion('op', [
+  z.strictObject({ op: z.literal('activeTarget') }),
+  z.strictObject({ op: z.literal('questions') }),
+  z.strictObject({
+    op: z.literal('list'),
+    afterSequence: z.number().int().nonnegative().optional(),
+    pendingOnly: z.boolean().optional(),
+    limit: z.number().int().min(1).max(32).optional(),
+  }),
+  z.strictObject({ op: z.literal('accept'), eventId: id }),
+  z.strictObject({ op: z.literal('presented'), eventId: id }),
+  z.strictObject({ op: z.literal('decide'), eventId: id, ...workDecision.shape }),
+]);
+export const VoiceProfileWorkEventsResultSchema = z.union([
+  z.strictObject({ targetRef: VoiceThreadRefSchema.nullable() }),
+  z.strictObject({
+    questions: z
+      .array(
+        z.strictObject({
+          questionId: id,
+          title: workName,
+          text: z.string().max(500),
+          options: z.array(z.string().min(1).max(120)).max(12).optional(),
+        }),
+      )
+      .max(12),
+    complete: z.boolean(),
+  }),
+  z.strictObject({ events: z.array(VoiceProfileWorkEventSchema).max(32) }),
+  z.strictObject({ accepted: z.boolean() }),
+]);
+export type VoiceProfileWorkEvent = z.infer<typeof VoiceProfileWorkEventSchema>;
+export type VoiceProfileWorkEventsRequest = z.infer<typeof VoiceProfileWorkEventsRequestSchema>;
+export type VoiceProfileWorkEventsResult = z.infer<typeof VoiceProfileWorkEventsResultSchema>;
 
 export const VoiceProfileHostMessageSchema = z
   .discriminatedUnion('kind', [
@@ -114,18 +334,19 @@ export const VoiceProfileHostMessageSchema = z
       configRevision: start.configRevision,
       historyHeadSeq: start.historyHeadSeq,
       credential: z.string().min(1).max(16_384),
+      voiceDebug: z.literal(true).optional(),
     }),
     op('input', {
       callId: id,
       input: VoiceSubmitTextResultSchema.extend({
         text: VoiceSubmitTextParamsSchema.shape.text,
-        contextOnly: z.literal(true).optional(),
       }),
     }),
     op('historyReply', { reply: GetChatHistoryReplySchema }),
     op('workReadReply', { reply: VoiceProfileWorkReadReplySchema }),
-    op('workProposalReply', { callId: id, staged: z.boolean() }),
-    op('workFeedback', { feedback: VoiceProfileWorkFeedbackSchema, context: workContext.optional() }),
+    op('workActionReply', { callId: id, result: VoiceProfileWorkActionResultSchema }),
+    op('workEvent', { event: VoiceProfileWorkEventSchema, context: workContext }),
+    op('workEventsReply', { callId: id, result: VoiceProfileWorkEventsResultSchema }),
     op('flush', {
       callId: id,
       endId: VoiceFinishSessionParamsSchema.shape.endId,
@@ -139,17 +360,24 @@ export const VoiceProfileHostMessageSchema = z
 export const VoiceProfileSidecarMessageSchema = z
   .discriminatedUnion('kind', [
     op('event', { event: VoicePluginSessionEventSchema }),
+    op('caption', { session: start.session, update: VoiceCaptionPartialSchema }),
+    op('debugStep', {
+      session: start.session,
+      turn: VoiceProfileWorkActionTurnSchema,
+      step: VoiceDebugPluginStepSchema,
+    }),
     op('microphoneFinal', { event: VoiceMicrophoneFinalEventSchema }),
-    op('workReadbackSent', { readbackId: id }),
     op('applied', { callId: id, event: VoicePluginSessionEventSchema }),
     op('notApplied', { callId: id }),
     op('readHistory', { call: GetChatHistoryCallSchema }),
     op('workRead', { call: VoiceProfileWorkReadCallSchema }),
+    op('workAction', { callId: id, turn: VoiceProfileWorkActionTurnSchema, action: VoiceProfileWorkActionSchema }),
+    op('workActionInterrupted', { turn: VoiceProfileWorkActionTurnSchema }),
+    op('workEvents', { callId: id, request: VoiceProfileWorkEventsRequestSchema }),
     op('readCurrentWorkHistory', {
       callId: id,
       count: z.number().int().min(1).max(CHAT_HISTORY_LIMITS.pageItems),
     }),
-    op('proposeCurrentWork', { callId: id, text: VoiceWorkProposalTextSchema }),
     op('interrupt', {}),
     op('flushed', {
       callId: id,

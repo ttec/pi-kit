@@ -17,6 +17,12 @@
           "canonicalSchemaId": "PipecatLiveConfig",
           "configSchemaVersion": 1,
           "profileId": "gpt-live"
+        },
+        {
+          "candidateSchemaId": "PipecatRealtimeCandidate",
+          "canonicalSchemaId": "PipecatRealtimeConfig",
+          "configSchemaVersion": 1,
+          "profileId": "openai-realtime"
         }
       ],
       "settingsResourceId": "pipecat-editor"
@@ -588,6 +594,246 @@
           }
         },
         "$ref": "#/$defs/PipecatModularConfig",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "PipecatRealtimeCandidate": {
+      "input": {
+        "$defs": {
+          "PipecatRealtimeCandidate": {
+            "additionalProperties": false,
+            "properties": {
+              "fixedConfig": {
+                "additionalProperties": false,
+                "properties": {
+                  "credentialSlot": { "const": "openai", "type": "string" },
+                  "model": { "enum": ["gpt-realtime-2.1", "gpt-realtime-2.1-mini"], "type": "string" }
+                },
+                "type": "object"
+              },
+              "mutableConfig": {
+                "additionalProperties": false,
+                "properties": {
+                  "language": { "pattern": "^[a-z]{2}$", "type": "string" },
+                  "maxOutputTokens": {
+                    "anyOf": [
+                      { "maximum": 4096, "minimum": 1, "type": "integer" },
+                      { "const": "inf", "type": "string" }
+                    ]
+                  },
+                  "noiseReduction": { "enum": ["off", "near_field", "far_field"], "type": "string" },
+                  "semanticVadEagerness": { "enum": ["auto", "low", "medium", "high"], "type": "string" },
+                  "serverVadIdleTimeoutMs": {
+                    "anyOf": [{ "maximum": 30000, "minimum": 5000, "type": "integer" }, { "type": "null" }]
+                  },
+                  "serverVadPrefixPaddingMs": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
+                  "serverVadSilenceDurationMs": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
+                  "serverVadThreshold": { "maximum": 1, "minimum": 0, "type": "number" },
+                  "transcriptionModel": {
+                    "enum": ["gpt-transcribe", "gpt-live-transcribe", "gpt-realtime-whisper"],
+                    "type": "string"
+                  },
+                  "turnDetection": { "enum": ["semantic_vad", "server_vad"], "type": "string" },
+                  "voice": {
+                    "enum": ["marin", "cedar", "alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse"],
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "profileId": { "const": "openai-realtime", "type": "string" }
+            },
+            "required": ["profileId"],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/PipecatRealtimeCandidate",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "output": {
+        "$defs": {
+          "PipecatRealtimeCandidate": {
+            "additionalProperties": false,
+            "properties": {
+              "fixedConfig": {
+                "additionalProperties": false,
+                "properties": {
+                  "credentialSlot": { "const": "openai", "type": "string" },
+                  "model": { "enum": ["gpt-realtime-2.1", "gpt-realtime-2.1-mini"], "type": "string" }
+                },
+                "type": "object"
+              },
+              "mutableConfig": {
+                "additionalProperties": false,
+                "properties": {
+                  "language": { "pattern": "^[a-z]{2}$", "type": "string" },
+                  "maxOutputTokens": {
+                    "anyOf": [
+                      { "maximum": 4096, "minimum": 1, "type": "integer" },
+                      { "const": "inf", "type": "string" }
+                    ]
+                  },
+                  "noiseReduction": { "enum": ["off", "near_field", "far_field"], "type": "string" },
+                  "semanticVadEagerness": { "enum": ["auto", "low", "medium", "high"], "type": "string" },
+                  "serverVadIdleTimeoutMs": {
+                    "anyOf": [{ "maximum": 30000, "minimum": 5000, "type": "integer" }, { "type": "null" }]
+                  },
+                  "serverVadPrefixPaddingMs": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
+                  "serverVadSilenceDurationMs": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
+                  "serverVadThreshold": { "maximum": 1, "minimum": 0, "type": "number" },
+                  "transcriptionModel": {
+                    "enum": ["gpt-transcribe", "gpt-live-transcribe", "gpt-realtime-whisper"],
+                    "type": "string"
+                  },
+                  "turnDetection": { "enum": ["semantic_vad", "server_vad"], "type": "string" },
+                  "voice": {
+                    "enum": ["marin", "cedar", "alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse"],
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "profileId": { "const": "openai-realtime", "type": "string" }
+            },
+            "required": ["profileId"],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/PipecatRealtimeCandidate",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "PipecatRealtimeConfig": {
+      "input": {
+        "$defs": {
+          "PipecatRealtimeConfig": {
+            "additionalProperties": false,
+            "properties": {
+              "fixedConfig": {
+                "additionalProperties": false,
+                "properties": {
+                  "credentialSlot": { "const": "openai", "type": "string" },
+                  "model": { "enum": ["gpt-realtime-2.1", "gpt-realtime-2.1-mini"], "type": "string" }
+                },
+                "required": ["model", "credentialSlot"],
+                "type": "object"
+              },
+              "mutableConfig": {
+                "additionalProperties": false,
+                "properties": {
+                  "language": { "pattern": "^[a-z]{2}$", "type": "string" },
+                  "maxOutputTokens": {
+                    "anyOf": [
+                      { "maximum": 4096, "minimum": 1, "type": "integer" },
+                      { "const": "inf", "type": "string" }
+                    ]
+                  },
+                  "noiseReduction": { "enum": ["off", "near_field", "far_field"], "type": "string" },
+                  "semanticVadEagerness": { "enum": ["auto", "low", "medium", "high"], "type": "string" },
+                  "serverVadIdleTimeoutMs": {
+                    "anyOf": [{ "maximum": 30000, "minimum": 5000, "type": "integer" }, { "type": "null" }]
+                  },
+                  "serverVadPrefixPaddingMs": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
+                  "serverVadSilenceDurationMs": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
+                  "serverVadThreshold": { "maximum": 1, "minimum": 0, "type": "number" },
+                  "transcriptionModel": {
+                    "enum": ["gpt-transcribe", "gpt-live-transcribe", "gpt-realtime-whisper"],
+                    "type": "string"
+                  },
+                  "turnDetection": { "enum": ["semantic_vad", "server_vad"], "type": "string" },
+                  "voice": {
+                    "enum": ["marin", "cedar", "alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse"],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "language",
+                  "voice",
+                  "transcriptionModel",
+                  "maxOutputTokens",
+                  "noiseReduction",
+                  "turnDetection",
+                  "semanticVadEagerness",
+                  "serverVadThreshold",
+                  "serverVadPrefixPaddingMs",
+                  "serverVadSilenceDurationMs",
+                  "serverVadIdleTimeoutMs"
+                ],
+                "type": "object"
+              },
+              "profileId": { "const": "openai-realtime", "type": "string" }
+            },
+            "required": ["profileId", "fixedConfig", "mutableConfig"],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/PipecatRealtimeConfig",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "output": {
+        "$defs": {
+          "PipecatRealtimeConfig": {
+            "additionalProperties": false,
+            "properties": {
+              "fixedConfig": {
+                "additionalProperties": false,
+                "properties": {
+                  "credentialSlot": { "const": "openai", "type": "string" },
+                  "model": { "enum": ["gpt-realtime-2.1", "gpt-realtime-2.1-mini"], "type": "string" }
+                },
+                "required": ["model", "credentialSlot"],
+                "type": "object"
+              },
+              "mutableConfig": {
+                "additionalProperties": false,
+                "properties": {
+                  "language": { "pattern": "^[a-z]{2}$", "type": "string" },
+                  "maxOutputTokens": {
+                    "anyOf": [
+                      { "maximum": 4096, "minimum": 1, "type": "integer" },
+                      { "const": "inf", "type": "string" }
+                    ]
+                  },
+                  "noiseReduction": { "enum": ["off", "near_field", "far_field"], "type": "string" },
+                  "semanticVadEagerness": { "enum": ["auto", "low", "medium", "high"], "type": "string" },
+                  "serverVadIdleTimeoutMs": {
+                    "anyOf": [{ "maximum": 30000, "minimum": 5000, "type": "integer" }, { "type": "null" }]
+                  },
+                  "serverVadPrefixPaddingMs": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
+                  "serverVadSilenceDurationMs": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
+                  "serverVadThreshold": { "maximum": 1, "minimum": 0, "type": "number" },
+                  "transcriptionModel": {
+                    "enum": ["gpt-transcribe", "gpt-live-transcribe", "gpt-realtime-whisper"],
+                    "type": "string"
+                  },
+                  "turnDetection": { "enum": ["semantic_vad", "server_vad"], "type": "string" },
+                  "voice": {
+                    "enum": ["marin", "cedar", "alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse"],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "language",
+                  "voice",
+                  "transcriptionModel",
+                  "maxOutputTokens",
+                  "noiseReduction",
+                  "turnDetection",
+                  "semanticVadEagerness",
+                  "serverVadThreshold",
+                  "serverVadPrefixPaddingMs",
+                  "serverVadSilenceDurationMs",
+                  "serverVadIdleTimeoutMs"
+                ],
+                "type": "object"
+              },
+              "profileId": { "const": "openai-realtime", "type": "string" }
+            },
+            "required": ["profileId", "fixedConfig", "mutableConfig"],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/PipecatRealtimeConfig",
         "$schema": "https://json-schema.org/draft/2020-12/schema"
       }
     },
@@ -1588,34 +1834,6 @@
                             "type": "array"
                           },
                           "mode": { "const": "create", "type": "string" },
-                          "optionGroups": {
-                            "items": {
-                              "additionalProperties": false,
-                              "properties": {
-                                "label": { "maxLength": 80, "minLength": 1, "type": "string" },
-                                "options": {
-                                  "items": {
-                                    "additionalProperties": false,
-                                    "properties": {
-                                      "label": { "maxLength": 80, "minLength": 1, "type": "string" },
-                                      "value": { "$ref": "#/$defs/VoiceId" }
-                                    },
-                                    "required": ["value", "label"],
-                                    "type": "object"
-                                  },
-                                  "maxItems": 96,
-                                  "minItems": 1,
-                                  "type": "array"
-                                },
-                                "value": { "$ref": "#/$defs/VoiceId" }
-                              },
-                              "required": ["value", "label", "options"],
-                              "type": "object"
-                            },
-                            "maxItems": 32,
-                            "minItems": 1,
-                            "type": "array"
-                          },
                           "pluginId": { "$ref": "#/$defs/VoiceId", "pattern": "^[A-Za-z][A-Za-z0-9._-]*$" },
                           "scope": { "const": "voiceChat", "type": "string" },
                           "secretStatus": { "$ref": "#/$defs/VoicePluginSecretStatus" },
@@ -1670,34 +1888,6 @@
                             "type": "array"
                           },
                           "mode": { "const": "edit", "type": "string" },
-                          "optionGroups": {
-                            "items": {
-                              "additionalProperties": false,
-                              "properties": {
-                                "label": { "maxLength": 80, "minLength": 1, "type": "string" },
-                                "options": {
-                                  "items": {
-                                    "additionalProperties": false,
-                                    "properties": {
-                                      "label": { "maxLength": 80, "minLength": 1, "type": "string" },
-                                      "value": { "$ref": "#/$defs/VoiceId" }
-                                    },
-                                    "required": ["value", "label"],
-                                    "type": "object"
-                                  },
-                                  "maxItems": 96,
-                                  "minItems": 1,
-                                  "type": "array"
-                                },
-                                "value": { "$ref": "#/$defs/VoiceId" }
-                              },
-                              "required": ["value", "label", "options"],
-                              "type": "object"
-                            },
-                            "maxItems": 32,
-                            "minItems": 1,
-                            "type": "array"
-                          },
                           "pluginId": { "$ref": "#/$defs/VoiceId", "pattern": "^[A-Za-z][A-Za-z0-9._-]*$" },
                           "scope": { "const": "voiceChat", "type": "string" },
                           "secretStatus": { "$ref": "#/$defs/VoicePluginSecretStatus" },
@@ -1737,34 +1927,6 @@
                             "type": "array"
                           },
                           "mode": { "const": "edit", "type": "string" },
-                          "optionGroups": {
-                            "items": {
-                              "additionalProperties": false,
-                              "properties": {
-                                "label": { "maxLength": 80, "minLength": 1, "type": "string" },
-                                "options": {
-                                  "items": {
-                                    "additionalProperties": false,
-                                    "properties": {
-                                      "label": { "maxLength": 80, "minLength": 1, "type": "string" },
-                                      "value": { "$ref": "#/$defs/VoiceId" }
-                                    },
-                                    "required": ["value", "label"],
-                                    "type": "object"
-                                  },
-                                  "maxItems": 96,
-                                  "minItems": 1,
-                                  "type": "array"
-                                },
-                                "value": { "$ref": "#/$defs/VoiceId" }
-                              },
-                              "required": ["value", "label", "options"],
-                              "type": "object"
-                            },
-                            "maxItems": 32,
-                            "minItems": 1,
-                            "type": "array"
-                          },
                           "pluginId": { "$ref": "#/$defs/VoiceId", "pattern": "^[A-Za-z][A-Za-z0-9._-]*$" },
                           "scope": { "const": "pluginDefaults", "type": "string" },
                           "secretStatus": { "$ref": "#/$defs/VoicePluginSecretStatus" },
@@ -2135,34 +2297,6 @@
                             "type": "array"
                           },
                           "mode": { "const": "create", "type": "string" },
-                          "optionGroups": {
-                            "items": {
-                              "additionalProperties": false,
-                              "properties": {
-                                "label": { "maxLength": 80, "minLength": 1, "type": "string" },
-                                "options": {
-                                  "items": {
-                                    "additionalProperties": false,
-                                    "properties": {
-                                      "label": { "maxLength": 80, "minLength": 1, "type": "string" },
-                                      "value": { "$ref": "#/$defs/VoiceId" }
-                                    },
-                                    "required": ["value", "label"],
-                                    "type": "object"
-                                  },
-                                  "maxItems": 96,
-                                  "minItems": 1,
-                                  "type": "array"
-                                },
-                                "value": { "$ref": "#/$defs/VoiceId" }
-                              },
-                              "required": ["value", "label", "options"],
-                              "type": "object"
-                            },
-                            "maxItems": 32,
-                            "minItems": 1,
-                            "type": "array"
-                          },
                           "pluginId": { "$ref": "#/$defs/VoiceId", "pattern": "^[A-Za-z][A-Za-z0-9._-]*$" },
                           "scope": { "const": "voiceChat", "type": "string" },
                           "secretStatus": { "$ref": "#/$defs/VoicePluginSecretStatus" },
@@ -2217,34 +2351,6 @@
                             "type": "array"
                           },
                           "mode": { "const": "edit", "type": "string" },
-                          "optionGroups": {
-                            "items": {
-                              "additionalProperties": false,
-                              "properties": {
-                                "label": { "maxLength": 80, "minLength": 1, "type": "string" },
-                                "options": {
-                                  "items": {
-                                    "additionalProperties": false,
-                                    "properties": {
-                                      "label": { "maxLength": 80, "minLength": 1, "type": "string" },
-                                      "value": { "$ref": "#/$defs/VoiceId" }
-                                    },
-                                    "required": ["value", "label"],
-                                    "type": "object"
-                                  },
-                                  "maxItems": 96,
-                                  "minItems": 1,
-                                  "type": "array"
-                                },
-                                "value": { "$ref": "#/$defs/VoiceId" }
-                              },
-                              "required": ["value", "label", "options"],
-                              "type": "object"
-                            },
-                            "maxItems": 32,
-                            "minItems": 1,
-                            "type": "array"
-                          },
                           "pluginId": { "$ref": "#/$defs/VoiceId", "pattern": "^[A-Za-z][A-Za-z0-9._-]*$" },
                           "scope": { "const": "voiceChat", "type": "string" },
                           "secretStatus": { "$ref": "#/$defs/VoicePluginSecretStatus" },
@@ -2284,34 +2390,6 @@
                             "type": "array"
                           },
                           "mode": { "const": "edit", "type": "string" },
-                          "optionGroups": {
-                            "items": {
-                              "additionalProperties": false,
-                              "properties": {
-                                "label": { "maxLength": 80, "minLength": 1, "type": "string" },
-                                "options": {
-                                  "items": {
-                                    "additionalProperties": false,
-                                    "properties": {
-                                      "label": { "maxLength": 80, "minLength": 1, "type": "string" },
-                                      "value": { "$ref": "#/$defs/VoiceId" }
-                                    },
-                                    "required": ["value", "label"],
-                                    "type": "object"
-                                  },
-                                  "maxItems": 96,
-                                  "minItems": 1,
-                                  "type": "array"
-                                },
-                                "value": { "$ref": "#/$defs/VoiceId" }
-                              },
-                              "required": ["value", "label", "options"],
-                              "type": "object"
-                            },
-                            "maxItems": 32,
-                            "minItems": 1,
-                            "type": "array"
-                          },
                           "pluginId": { "$ref": "#/$defs/VoiceId", "pattern": "^[A-Za-z][A-Za-z0-9._-]*$" },
                           "scope": { "const": "pluginDefaults", "type": "string" },
                           "secretStatus": { "$ref": "#/$defs/VoicePluginSecretStatus" },

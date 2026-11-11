@@ -17,7 +17,8 @@ import { VoiceConversationStore } from '@pi-kit/chat/data';
 import { PkComposerWell, PkIcon } from '@pi-kit/design-system';
 import { TranslocoPipe } from '@pi-kit/i18n';
 import { VoiceSubmitTextParamsSchema, type VoiceChatRef } from '@pi-kit/protocol';
-import { sameVoiceRef, type VoiceConversationDetails } from './voice-view-ports';
+import { injectVoiceSessionActions, voiceStatusLabels } from './voice-session-actions';
+import type { VoiceConversationDetails } from './voice-view-ports';
 
 /** Satisfies the input's presentation contract. Both slots forward exact text to the voice facade. */
 @Injectable()
@@ -90,62 +91,95 @@ const inputLabels = {
         }
       </div>
     }
-    <pk-composer-well>
-      <copilot-chat-input [autoFocus]="false" [value]="draft()">
-        <ng-template #textArea>
-          <label for="voice-message-input" class="sr-only">
-            {{ 'chat.voiceConversationView.composer.field' | transloco }}
-          </label>
-          <textarea
-            #field
-            id="voice-message-input"
-            rows="2"
-            [attr.placeholder]="'chat.voiceConversationView.composer.field' | transloco"
-            autocomplete="off"
-            data-testid="voice-text"
-            [disabled]="!enabled()"
-            [value]="draft()"
-            [attr.aria-invalid]="invalid() || null"
-            (input)="update(field.value)"
-            (keydown)="onKey($event)"
-          ></textarea>
-        </ng-template>
-        <ng-template #toolbar>
-          <div class="pk-toolbar compact voice-toolbar">
-            @if (fixedFields().length) {
-              <dl class="voice-models t-xs" data-testid="voice-model-metadata">
-                @for (field of fixedFields(); track field.label) {
-                  <div class="voice-model">
-                    <dt class="muted">{{ field.label }}</dt>
-                    <dd>{{ field.value }}</dd>
-                  </div>
-                }
-              </dl>
-            }
-            @if (!connected()) {
-              <span class="text-sm opacity-75">{{
-                'chat.voiceConversationView.composer.connectedOnly' | transloco
-              }}</span>
-            } @else if (invalid()) {
-              <span class="text-sm text-error" role="status">{{
-                'chat.voiceConversationView.composer.invalid' | transloco
-              }}</span>
-            }
-            <button
-              type="button"
-              class="pk-send ms-auto"
-              data-testid="voice-send"
-              [attr.aria-label]="'chat.voiceConversationView.composer.send' | transloco"
-              [title]="'chat.voiceConversationView.composer.send' | transloco"
-              [disabled]="!enabled() || !draft().trim() || invalid()"
-              (click)="send()"
-            >
-              <pk-icon name="arrow-up" />
-            </button>
-          </div>
-        </ng-template>
-      </copilot-chat-input>
-    </pk-composer-well>
+    @if (captureStatus(); as status) {
+      <p class="mb-2 flex items-center gap-2 text-sm" data-testid="voice-capture-status">
+        @if (actions.status() === 'ready') {
+          <span class="size-2 rounded-full bg-success" aria-hidden="true"></span>
+        }
+        {{ status | transloco }}
+      </p>
+    }
+    <div class="relative">
+      <pk-composer-well [class.opacity-50]="!connected() || connecting()">
+        <copilot-chat-input [autoFocus]="false" [value]="draft()">
+          <ng-template #textArea>
+            <label for="voice-message-input" class="sr-only">
+              {{ 'chat.voiceConversationView.composer.field' | transloco }}
+            </label>
+            <textarea
+              #field
+              id="voice-message-input"
+              rows="2"
+              [attr.placeholder]="'chat.voiceConversationView.composer.field' | transloco"
+              autocomplete="off"
+              data-testid="voice-text"
+              [disabled]="!enabled()"
+              [value]="draft()"
+              [attr.aria-invalid]="invalid() || null"
+              (input)="update(field.value)"
+              (keydown)="onKey($event)"
+            ></textarea>
+          </ng-template>
+          <ng-template #toolbar>
+            <div class="pk-toolbar compact voice-toolbar">
+              @if (fixedFields().length) {
+                <dl class="voice-models t-xs" data-testid="voice-model-metadata">
+                  @for (field of fixedFields(); track field.label) {
+                    <div class="voice-model">
+                      <dt class="muted">{{ field.label }}</dt>
+                      <dd>{{ field.value }}</dd>
+                    </div>
+                  }
+                </dl>
+              }
+              @if (connected() && invalid()) {
+                <span class="text-sm text-error" role="status">{{
+                  'chat.voiceConversationView.composer.invalid' | transloco
+                }}</span>
+              }
+              <button
+                type="button"
+                class="pk-send ms-auto"
+                data-testid="voice-send"
+                [attr.aria-label]="'chat.voiceConversationView.composer.send' | transloco"
+                [title]="'chat.voiceConversationView.composer.send' | transloco"
+                [disabled]="!enabled() || !draft().trim() || invalid()"
+                (click)="send()"
+              >
+                <pk-icon name="arrow-up" />
+              </button>
+            </div>
+          </ng-template>
+        </copilot-chat-input>
+      </pk-composer-well>
+      @if (connecting()) {
+        <div class="voice-composer-overlay" data-testid="voice-composer-overlay">
+          <p class="text-sm font-medium">{{ statusLabels.connecting | transloco }}</p>
+        </div>
+      } @else if (actions.canStart()) {
+        @let action =
+          (actions.resume()
+            ? 'chat.voiceConversationView.controls.resume'
+            : 'chat.voiceConversationView.controls.start'
+          ) | transloco;
+        <div class="voice-composer-overlay" data-testid="voice-composer-overlay">
+          <button
+            class="btn btn-primary btn-sm"
+            type="button"
+            data-testid="voice-composer-play"
+            (click)="actions.start()"
+          >
+            <pk-icon name="play" size="16" />
+            {{ action }}
+          </button>
+          <p class="text-sm">{{ 'chat.voiceConversationView.composer.startToType' | transloco }}</p>
+        </div>
+      } @else if (!connected() && ownsSession()) {
+        <div class="voice-composer-overlay">
+          <p class="text-sm">{{ 'chat.voiceConversationView.composer.connectedOnly' | transloco }}</p>
+        </div>
+      }
+    </div>
   `,
   styles: `
     :host {
@@ -155,6 +189,19 @@ const inputLabels = {
       field-sizing: content;
       min-height: 60px;
       max-height: 200px;
+    }
+    .voice-composer-overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 0.35rem;
+      padding-inline: 0.75rem;
+      border-radius: var(--radius-box);
+      background: color-mix(in oklab, var(--color-base-100) 66%, transparent);
+      text-align: center;
     }
     .voice-toolbar,
     .voice-models {
@@ -185,13 +232,22 @@ export class VoiceComposer {
   private readonly destroyRef = inject(DestroyRef);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly field = viewChild<ElementRef<HTMLTextAreaElement>>('field');
+  protected readonly actions = injectVoiceSessionActions(this.ref);
+  protected readonly statusLabels = voiceStatusLabels;
   protected readonly draft = this.state.inputValue;
   protected receiptLabel(state: keyof typeof inputLabels, stored: boolean): string {
     return state === 'unknown' && stored ? 'chat.voiceConversationView.composer.storedUnknown' : inputLabels[state];
   }
-  protected readonly ownsSession = computed(() => sameVoiceRef(this.store.active()?.session.voiceChatRef, this.ref()));
+  protected readonly ownsSession = this.actions.active;
   protected readonly connected = computed(() => this.ownsSession() && this.store.phase() === 'connected');
-  protected readonly enabled = computed(() => this.connected() && this.store.canSendText());
+  protected readonly connecting = computed(() => this.actions.status() === 'connecting');
+  protected readonly captureStatus = computed(() => {
+    const status = this.actions.status();
+    if (status === 'ready' || status === 'muted' || status === 'reconnecting' || status === 'disconnected')
+      return voiceStatusLabels[status];
+    return undefined;
+  });
+  protected readonly enabled = computed(() => this.connected() && !this.connecting() && this.store.canSendText());
   protected readonly pending = computed(() => (this.ownsSession() ? this.store.pendingInput() : undefined));
   protected readonly invalid = computed(
     () => !!this.draft().trim() && !VoiceSubmitTextParamsSchema.shape.text.safeParse(this.draft()).success,

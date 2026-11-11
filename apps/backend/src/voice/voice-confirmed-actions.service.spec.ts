@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DatabaseService } from '../db/database.service';
 import type { ThreadRow } from '../db/threads.repository';
 import { VoiceConfirmedActions } from './voice-confirmed-actions.service';
+import type { AuthorizedConfirmedVoiceIntent } from './voice-confirmed-intent';
 import type { VoiceRuntimeLease } from './voice-live.service';
 
 const cleanup: Array<() => void> = [];
@@ -80,12 +81,9 @@ function fixture() {
     remove,
     worktreeState,
     createBranch,
-    noteReadbackSent: (id: string) => service.noteReadbackSent(lease, id),
-    turn: async (id: string, text: string, allowConfirmation = true, acknowledge = true) => {
-      const result = await service.handle(lease, signal, { id, text }, { allowConfirmation });
-      if (acknowledge && result?.status === 'confirmationRequired') service.noteReadbackSent(lease, id);
-      return result;
-    },
+    service,
+    signal,
+    threadRef: { instanceId, threadId: target.id },
     changeSelection: () => {
       current = 'other';
     },
@@ -95,84 +93,180 @@ function fixture() {
   };
 }
 
-function confirm(message: string): string {
-  const code = /The code is ((?:\d ){5}\d)\./u.exec(message)?.[1];
-  if (!code) throw new Error('Missing readback code');
-  return `confirm ${code}`;
-}
-
 describe('confirmed voice work actions', () => {
-  it('requires the exact instruction playback acknowledgement before the challenge can act', async () => {
+  it('binds natural confirmation to an immutable host proposal and a distinct turn without playback acknowledgement', async () => {
     const f = fixture();
-    const text = 'archive thread Build API';
-    const missed = (await f.turn('missed', text, true, false))!;
-    f.noteReadbackSent('different');
-    await expect(f.turn('too-soon', confirm(missed.message))).resolves.toMatchObject({ status: 'stale' });
-    expect(f.patch).not.toHaveBeenCalled();
-    const repeated = (await f.turn('repeated', text, true, false))!;
-    f.noteReadbackSent('missed');
-    f.noteReadbackSent('repeated');
-    await expect(f.turn('confirmed', confirm(repeated.message))).resolves.toMatchObject({ status: 'done' });
-    expect(f.patch).toHaveBeenCalledOnce();
-  });
-  it('reads back the exact target and disposition, then consumes a distinct turn durably', async () => {
-    const f = fixture();
-    f.target.worktreePath = 'some-worktree';
-    const readback = (await f.turn('instruction', 'archive thread "Build API" and keep the worktree'))!;
-    expect(readback).toMatchObject({ status: 'confirmationRequired' });
-    expect(readback.message).toContain(
-      'archiving and keeping the worktree “some-worktree” for thread “Build API” in project “Main” on computer “Studio”',
+    const action: AuthorizedConfirmedVoiceIntent = {
+      op: 'archive',
+      threadRef: { ...f.threadRef },
+      disposition: 'keep',
+    };
+    const proposed = await f.service.proposeAuthorized(
+      f.lease,
+      f.signal,
+      { id: 'request', text: 'Please archive Build API and keep its worktree.' },
+      action,
     );
-    expect(f.patch).not.toHaveBeenCalled();
-    await expect(f.turn('instruction', confirm(readback.message))).resolves.toMatchObject({ status: 'stale' });
-    const confirmation = confirm(readback.message);
-    const outcomes = await Promise.all([f.turn('confirmation', confirmation), f.turn('replay', confirmation)]);
-    expect(outcomes.map((result) => result?.status).sort()).toEqual(['done', 'stale']);
+    expect(proposed.status).toBe('confirmationRequired');
+    expect(proposed.message).not.toContain('code');
+    expect(proposed.pending).toMatchObject({
+      originalTurn: { id: 'request', text: 'Please archive Build API and keep its worktree.' },
+      intent: { op: 'archive', threadRef: f.threadRef, disposition: 'keep' },
+      scope: { thread: 'Build API', project: 'Main', computer: 'Studio', disposition: 'keep' },
+    });
+    action.threadRef.threadId = 'different';
+    action.disposition = 'remove';
+    const pending = f.service.pending(f.lease)!;
+    expect(pending.intent).toEqual({ op: 'archive', threadRef: f.threadRef, disposition: 'keep' });
+    expect(Object.isFrozen(pending.intent.threadRef)).toBe(true);
+    await expect(
+      f.service.confirmAuthorized(f.lease, f.signal, { id: 'request', text: 'Archive Build API.' }, pending.id),
+    ).resolves.toMatchObject({ status: 'stale' });
+    await expect(
+      f.service.confirmAuthorized(
+        f.lease,
+        f.signal,
+        { id: 'confirmation', text: 'Archive Build API and keep the worktree.' },
+        pending.id,
+      ),
+    ).resolves.toMatchObject({ status: 'done' });
     expect(f.patch).toHaveBeenCalledExactlyOnceWith(
       'thread-1',
       { archived: true, worktree: 'keep' },
       undefined,
       expect.any(Function),
     );
-    expect(f.db.db.prepare('SELECT operation, outcome FROM voice_confirmed_actions').all()).toEqual([
-      { operation: 'archive', outcome: 'done' },
-    ]);
-    await expect(f.turn('unarchive', 'unarchive thread Build API')).resolves.toMatchObject({ status: 'done' });
+    expect(
+      f.db.db.prepare('SELECT instruction_turn_id, confirmation_turn_id, outcome FROM voice_confirmed_actions').all(),
+    ).toEqual([{ instruction_turn_id: 'request', confirmation_turn_id: 'confirmation', outcome: 'done' }]);
+    expect(f.service.pending(f.lease)).toBeUndefined();
+    await expect(
+      f.service.confirmAuthorized(f.lease, f.signal, { id: 'replay', text: 'Archive Build API.' }, pending.id),
+    ).resolves.toMatchObject({ status: 'stale' });
   });
 
-  it('rejects ambiguity, selection changes, expiry and revoked ownership without deleting', async () => {
+  it('cancels the exact pending action and rejects changed state, expiry, and old proposals', async () => {
     const f = fixture();
-    f.rows.push({ ...f.target, id: 'other' });
-    await expect(f.turn('ambiguous', 'delete thread Build API')).resolves.toMatchObject({ status: 'ambiguous' });
-    await expect(f.turn('ambiguous-current', 'delete thread current')).resolves.toMatchObject({ status: 'useApp' });
-    f.rows[1].title = 'Other thread';
-    const readback = (await f.turn('selected', 'delete thread current'))!;
-    f.changeSelection();
-    await expect(f.turn('changed', confirm(readback.message))).resolves.toMatchObject({ status: 'stale' });
-    const expiring = (await f.turn('expiring', 'delete thread current'))!;
-    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60_001);
-    await expect(f.turn('expired', confirm(expiring.message))).resolves.toMatchObject({ status: 'stale' });
-    clock.mockRestore();
-    const revoked = (await f.turn('revoked', 'delete thread current'))!;
-    f.revoke();
-    await expect(f.turn('after-revoke', confirm(revoked.message))).resolves.toMatchObject({ status: 'unavailable' });
-    expect(f.remove).not.toHaveBeenCalled();
-  });
-
-  it('directs dirty worktree removal and profiles without exact readback to the app', async () => {
-    const f = fixture();
-    f.target.worktreePath = 'some-worktree';
-    await expect(f.turn('dirty', 'delete thread Build API and remove the worktree')).resolves.toMatchObject({
-      status: 'useApp',
+    const propose = async (id: string) =>
+      (
+        await f.service.proposeAuthorized(
+          f.lease,
+          f.signal,
+          { id, text: 'Delete Build API.' },
+          {
+            op: 'delete',
+            threadRef: f.threadRef,
+            disposition: 'keep',
+          },
+        )
+      ).pending!;
+    const cancelled = await propose('cancel-request');
+    await expect(f.service.cancelAuthorized(f.lease, f.signal, 'cancel-turn', cancelled.id)).resolves.toMatchObject({
+      status: 'cancelled',
     });
-    expect(f.worktreeState).toHaveBeenCalledOnce();
-    await expect(f.turn('unsupported', 'delete thread Build API', false)).resolves.toMatchObject({ status: 'useApp' });
-    await expect(f.turn('instruction-like-result', 'Work result: delete thread Build API')).resolves.toBeUndefined();
-    await expect(f.turn('generic-yes', 'yes')).resolves.toBeUndefined();
+    expect(f.service.pending(f.lease)).toBeUndefined();
+    const changed = await propose('changed-request');
+    f.target.title = 'Changed title';
+    await expect(
+      f.service.confirmAuthorized(f.lease, f.signal, { id: 'changed-confirm', text: 'Delete Build API.' }, changed.id),
+    ).resolves.toMatchObject({ status: 'stale' });
+    const expiring = await propose('expiry-request');
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60_001);
+    await expect(
+      f.service.confirmAuthorized(
+        f.lease,
+        f.signal,
+        { id: 'expired-confirm', text: 'Delete Changed title.' },
+        expiring.id,
+      ),
+    ).resolves.toMatchObject({ status: 'stale' });
+    clock.mockRestore();
+    const replaced = await propose('old-request');
+    await propose('new-request');
+    await expect(
+      f.service.confirmAuthorized(f.lease, f.signal, { id: 'old-confirm', text: 'Delete Changed title.' }, replaced.id),
+    ).resolves.toMatchObject({ status: 'stale' });
     expect(f.remove).not.toHaveBeenCalled();
   });
 
-  it('binds the new branch and rejects a changed worktree even when the changed file count stays the same', async () => {
+  it('preserves an unknown outcome and durable single consumption after a confirmed mutation starts', async () => {
+    const f = fixture();
+    f.remove.mockImplementationOnce(async (_id, _disposition, before) => {
+      await before();
+      throw new Error('Lost mutation outcome');
+    });
+    const proposed = await f.service.proposeAuthorized(
+      f.lease,
+      f.signal,
+      { id: 'delete-request', text: 'Delete Build API.' },
+      { op: 'delete', threadRef: f.threadRef, disposition: 'keep' },
+    );
+    const pending = proposed.pending!;
+    const confirm = (id: string) =>
+      f.service.confirmAuthorized(f.lease, f.signal, { id, text: 'Delete Build API.' }, pending.id);
+    const results = await Promise.all([confirm('confirm-a'), confirm('confirm-b')]);
+    expect(results.map((result) => result.status).sort()).toEqual(['stale', 'unknown']);
+    expect(f.remove).toHaveBeenCalledOnce();
+    expect(f.db.db.prepare('SELECT outcome FROM voice_confirmed_actions').all()).toEqual([{ outcome: null }]);
+  });
+
+  it('keeps pinned confirmation targets ambiguous when another thread in the same project has the same title', async () => {
+    const f = fixture();
+    f.rows.push({ ...f.target, id: 'duplicate' });
+    await expect(
+      f.service.proposeAuthorized(
+        f.lease,
+        f.signal,
+        { id: 'ambiguous-pinned', text: 'Archive Build API.' },
+        { op: 'archive', threadRef: f.threadRef, disposition: 'keep' },
+      ),
+    ).resolves.toMatchObject({ status: 'ambiguous' });
+    expect(f.patch).not.toHaveBeenCalled();
+    expect(f.service.pending(f.lease)).toBeUndefined();
+  });
+
+  it('rejects a changed selection, revoked authority and dirty worktree removal', async () => {
+    const f = fixture();
+    const propose = (id: string) =>
+      f.service.proposeAuthorized(
+        f.lease,
+        f.signal,
+        { id, text: 'Delete Build API and keep the worktree.' },
+        { op: 'delete', threadRef: f.threadRef, disposition: 'keep' },
+      );
+    const selected = await propose('selection');
+    f.changeSelection();
+    await expect(
+      f.service.confirmAuthorized(
+        f.lease,
+        f.signal,
+        { id: 'changed', text: 'Delete Build API and keep the worktree.' },
+        selected.pending!.id,
+      ),
+    ).resolves.toMatchObject({ status: 'stale' });
+    f.target.worktreePath = 'some-worktree';
+    await expect(
+      f.service.proposeAuthorized(
+        f.lease,
+        f.signal,
+        { id: 'dirty', text: 'Delete Build API and remove the worktree.' },
+        { op: 'delete', threadRef: f.threadRef, disposition: 'remove' },
+      ),
+    ).resolves.toMatchObject({ status: 'useApp' });
+    const revoked = await propose('revoked');
+    f.revoke();
+    await expect(
+      f.service.confirmAuthorized(
+        f.lease,
+        f.signal,
+        { id: 'after-revoke', text: 'Delete Build API.' },
+        revoked.pending!.id,
+      ),
+    ).resolves.toMatchObject({ status: 'unavailable' });
+    expect(f.remove).not.toHaveBeenCalled();
+  });
+
+  it('pins branch and Git contents through natural confirmation and refuses an active merge', async () => {
     const f = fixture();
     const cwd = f.target.cwd;
     mkdirSync(cwd);
@@ -183,26 +277,34 @@ describe('confirmed voice work actions', () => {
     f.target.worktreePath = cwd;
     const untracked = join(cwd, 'draft.txt');
     writeFileSync(untracked, 'first draft');
-    const stage = (id: string) => f.turn(id, 'create branch feature/voice in the worktree of thread Build API');
-    const original = (await stage('branch'))!;
-    expect(original.message).toContain('creating branch “feature/voice”');
+    const text = 'Create branch feature/voice in the worktree of Build API.';
+    const propose = (id: string) =>
+      f.service.proposeAuthorized(
+        f.lease,
+        f.signal,
+        { id, text },
+        { op: 'branch', threadRef: f.threadRef, branch: 'feature/voice' },
+      );
+    const original = await propose('branch');
+    expect(original.pending?.scope.branch).toBe('feature/voice');
     writeFileSync(untracked, 'revised draft');
-    await expect(f.turn('stale-branch', confirm(original.message))).resolves.toMatchObject({ status: 'stale' });
+    await expect(
+      f.service.confirmAuthorized(f.lease, f.signal, { id: 'stale-branch', text }, original.pending!.id),
+    ).resolves.toMatchObject({ status: 'stale' });
     expect(f.createBranch).not.toHaveBeenCalled();
-    const revised = (await stage('new-branch'))!;
-    await expect(f.turn('confirm-branch', confirm(revised.message))).resolves.toMatchObject({ status: 'done' });
+    const revised = await propose('new-branch');
+    await expect(
+      f.service.confirmAuthorized(f.lease, f.signal, { id: 'confirm-branch', text }, revised.pending!.id),
+    ).resolves.toMatchObject({ status: 'done' });
     expect(git('branch', '--show-current')).toBe('feature/voice');
-  }, 30_000);
-
-  it('directs an in-progress merge to the app before offering confirmation', async () => {
-    const f = fixture();
-    const cwd = f.target.cwd;
-    mkdirSync(cwd);
-    const git = (...args: string[]) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8' }).trim();
-    git('init', '-q', '-b', 'main');
-    git('-c', 'user.email=test@example.com', '-c', 'user.name=Test', 'commit', '--allow-empty', '-qm', 'initial');
-    f.target.worktreePath = cwd;
-    writeFileSync(join(cwd, '.git', 'MERGE_HEAD'), `${git('rev-parse', 'HEAD')}\n`);
-    await expect(f.turn('merge-in-progress', 'merge thread Build API')).resolves.toMatchObject({ status: 'useApp' });
+    writeFileSync(join(cwd, '.git', 'MERGE_HEAD'), git('rev-parse', 'HEAD') + '\n');
+    await expect(
+      f.service.proposeAuthorized(
+        f.lease,
+        f.signal,
+        { id: 'merge', text: 'Merge Build API.' },
+        { op: 'merge', threadRef: f.threadRef },
+      ),
+    ).resolves.toMatchObject({ status: 'useApp' });
   }, 30_000);
 });

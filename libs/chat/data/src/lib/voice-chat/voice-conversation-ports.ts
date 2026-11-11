@@ -4,6 +4,7 @@ import type {
   SessionRef,
   SessionStatusView,
   VoiceChatRef,
+  VoiceCaptionHistory,
   VoiceEndSessionParamsSchema,
   VoiceEndSessionReplySchema,
   VoiceHostSessionEvent,
@@ -16,6 +17,7 @@ import type {
 } from '@pi-kit/protocol';
 import type { z } from 'zod';
 import type { BrowserVoiceAudio, BrowserVoiceAudioState } from './audio/voice-audio-adapter';
+import type { LiveTranscriptUpdate } from './live-voice-transcript';
 
 type Start = Omit<z.infer<typeof VoiceStartSessionParamsSchema>, 'surfaceId'>;
 type End = z.infer<typeof VoiceEndSessionParamsSchema>;
@@ -23,6 +25,12 @@ type Text = z.infer<typeof VoiceSubmitTextParamsSchema>;
 
 export type VoiceConversationObservation =
   | VoiceHostSessionEvent
+  | {
+      type: 'captionUpdated';
+      session: SessionRef;
+      seq: number;
+      payload: LiveTranscriptUpdate & { stored?: { messageId: string; historySeq: number } };
+    }
   | { type: 'activity'; session: SessionRef; activity: 'speech' | 'assistantOutput' }
   | { type: 'historyChanged'; session: SessionRef; transcriptAdded: boolean };
 
@@ -53,6 +61,7 @@ export abstract class VoiceConversationControl {
 
 export interface SavedVoiceConversation {
   history: HistoryPage;
+  captionPresentation?: VoiceCaptionHistory['items'];
   target?: Extract<ChatRef, { type: 'work' }>;
   policy?: VoicePluginPolicyInput;
 }
@@ -76,5 +85,6 @@ export abstract class VoiceConversationAudio {
   abstract create(
     capture: VoiceSurfaceCapturePort,
     state: (state: BrowserVoiceAudioState) => void,
-  ): Pick<BrowserVoiceAudio, 'start' | 'close' | 'flushCapture' | 'reconnect' | 'setMicMuted' | 'setPlaybackMuted'>;
+  ): Pick<BrowserVoiceAudio, 'start' | 'close' | 'flushCapture' | 'reconnect' | 'setMicMuted' | 'setPlaybackMuted'> &
+    Partial<Pick<BrowserVoiceAudio, 'playCue' | 'takeEndCue'>>;
 }

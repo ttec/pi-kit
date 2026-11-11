@@ -45,7 +45,7 @@ module.exports = {
     {
       from: 'plugins/pipecat',
       to: 'plugins/pipecat',
-      filter: ['voice_transport/**/*.py', 'voice_live/**/*.py', 'voice_modular/**/*.py'],
+      filter: ['voice_transport/**/*.py', 'voice_live/**/*.py', 'voice_modular/**/*.py', 'voice_realtime/**/*.py'],
     },
     { from: 'doc/voice/contracts/v1', to: 'doc/voice/contracts/v1', filter: ['*.json'] },
   ],

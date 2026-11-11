@@ -4,6 +4,8 @@ import secrets
 import unittest
 import uuid
 from contextlib import AsyncExitStack
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed, InvalidStatus
@@ -12,12 +14,42 @@ from websockets.frames import Frame, Opcode
 from voice_transport.bounded_socket import BoundedTransport
 from voice_transport.contracts import Contracts
 from voice_transport.framing import decode_frame, encode_frame
-from voice_transport.profile import ProfileSession
+from voice_transport.profile import ProfileAudio, ProfileSession
 from voice_transport.sidecar import EchoSidecar, pairing_proof
 
 
 def identity():
     return str(uuid.uuid4())
+
+
+class PlaybackPacingTests(unittest.IsolatedAsyncioTestCase):
+    async def test_timer_overshoot_does_not_accumulate_across_playback_packets(self):
+        contracts = Contracts()
+        now = 1.0
+        sent = []
+
+        async def sleep(delay):
+            nonlocal now
+            if delay > 0:
+                now += delay + 0.012
+
+        async def send(_socket, _frame, check):
+            check()
+            sent.append(now)
+
+        sidecar = SimpleNamespace(
+            limits=contracts.audio_limits, loop=SimpleNamespace(time=lambda: now),
+            _control_credit=Mock(), _send=send,
+        )
+        profile = SimpleNamespace(sidecar=sidecar, contracts=contracts, current=Mock())
+        lane = ProfileAudio(profile, Mock(), {"playbackEpoch": 0}, Mock())
+        samples = contracts.audio_limits["ratePerDirection"]["samplesPerSecond"] // 50
+        with patch("voice_transport.profile.asyncio.sleep", sleep):
+            for _ in range(25):
+                await lane.play(bytes(samples * 2))
+
+        self.assertEqual(len(sent), 25)
+        self.assertAlmostEqual(sent[-1] - sent[0], 24 * 0.020 + 0.012)
 
 
 class NativeWriteTests(unittest.TestCase):

@@ -8011,6 +8011,141 @@ paths:
       summary: Inspect local voice ownership without changing it
       tags:
         - voice live
+  /api/voice-live/captions:
+    post:
+      operationId: VoiceLive_captions
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VoiceCaptionStream'
+      responses:
+        '200':
+          description: Live transcript fragments for the exact local session.
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                description: One `VoiceCaptionStreamEvent` per event.
+                x-line-schema:
+                  $ref: '#/components/schemas/VoiceCaptionStreamEvent'
+        '400':
+          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: The bearer token is missing or wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: The voice session is no longer active.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Live voice is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: Observe live captions on the owning desktop surface
+      tags:
+        - voice live
+  /api/voice-live/caption-history:
+    post:
+      operationId: VoiceLive_captionHistory
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VoiceCaptionHistoryRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VoiceCaptionHistory'
+        '400':
+          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: The bearer token is missing or wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: The voice chat is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Live voice is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: Read presentation metadata for loaded local voice history rows
+      tags:
+        - voice live
+  /api/voice-live/debug-history:
+    post:
+      operationId: VoiceLive_debugHistory
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VoiceDebugHistoryRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VoiceDebugHistory'
+        '400':
+          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: The bearer token is missing or wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Voice diagnostics or this voice chat are unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Live voice is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: Read ephemeral voice diagnostics for an opted-in desktop launch
+      tags:
+        - voice live
   /api/chat-history/capabilities:
     post:
       operationId: History_capabilities
@@ -22408,6 +22543,165 @@ components:
         - operations
         - historySources
       additionalProperties: false
+    VoiceCaptionHistory:
+      type: object
+      properties:
+        items:
+          maxItems: 50
+          type: array
+          items:
+            type: object
+            properties:
+              messageId:
+                $ref: '#/components/schemas/VoiceId'
+              sessionId:
+                type: string
+                format: uuid
+                pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+              blockOrder:
+                type: integer
+                minimum: 0
+                maximum: 9007199254740991
+              fragmentOrder:
+                type: integer
+                minimum: 0
+                maximum: 9007199254740991
+            required:
+              - messageId
+              - sessionId
+              - blockOrder
+              - fragmentOrder
+            additionalProperties: false
+      required:
+        - items
+      additionalProperties: false
+    VoiceCaptionHistoryRequest:
+      type: object
+      properties:
+        handle:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+          x-secret: true
+          writeOnly: true
+        voiceChatRef:
+          $ref: '#/components/schemas/VoiceChatRef'
+        messageIds:
+          maxItems: 50
+          type: array
+          items:
+            $ref: '#/components/schemas/VoiceId'
+      required:
+        - handle
+        - voiceChatRef
+        - messageIds
+      additionalProperties: false
+    VoiceCaptionStream:
+      type: object
+      properties:
+        handle:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+          x-secret: true
+          writeOnly: true
+        session:
+          $ref: '#/components/schemas/SessionRef'
+        afterSeq:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+      required:
+        - handle
+        - session
+        - afterSeq
+      additionalProperties: false
+    VoiceCaptionStreamEvent:
+      type: object
+      properties:
+        v:
+          type: number
+          const: 1
+        eventId:
+          type: string
+          format: uuid
+          pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+        session:
+          $ref: '#/components/schemas/SessionRef'
+        seq:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740991
+        type:
+          type: string
+          const: captionUpdated
+        payload:
+          type: object
+          properties:
+            utteranceId:
+              type: string
+              format: uuid
+              pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+            revision:
+              type: integer
+              minimum: 1
+              maximum: 9007199254740991
+            text:
+              type: string
+              minLength: 0
+              maxLength: 65536
+            phase:
+              type: string
+              enum:
+                - partial
+                - final
+            presentation:
+              type: object
+              properties:
+                blockOrder:
+                  type: integer
+                  minimum: 0
+                  maximum: 9007199254740991
+                fragmentOrder:
+                  type: integer
+                  minimum: 0
+                  maximum: 9007199254740991
+              required:
+                - blockOrder
+                - fragmentOrder
+              additionalProperties: false
+            role:
+              type: string
+              enum:
+                - user
+                - assistant
+            stored:
+              type: object
+              properties:
+                messageId:
+                  $ref: '#/components/schemas/VoiceId'
+                historySeq:
+                  type: integer
+                  minimum: 1
+                  maximum: 9007199254740991
+              required:
+                - messageId
+                - historySeq
+              additionalProperties: false
+          required:
+            - utteranceId
+            - revision
+            - text
+            - phase
+            - presentation
+            - role
+          additionalProperties: false
+      required:
+        - v
+        - eventId
+        - session
+        - seq
+        - type
+        - payload
+      additionalProperties: false
     VoiceCatalogChat:
       type: object
       properties:
@@ -23150,6 +23444,362 @@ components:
       type: string
       format: date-time
       pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
+    VoiceDebugHistory:
+      type: object
+      properties:
+        entries:
+          maxItems: 64
+          type: array
+          items:
+            type: object
+            properties:
+              sessionId:
+                type: string
+                format: uuid
+                pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+              turnId:
+                type: string
+                format: uuid
+                pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+              source:
+                type: string
+                enum:
+                  - microphone
+                  - typed
+              messageId:
+                $ref: '#/components/schemas/VoiceId'
+              steps:
+                maxItems: 12
+                type: array
+                items:
+                  oneOf:
+                    - type: object
+                      properties:
+                        stage:
+                          type: string
+                          enum:
+                            - modelCall
+                        call:
+                          type: integer
+                          minimum: 1
+                          maximum: 4096
+                        tool:
+                          type: string
+                          minLength: 1
+                          maxLength: 256
+                        json:
+                          type: string
+                          minLength: 1
+                          maxLength: 4096
+                        omitted:
+                          type: string
+                          enum:
+                            - invalidJson
+                            - tooLarge
+                      required:
+                        - stage
+                        - call
+                        - tool
+                      additionalProperties: false
+                    - type: object
+                      properties:
+                        stage:
+                          type: string
+                          enum:
+                            - functionResult
+                        call:
+                          type: integer
+                          minimum: 1
+                          maximum: 4096
+                        tool:
+                          type: string
+                          minLength: 1
+                          maxLength: 256
+                        json:
+                          type: string
+                          minLength: 1
+                          maxLength: 4096
+                        omitted:
+                          type: string
+                          enum:
+                            - invalidJson
+                            - tooLarge
+                      required:
+                        - stage
+                        - call
+                        - tool
+                      additionalProperties: false
+                    - type: object
+                      properties:
+                        stage:
+                          type: string
+                          enum:
+                            - selection
+                        decision:
+                          type: string
+                          enum:
+                            - emitted
+                            - declined
+                        tool:
+                          type: string
+                          minLength: 1
+                          maxLength: 256
+                        modelStage:
+                          type: string
+                          enum:
+                            - entry
+                            - native
+                            - target
+                      required:
+                        - stage
+                        - decision
+                      additionalProperties: false
+                    - type: object
+                      properties:
+                        stage:
+                          type: string
+                          enum:
+                            - target
+                        status:
+                          type: string
+                          enum:
+                            - verified
+                            - unresolved
+                            - declined
+                        targetRef:
+                          $ref: '#/components/schemas/VoiceThreadRef'
+                        targetName:
+                          type: string
+                          minLength: 1
+                          maxLength: 256
+                      required:
+                        - stage
+                        - status
+                      additionalProperties: false
+                    - type: object
+                      properties:
+                        stage:
+                          type: string
+                          enum:
+                            - noDispatch
+                        reason:
+                          type: string
+                          enum:
+                            - selectorDeclined
+                            - selectorUnavailable
+                            - noOpenQuestion
+                            - staleConfirmation
+                            - callSuperseded
+                            - finalIneligible
+                            - transportUnavailable
+                            - invalidArguments
+                            - invalidArgumentShape
+                            - confirmationMismatch
+                            - clarificationMismatch
+                            - unboundContinuation
+                            - targetModeMismatch
+                            - targetPhraseNotInInput
+                            - targetOverlapsMessage
+                            - targetReferenceMismatch
+                            - evidenceNotInInput
+                            - messageNotInInput
+                            - evidenceOverlapsMessage
+                      required:
+                        - stage
+                        - reason
+                      additionalProperties: false
+                    - type: object
+                      properties:
+                        stage:
+                          type: string
+                          enum:
+                            - dispatch
+                        action:
+                          type: string
+                          minLength: 1
+                          maxLength: 256
+                        args:
+                          type: object
+                          properties:
+                            text:
+                              type: string
+                              minLength: 1
+                              maxLength: 4096
+                            evidence:
+                              type: string
+                              minLength: 1
+                              maxLength: 4096
+                            thread:
+                              type: string
+                              minLength: 1
+                              maxLength: 256
+                            project:
+                              type: string
+                              minLength: 1
+                              maxLength: 256
+                            targetRef:
+                              $ref: '#/components/schemas/VoiceThreadRef'
+                            targetUnresolved:
+                              type: boolean
+                              enum:
+                                - true
+                            title:
+                              type: string
+                              minLength: 1
+                              maxLength: 256
+                            reference:
+                              type: string
+                              minLength: 1
+                              maxLength: 256
+                            branch:
+                              type: string
+                              minLength: 1
+                              maxLength: 256
+                            answer:
+                              type: string
+                              minLength: 1
+                              maxLength: 4096
+                            choice:
+                              type: integer
+                              minimum: 1
+                              maximum: 12
+                            clarificationId:
+                              type: string
+                              format: uuid
+                              pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+                            pendingId:
+                              type: string
+                              format: uuid
+                              pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+                            questionId:
+                              type: string
+                              format: uuid
+                              pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+                            placement:
+                              type: string
+                              enum:
+                                - local
+                                - worktree
+                            activation:
+                              type: string
+                              enum:
+                                - activate
+                                - ask
+                            disposition:
+                              type: string
+                              enum:
+                                - keep
+                                - remove
+                            strategy:
+                              type: string
+                              enum:
+                                - merge
+                                - rebase
+                            activate:
+                              type: boolean
+                          additionalProperties: false
+                        targetName:
+                          type: string
+                          minLength: 1
+                          maxLength: 256
+                      required:
+                        - stage
+                        - action
+                        - args
+                      additionalProperties: false
+                    - type: object
+                      properties:
+                        stage:
+                          type: string
+                          enum:
+                            - reply
+                        status:
+                          type: string
+                          minLength: 1
+                          maxLength: 256
+                        reason:
+                          type: string
+                          minLength: 1
+                          maxLength: 256
+                        result:
+                          type: string
+                          minLength: 1
+                          maxLength: 4096
+                        json:
+                          type: string
+                          minLength: 1
+                          maxLength: 4096
+                        omitted:
+                          type: string
+                          enum:
+                            - invalidJson
+                            - tooLarge
+                        targetRef:
+                          $ref: '#/components/schemas/VoiceThreadRef'
+                        targetName:
+                          type: string
+                          minLength: 1
+                          maxLength: 256
+                        stages:
+                          type: object
+                          properties:
+                            creation:
+                              type: string
+                              enum:
+                                - done
+                            placement:
+                              type: string
+                              enum:
+                                - pending
+                                - ready
+                            activation:
+                              type: string
+                              enum:
+                                - done
+                                - pending
+                                - conflict
+                                - unavailable
+                            delivery:
+                              type: string
+                              enum:
+                                - queued
+                                - delivered
+                                - unavailable
+                                - unknown
+                          required:
+                            - creation
+                          additionalProperties: false
+                      required:
+                        - stage
+                        - status
+                      additionalProperties: false
+            required:
+              - sessionId
+              - turnId
+              - source
+              - steps
+            additionalProperties: false
+      required:
+        - entries
+      additionalProperties: false
+    VoiceDebugHistoryRequest:
+      type: object
+      properties:
+        handle:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+          x-secret: true
+          writeOnly: true
+        voiceChatRef:
+          $ref: '#/components/schemas/VoiceChatRef'
+        keepSurface:
+          type: boolean
+          enum:
+            - true
+      required:
+        - handle
+        - voiceChatRef
+      additionalProperties: false
     VoiceEndSessionCall:
       type: object
       properties:

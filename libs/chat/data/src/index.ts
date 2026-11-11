@@ -10,6 +10,13 @@ export * from './lib/voice-policy';
 export * from './lib/voice.store';
 export * from './lib/voice-chat/audio/desktop-voice-audio-transport';
 export * from './lib/voice-chat/audio/voice-audio-adapter';
+export {
+  playbackBufferCeilingMs,
+  playbackBufferMonitor,
+  playbackPreferenceLimit,
+  type PlaybackBufferSnapshot,
+} from './lib/voice-chat/audio/playback-buffer-monitor';
+export * from './lib/voice-chat/live-voice-transcript';
 export * from './lib/voice-chat/voice-conversation-ports';
 export * from './lib/voice-chat/voice-conversation.store';
 export * from './lib/voice-chat/voice-surface-capture';

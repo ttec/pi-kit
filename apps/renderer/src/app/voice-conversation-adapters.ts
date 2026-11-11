@@ -3,6 +3,8 @@ import {
   ApiClient,
   historyRead,
   unwrap,
+  voiceLiveCaptionHistory,
+  voiceLiveCaptions,
   voiceLiveEnd,
   voiceLiveHeartbeat,
   voiceLiveStart,
@@ -29,6 +31,8 @@ import {
   VoiceStartSessionReplySchema,
   VoiceSubmitTextReplySchema,
   VoiceSurfaceOpenedSchema,
+  VoiceCaptionHistorySchema,
+  VoiceCaptionStreamEventSchema,
   type SessionRef,
   type VoiceChatRef,
   type VoiceSurfaceCapturePort,
@@ -175,6 +179,42 @@ export class DesktopVoiceConversationControl extends VoiceConversationControl {
     const controller = new AbortController();
     let tail = baseline?.items.at(-1);
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let captionTimer: ReturnType<typeof setTimeout> | undefined;
+    let afterSeq = 0;
+    const captions = async () => {
+      try {
+        const { stream } = await voiceLiveCaptions({
+          client: this.api.client,
+          body: { handle: this.surface.handle(), session, afterSeq },
+          signal: controller.signal,
+          sseMaxRetryAttempts: 1,
+        });
+        for await (const value of stream) {
+          controller.signal.throwIfAborted();
+          const event = VoiceCaptionStreamEventSchema.parse(value);
+          if (
+            event.session.sessionId !== session.sessionId ||
+            event.session.generation !== session.generation ||
+            event.session.voiceChatRef.instanceId !== session.voiceChatRef.instanceId ||
+            event.session.voiceChatRef.voiceChatId !== session.voiceChatRef.voiceChatId ||
+            event.seq <= afterSeq
+          )
+            continue;
+          afterSeq = event.seq;
+          const { presentation, ...payload } = event.payload;
+          receive({
+            type: event.type,
+            session: event.session,
+            seq: event.seq,
+            payload: { ...payload, ...presentation },
+          });
+        }
+      } catch {
+        // Confirmed history and session ownership are refreshed independently of captions.
+      } finally {
+        if (!controller.signal.aborted) captionTimer = setTimeout(() => void captions(), 400);
+      }
+    };
     const poll = async () => {
       try {
         const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(4000)]);
@@ -193,9 +233,11 @@ export class DesktopVoiceConversationControl extends VoiceConversationControl {
       }
     };
     void poll();
+    void captions();
     return () => {
       controller.abort();
       clearTimeout(timer);
+      clearTimeout(captionTimer);
     };
   }
 }
@@ -224,13 +266,39 @@ export class DesktopVoiceConversationAudio extends VoiceConversationAudio {
 export class DesktopVoiceConversationHistory extends VoiceConversationHistory {
   private readonly api = inject(ApiClient);
   private readonly catalog = inject(VoiceShellCatalog);
+  private readonly surface = inject(VoiceDesktopSurface);
 
   override async read(ref: VoiceChatRef, signal: AbortSignal, older?: VoiceHistoryContinuation) {
     const selection: HistorySelection = older?.before
       ? { kind: 'backward', before: older.before }
       : { kind: 'backward' };
     const history = await readHistory(this.api, ref, selection, signal, older?.cursor);
-    return { history, policy: this.catalog.details(ref)?.nextSessionPolicy };
+    const ids = history.items
+      .filter(
+        ({ id, type, role }) => type === 'message' && role !== 'system' && id.startsWith(`${ref.voiceChatId}:voice:`),
+      )
+      .map(({ id }) => id);
+    const captionPresentation = ids.length ? await this.captionPresentation(ref, ids, signal) : undefined;
+    return { history, captionPresentation, policy: this.catalog.details(ref)?.nextSessionPolicy };
+  }
+
+  private async captionPresentation(ref: VoiceChatRef, messageIds: string[], signal: AbortSignal) {
+    try {
+      const bounded = AbortSignal.any([signal, AbortSignal.timeout(1500)]);
+      const { handle } = await this.surface.open(bounded);
+      return VoiceCaptionHistorySchema.parse(
+        await unwrap(
+          voiceLiveCaptionHistory({
+            client: this.api.client,
+            body: { handle, voiceChatRef: ref, messageIds },
+            signal: bounded,
+          }),
+        ),
+      ).items;
+    } catch {
+      signal.throwIfAborted();
+      return undefined;
+    }
   }
 }
 

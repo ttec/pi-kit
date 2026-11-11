@@ -34,6 +34,6 @@ module.exports = {
   ],
   // CJS dependencies in the ESM SDK still use Node builtins and relative WASM.
   banner: {
-    js: 'import { createRequire as __pkCreateRequire } from "node:module"; import { fileURLToPath as __pkFileURLToPath } from "node:url"; import { dirname as __pkDirname } from "node:path"; const require = __pkCreateRequire(import.meta.url); const __filename = __pkFileURLToPath(import.meta.url); const __dirname = __pkDirname(__filename);',
+    js: 'import { createRequire as __pkCreateRequire } from "node:module"; import { fileURLToPath as __pkFileURLToPath } from "node:url"; import { dirname as __pkDirname } from "node:path"; var require = __pkCreateRequire(import.meta.url); var __filename = __pkFileURLToPath(import.meta.url); var __dirname = __pkDirname(__filename);',
   },
 };

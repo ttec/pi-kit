@@ -224,17 +224,22 @@ function mount() {
     policy: { inactivitySeconds: 30, countdownSeconds: 5 },
   }));
   const reconnect = vi.fn(async () => publishAudio?.({ phase: 'active' }));
+  const playCue = vi.fn();
+  const endCue = vi.fn();
+  const startAudio = vi.fn(async () => publishAudio?.({ phase: 'active' }));
   let publishAudio: Parameters<VoiceConversationAudio['create']>[1] | undefined;
   const create = vi.fn<VoiceConversationAudio['create']>((capture, publish) => {
     publishAudio = publish;
     const loan = capture.acquire('liveVoice');
     return {
-      start: async () => publish({ phase: 'active' }),
+      start: startAudio,
       close: () => loan?.release(),
       flushCapture: async () => true,
       reconnect,
       setMicMuted: () => undefined,
       setPlaybackMuted: () => undefined,
+      playCue,
+      takeEndCue: () => endCue,
     };
   });
   const routing = signal<VoiceWorkActivity>({
@@ -365,6 +370,9 @@ function mount() {
     read,
     create,
     reconnect,
+    playCue,
+    endCue,
+    startAudio,
     tick,
     setTarget,
     refreshWork,
@@ -377,6 +385,83 @@ function mount() {
 
 describe('voice conversation view', () => {
   afterEach(() => vi.useRealTimers());
+  it('shares capture readiness across the Play overlay, header and global indicator', async () => {
+    const f = mount();
+    f.startAudio.mockImplementationOnce(async () => f.audio({ phase: 'active', captureReady: false }));
+    await f.open();
+    const header = f.get('voice-header-controls');
+    const headerStatus = () => header.querySelector('[data-testid="voice-session-status"]');
+    const globalStatus = () => f.get('current-voice-thread').querySelector('[data-testid="voice-session-status"]');
+    const expectStatus = (state: string) => {
+      expect(headerStatus()?.getAttribute('data-state')).toBe(state);
+      expect(globalStatus()?.getAttribute('data-state')).toBe(state);
+      expect(headerStatus()?.getAttribute('role')).toBe('status');
+      expect(globalStatus()?.getAttribute('role')).toBeNull();
+    };
+
+    expect(headerStatus()?.getAttribute('data-state')).toBe('stopped');
+    expect(f.get<HTMLTextAreaElement>('voice-text').disabled).toBe(true);
+    const play = f.get<HTMLButtonElement>('voice-composer-play');
+    expect(play.textContent).toContain('Start voice session');
+    expect(f.start).not.toHaveBeenCalled();
+    play.click();
+    f.fixture.detectChanges();
+    expectStatus('connecting');
+    expect(f.get('voice-composer-overlay').textContent).toContain('Connecting');
+    expect(f.root.querySelector('[data-testid="voice-composer-play"]')).toBeNull();
+    play.click();
+    await f.render();
+    expect(f.start).toHaveBeenCalledOnce();
+    expectStatus('connecting');
+    expect(f.playCue).not.toHaveBeenCalled();
+
+    f.audio({ phase: 'active', captureReady: true });
+    f.audio({ phase: 'active', captureReady: true });
+    await f.render();
+    expectStatus('ready');
+    expect(f.get('voice-capture-status').textContent).toContain('Ready to speak');
+    expect(f.get<HTMLTextAreaElement>('voice-text').disabled).toBe(false);
+    expect(f.playCue).toHaveBeenCalledExactlyOnceWith('ready');
+
+    header.querySelector<HTMLButtonElement>('[aria-label="Mute microphone"]')!.click();
+    await f.render();
+    expectStatus('muted');
+    expect(f.playCue).toHaveBeenLastCalledWith('mute');
+    f.audio({ phase: 'active', captureReady: false });
+    header.querySelector<HTMLButtonElement>('[aria-label="Unmute microphone"]')!.click();
+    await f.render();
+    expectStatus('connecting');
+    expect(f.playCue).toHaveBeenLastCalledWith('unmute');
+    f.audio({ phase: 'active', captureReady: true });
+    await f.render();
+    expectStatus('ready');
+    expect(f.playCue.mock.calls).toEqual([['ready'], ['mute'], ['unmute']]);
+
+    await f.click('voice-session-toggle');
+    expectStatus('stopped');
+    expect(f.endCue).toHaveBeenCalledExactlyOnceWith(true);
+    expect(f.get('voice-composer-play').textContent).toContain('Resume voice session');
+  });
+
+  it('skips sounds on recovery, muted playback, duplicate toggles and failed stop', async () => {
+    const f = mount();
+    await f.open();
+    await f.click('voice-composer-play');
+    f.audio({ phase: 'reconnect-required', issue: 'connection-lost' });
+    f.audio({ phase: 'active', captureReady: true });
+    f.store.setPlaybackMuted(true);
+    f.store.setMicMuted(true);
+    f.store.setMicMuted(false);
+    expect(f.playCue).not.toHaveBeenCalled();
+    f.store.setPlaybackMuted(false);
+    f.store.setMicMuted(true);
+    f.store.setMicMuted(true);
+    expect(f.playCue).toHaveBeenCalledExactlyOnceWith('mute');
+
+    f.end.mockRejectedValueOnce(new Error('Fixture end failed'));
+    await f.click('voice-session-toggle');
+    expect(f.endCue).toHaveBeenCalledExactlyOnceWith(false);
+  });
   it('opens at the latest message and anchors the viewport when scrolling up loads history', async () => {
     const f = mount();
     const recent = { ...page(A, 'Recent message'), nextCursor: 'older' };

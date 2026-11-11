@@ -1,6 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
-import type { VoiceChatRef, VoicePluginConfigSnapshot, VoiceSettingsHostMessage } from '@pi-kit/protocol';
+import type {
+  VoiceChatRef,
+  VoicePluginConfigCandidate,
+  VoicePluginConfigSnapshot,
+  VoiceSettingsHostMessage,
+} from '@pi-kit/protocol';
 import type Database from 'better-sqlite3-multiple-ciphers';
 import { DatabaseService } from './database.service';
 
@@ -13,6 +18,7 @@ export interface VoiceConfigPlan {
   baseReferences: CredentialReferences;
   seed?: { key: string; revision: number; ownerKey: string };
   reply: VoiceSettingsHostMessage;
+  defaultsValues?: VoicePluginConfigCandidate;
   instanceId?: string;
 }
 export interface VoiceConfigSaveResult {
@@ -72,10 +78,17 @@ function references(db: Database.Database, ownerKey: string): CredentialReferenc
   return Object.fromEntries(rows.map(({ slot, account }) => [slot, account]));
 }
 
-function defaults(db: Database.Database, key: string): VoicePluginConfigSnapshot | undefined {
+interface ProfileDefaults {
+  snapshot: VoicePluginConfigSnapshot;
+  values?: VoicePluginConfigCandidate;
+}
+
+function defaults(db: Database.Database, key: string): ProfileDefaults | undefined {
   const row = db.prepare('SELECT value_json FROM settings WHERE key = ?').get(key) as
     { value_json: string } | undefined;
-  return row && (JSON.parse(row.value_json) as VoicePluginConfigSnapshot);
+  if (!row) return undefined;
+  const stored = JSON.parse(row.value_json) as ProfileDefaults | VoicePluginConfigSnapshot;
+  return 'snapshot' in stored ? stored : { snapshot: stored };
 }
 
 /** Runs on the same connection and inside the config mutation's already-durable transaction. */
@@ -95,7 +108,8 @@ export function completeVoiceConfigCommit(
       .get(plan.dialog.id, plan.dialog.token)
   )
     throw new VoiceConfigConflict();
-  if (plan.seed && defaults(db, plan.seed.key)?.configRevision !== plan.seed.revision) throw new VoiceConfigConflict();
+  if (plan.seed && defaults(db, plan.seed.key)?.snapshot.configRevision !== plan.seed.revision)
+    throw new VoiceConfigConflict();
   if (stableConfigJson(references(db, plan.seed?.ownerKey ?? plan.ownerKey)) !== stableConfigJson(plan.baseReferences))
     throw new VoiceConfigConflict();
   const staged = db
@@ -189,8 +203,21 @@ export class PluginConfigRepository {
   discardDialogsBefore(timestamp: number): void {
     this.transaction(() => this.db.prepare('DELETE FROM voice_config_dialogs WHERE created_at < ?').run(timestamp));
   }
+  hasDefaults(key: string): boolean {
+    return !!this.db.prepare('SELECT 1 FROM settings WHERE key = ?').get(key);
+  }
   getDefaults(key: string): VoicePluginConfigSnapshot | undefined {
+    return defaults(this.db, key)?.snapshot;
+  }
+  getProfileDefaults(key: string): ProfileDefaults | undefined {
     return defaults(this.db, key);
+  }
+  initializeDefaults(key: string, config: VoicePluginConfigSnapshot, values?: VoicePluginConfigCandidate): void {
+    this.transaction(() =>
+      this.db
+        .prepare('INSERT INTO settings(key, value_json) VALUES (?, ?) ON CONFLICT(key) DO NOTHING')
+        .run(key, JSON.stringify(values ? { snapshot: config, values } : config)),
+    );
   }
   getChatOwner(id: string): string | undefined {
     const row = this.db.prepare('SELECT create_id FROM voice_chats WHERE id = ?').get(id) as
@@ -317,14 +344,15 @@ export class PluginConfigRepository {
     expectedRevision: number,
     config: VoicePluginConfigSnapshot,
     commit: VoiceConfigCommit,
+    values?: VoicePluginConfigCandidate,
   ): void {
     this.transaction(() => {
-      if ((defaults(this.db, key)?.configRevision ?? 0) !== expectedRevision) throw new VoiceConfigConflict();
+      if ((defaults(this.db, key)?.snapshot.configRevision ?? 0) !== expectedRevision) throw new VoiceConfigConflict();
       this.db
         .prepare(
           'INSERT INTO settings(key, value_json) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json',
         )
-        .run(key, JSON.stringify(config));
+        .run(key, JSON.stringify(values ? { snapshot: config, values } : config));
       completeVoiceConfigCommit(this.db, commit);
     });
   }

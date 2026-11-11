@@ -87,6 +87,8 @@ export interface WorkRoutingContext {
   readonly source?: VoiceChatRef;
   readonly live?: VoicePluginAuthority;
   readonly allowRemote?: boolean;
+  readonly includeArchivedWork?: boolean;
+  readonly selectionRecorded?: () => void;
   readonly deviceId?: string;
   assertCurrent(): void;
   remote?(instanceId: string, call: RoutingCall): Promise<unknown>;
@@ -172,8 +174,14 @@ export class WorkRoutingService {
   currentTargetRevision(source: VoiceChatRef): string {
     const current = this.assignments.current(source);
     return createHash('sha256')
-      .update(JSON.stringify(current ? [current.chat.chatRef, current.lastSuccessfulAction.at] : null))
+      .update(JSON.stringify(current ? [current.chat.chatRef, this.assignments.selectionRevision(source)] : null))
       .digest('hex');
+  }
+
+  currentLocalTarget(source: VoiceChatRef): ThreadRef | undefined {
+    const ref = this.assignments.current(source)?.chat.chatRef;
+    if (ref?.instanceId !== source.instanceId) return undefined;
+    return { instanceId: ref.instanceId, threadId: ref.threadId };
   }
 
   private async route(call: RoutingCall, context: WorkRoutingContext): Promise<RoutingSuccess> {
@@ -214,7 +222,7 @@ export class WorkRoutingService {
         const { threadRef } = call.params;
         const current = this.targetAccess(threadRef, context);
         const chat = await this.resolveWorkChat(threadRef, context);
-        this.assignments.record(authority, chat, 'select', current);
+        this.assignments.record(authority, chat, 'select', current, context.selectionRecorded);
         return { threadRef };
       }
       case 'getChatStatus': {
@@ -275,7 +283,7 @@ export class WorkRoutingService {
     const query = folded(call.params.query);
     const hits: ChatHit[] = [];
     if (type !== 'voice') {
-      for (const thread of this.threads.voiceWorkChats(project?.cwd)) {
+      for (const thread of this.threads.voiceWorkChats(project?.cwd, context.includeArchivedWork)) {
         const projectName = projects.get(thread.cwd);
         if (projectName === undefined || !matches(query, thread.title, thread.summary ?? undefined)) continue;
         hits.push({

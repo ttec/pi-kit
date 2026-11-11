@@ -72,8 +72,8 @@
       "chatTitle": "Thread-Titel",
       "project": "Projekt",
       "selectProject": "Projekt auswählen",
-      "profile": "Sprachprofil",
-      "useDefaults": "Profilvorgaben verwenden",
+      "plugin": "Sprachplugin",
+      "pipeline": "Sprachpipeline",
       "editDefaults": "Profilvorgaben bearbeiten",
       "defaultsFailed": "Die Profilvorgaben konnten nicht geöffnet werden.",
       "configure": "Sprachthread einrichten",
@@ -81,6 +81,7 @@
       "close": "Schließen",
       "modular": "Pipecat Modular",
       "gptLive": "Pipecat GPT-Live",
+      "realtime": "Pipecat OpenAI Realtime",
       "artifactUnavailable": "Die native Browser-Vorschau ist in diesem separaten Arbeitsfenster nicht verfügbar.",
       "ownerChange": "Beende die Sprachsitzung oder brich den Start ab, bevor du die Arbeitsumgebung wechselst."
     },
@@ -1118,6 +1119,20 @@
       "app": "App"
     },
     "voiceConversationView": {
+      "debug": {
+        "label": "Rohdaten / Debug",
+        "description": "Beobachtete Werkzeugschritte für diese Äußerung. Den Arbeitsabschluss zeigt der Arbeitsthread.",
+        "emitted": "Modell hat ein Werkzeug aufgerufen",
+        "declined": "Modell hat kein Werkzeug ausgewählt",
+        "target": "Zielauswahl des Plugins",
+        "dispatch": "Plugin-Aktion an Pi-Kit gesendet",
+        "reply": "Antwort von Pi-Kit",
+        "noDispatch": "Keine Übermittlung an den Host beobachtet",
+        "modelCall": "Modellaufruf am Plugin",
+        "functionResult": "Plugin-Rückgabe an das Modell",
+        "invalidJson": "Kein gültiger JSON-Inhalt",
+        "tooLarge": "JSON überschreitet das Diagnoselimit"
+      },
       "controls": {
         "current": "Aktueller Sprachthread",
         "start": "Sprachsitzung starten",
@@ -1129,6 +1144,12 @@
         "unmutePlayback": "Sprachausgabe aktivieren",
         "reconnecting": "Audioverbindung wird wiederhergestellt",
         "disconnected": "Audioverbindung getrennt",
+        "stopped": "Sprache aus",
+        "connecting": "Verbindung wird hergestellt …",
+        "connected": "Sprachsitzung verbunden",
+        "speakingReady": "Sprechbereit",
+        "microphoneMuted": "Mikrofon stummgeschaltet",
+        "takeoverPending": "Bestätigung erforderlich",
         "ended": "Sprachsitzung beendet",
         "profile": "Profil und Einstellungen",
         "noThreads": "Noch keine Sprachthreads.",
@@ -1172,7 +1193,26 @@
         "idle": "Inaktivität bis zur Nachfrage",
         "countdown": "Zeit zum Antworten",
         "seconds": "{{ seconds }} Sekunden",
-        "cost": "Bei diesem Profil wird die Dauer der Live-Sitzung abgerechnet."
+        "cost": "Bei diesem Profil wird die Dauer der Live-Sitzung abgerechnet.",
+        "outputBuffer": {
+          "heading": "Audiopuffer der aktiven Sitzung",
+          "idle": "Keine Wiedergabe",
+          "buffering": "Audio wird gepuffert",
+          "playing": "Audio wird abgespielt",
+          "connection-lost": "Audioverbindung unterbrochen",
+          "target": "Zielwert",
+          "mean": "Mittelwert",
+          "minimum": "Minimum",
+          "maximum": "Maximum",
+          "milliseconds": "{{ value }} ms",
+          "underruns": "Pufferaussetzer in den letzten 10 Minuten: {{ count }}",
+          "preference": "Wiedergabeeinstellung auf diesem Gerät",
+          "lowLatency": "Niedrige Latenz",
+          "towardLowLatency": "Niedrige Latenz bevorzugen",
+          "balanced": "Ausgewogen",
+          "towardStableAudio": "Stabile Wiedergabe bevorzugen",
+          "stableAudio": "Stabile Wiedergabe"
+        }
       },
       "session": {
         "continue": "Gespräch offen lassen",
@@ -1210,6 +1250,7 @@
         },
         "field": "Nachricht an den Sprachassistenten",
         "connectedOnly": "In einem verbundenen Gespräch kannst du Nachrichten schreiben und senden.",
+        "startToType": "Starte die Sprachsitzung, um eine Nachricht zu schreiben.",
         "send": "Senden",
         "invalid": "Gib eine kürzere Nachricht mit gültigem Text ein.",
         "sending": "Deine Nachricht wird gesendet…",
@@ -3361,6 +3402,10 @@
       "clash": "{{value1}} Konflikt",
       "environmentHint": "Diese Einstellungen gehören zu {{name}}."
     },
+    "voiceThreads": {
+      "title": "Sprach-Threads",
+      "intro": "Verwalte die gespeicherten Vorgaben für jedes installierte Sprachprofil."
+    },
     "voiceSection": {
       "speechModel": "Sprachmodell",
       "speechToTextOnThisMachine": "Sprache-zu-Text auf diesem Gerät.",
@@ -4526,6 +4571,7 @@
       "unattendedFailed": "„Schlüssel lesen, während ich weg bin“ konnte nicht geändert werden: {{value1}}"
     },
     "voiceEditor": {
+      "requiredCredential": "Gib den erforderlichen Zugangsschlüssel hier ein oder speichere ihn unter Einstellungen > Sprach-Threads.",
       "optionsFailed": "Die Optionen konnten nicht geladen werden.",
       "loading": "Einstellungen werden geladen…",
       "saveFailed": "Die Einstellungen konnten nicht gespeichert werden. Prüfe die Felder und versuche es erneut.",

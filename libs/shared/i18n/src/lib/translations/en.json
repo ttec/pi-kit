@@ -72,8 +72,8 @@
       "chatTitle": "Thread title",
       "project": "Project",
       "selectProject": "Choose a project",
-      "profile": "Voice profile",
-      "useDefaults": "Use profile defaults",
+      "plugin": "Voice plugin",
+      "pipeline": "Voice pipeline",
       "editDefaults": "Edit profile defaults",
       "defaultsFailed": "Could not open the profile defaults editor.",
       "configure": "Configure voice thread",
@@ -81,6 +81,7 @@
       "close": "Close",
       "modular": "Pipecat Modular",
       "gptLive": "Pipecat GPT-Live",
+      "realtime": "Pipecat OpenAI Realtime",
       "artifactUnavailable": "The native browser preview is unavailable in this separate workbench.",
       "ownerChange": "End or cancel the voice session before switching workbenches."
     },
@@ -1118,6 +1119,20 @@
       "app": "App"
     },
     "voiceConversationView": {
+      "debug": {
+        "label": "Raw / Debug",
+        "description": "Observed tool stages for this utterance. Work completion is tracked in the Work Thread.",
+        "emitted": "Model emitted a tool call",
+        "declined": "Model did not select a tool",
+        "target": "Plugin target selection",
+        "dispatch": "Plugin action sent to Pi-Kit",
+        "reply": "Pi-Kit reply",
+        "noDispatch": "No host dispatch observed",
+        "modelCall": "Model call received by the plugin",
+        "functionResult": "Plugin result sent to the model",
+        "invalidJson": "No valid JSON payload",
+        "tooLarge": "JSON exceeds the diagnostic size limit"
+      },
       "controls": {
         "current": "Current Voice Thread",
         "start": "Start voice session",
@@ -1129,6 +1144,12 @@
         "unmutePlayback": "Unmute voice playback",
         "reconnecting": "Reconnecting audio",
         "disconnected": "Audio disconnected",
+        "stopped": "Voice off",
+        "connecting": "Connecting…",
+        "connected": "Voice connected",
+        "speakingReady": "Ready to speak",
+        "microphoneMuted": "Microphone muted",
+        "takeoverPending": "Confirmation needed",
         "ended": "Voice session ended",
         "profile": "Profile and Settings",
         "noThreads": "No voice threads yet.",
@@ -1172,7 +1193,26 @@
         "idle": "Inactivity before asking",
         "countdown": "Time to respond",
         "seconds": "{{ seconds }} seconds",
-        "cost": "This profile bills for the duration of the live session."
+        "cost": "This profile bills for the duration of the live session.",
+        "outputBuffer": {
+          "heading": "Active session output buffer",
+          "idle": "Idle",
+          "buffering": "Buffering audio",
+          "playing": "Playing audio",
+          "connection-lost": "Audio connection lost",
+          "target": "Target",
+          "mean": "Mean",
+          "minimum": "Minimum",
+          "maximum": "Maximum",
+          "milliseconds": "{{ value }} ms",
+          "underruns": "Buffer underruns in the last 10 minutes: {{ count }}",
+          "preference": "Playback preference on this device",
+          "lowLatency": "Low latency",
+          "towardLowLatency": "Favor low latency",
+          "balanced": "Balanced",
+          "towardStableAudio": "Favor stable audio",
+          "stableAudio": "Stable audio"
+        }
       },
       "session": {
         "continue": "Keep conversation open",
@@ -1210,6 +1250,7 @@
         },
         "field": "Message to the voice assistant",
         "connectedOnly": "You can type and send during a connected conversation.",
+        "startToType": "Start the voice session to write a message.",
         "send": "Send",
         "invalid": "Enter a shorter message with valid text.",
         "sending": "Sending your message…",
@@ -3361,6 +3402,10 @@
       "clash": "{{value1}} clash",
       "environmentHint": "These settings belong to {{name}}."
     },
+    "voiceThreads": {
+      "title": "Voice Threads",
+      "intro": "Manage the saved defaults for each installed voice profile."
+    },
     "voiceSection": {
       "speechModel": "Speech model",
       "speechToTextOnThisMachine": "Speech to text on this machine.",
@@ -4526,6 +4571,7 @@
       "unattendedFailed": "Could not change “Read keys while I’m away”: {{value1}}"
     },
     "voiceEditor": {
+      "requiredCredential": "Enter the required credential here or save it in Settings > Voice Threads.",
       "optionsFailed": "Could not load the options.",
       "loading": "Loading settings…",
       "saveFailed": "Could not save the settings. Check the fields and try again.",

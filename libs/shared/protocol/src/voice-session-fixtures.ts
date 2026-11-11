@@ -80,25 +80,33 @@ const microphoneFinal = {
     payload: { utteranceId: startId, revision: 1, role: 'user', text: input.text, phase: 'final' },
   },
 };
-const workFeedback = {
+const workEvent = {
   v: 1,
-  kind: 'workFeedback',
+  kind: 'workEvent',
   context: [{ role: 'user', text: 'Tell me which environment the build needs.' }],
-  feedback: {
-    status: 'inputNeeded',
-    threadRef: { instanceId, threadId: 'work-origin' },
-    title: 'Build',
-    questions: [{ number: 2, text: 'Which environment?', options: ['test', 'staging'] }],
+  event: {
+    eventId,
+    sequence: 1,
+    accepted: false,
+    presented: false,
+    feedback: {
+      status: 'inputNeeded',
+      threadRef: { instanceId, threadId: 'work-origin' },
+      title: 'Build',
+      questions: [
+        { number: 2, questionId: startId, pending: true, text: 'Which environment?', options: ['test', 'staging'] },
+      ],
+    },
   },
 };
 
 export const VOICE_SESSION_CONTRACT_FIXTURES = [
   {
-    name: 'profile-work-readback-sent',
+    name: 'profile-work-event-presented',
     schema: 'VoiceProfileSidecarMessage',
     valid: true,
-    input: { v: 1, kind: 'workReadbackSent', readbackId: eventId },
-    expected: { v: 1, kind: 'workReadbackSent', readbackId: eventId },
+    input: { v: 1, kind: 'workEvents', callId: startId, request: { op: 'presented', eventId } },
+    expected: { v: 1, kind: 'workEvents', callId: startId, request: { op: 'presented', eventId } },
   },
   {
     name: 'profile-microphone-final',
@@ -114,19 +122,22 @@ export const VOICE_SESSION_CONTRACT_FIXTURES = [
     input: { ...microphoneFinal, event: { ...microphoneFinal.event, payload: transcript } },
   },
   {
-    name: 'profile-work-feedback',
+    name: 'profile-work-event',
     schema: 'VoiceProfileHostMessage',
     valid: true,
-    input: workFeedback,
-    expected: workFeedback,
+    input: workEvent,
+    expected: workEvent,
   },
   {
-    name: 'profile-work-feedback-rejects-unbounded-questions',
+    name: 'profile-work-event-rejects-unbounded-questions',
     schema: 'VoiceProfileHostMessage',
     valid: false,
     input: {
-      ...workFeedback,
-      feedback: { ...workFeedback.feedback, questions: Array(5).fill(workFeedback.feedback.questions[0]) },
+      ...workEvent,
+      event: {
+        ...workEvent.event,
+        feedback: { ...workEvent.event.feedback, questions: Array(5).fill(workEvent.event.feedback.questions[0]) },
+      },
     },
   },
   {

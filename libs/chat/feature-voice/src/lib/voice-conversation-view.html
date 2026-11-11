@@ -17,7 +17,6 @@
       @if (store.reconcilingStart()) {
         <p role="status">{{ 'chat.voiceConversationView.view.checking' | transloco }}</p>
       } @else if (phase === 'starting') {
-        <p role="status">{{ 'chat.voiceConversationView.view.starting' | transloco }}</p>
         <button #primary type="button" class="btn btn-sm" data-testid="voice-cancel-start" (click)="cancel()">
           {{ 'chat.voiceConversationView.view.cancel' | transloco }}
         </button>
@@ -63,6 +62,9 @@
           [visit]="saved.visit"
           [status]="saved.status"
           [page]="saved.history"
+          [live]="store.selectedLiveTranscript()"
+          [presentation]="saved.captionPresentation"
+          [debugEntries]="debugEntries()"
           [loadingOlder]="!!saved.loadingOlder"
           (olderRequested)="store.loadOlderVoiceHistory()"
         />

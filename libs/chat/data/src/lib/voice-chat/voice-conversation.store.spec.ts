@@ -334,6 +334,61 @@ describe('shell voice conversation', () => {
     expect(f.store.active()?.session).toEqual(active);
   });
 
+  it('scopes live captions to the selected exact session and retains only stored fragments at stop', async () => {
+    const f = fixture();
+    await f.store.openVoiceChat(A);
+    await f.store.start(A);
+    const active = f.store.active()!.session;
+    const observe = f.events.get(active.sessionId)!;
+    const emit = (seq: number, text: string, ref = active, phase: 'partial' | 'final' = 'partial') =>
+      observe({
+        type: 'captionUpdated',
+        session: ref,
+        seq,
+        payload: {
+          role: 'user',
+          utteranceId: 'speech',
+          text,
+          revision: seq,
+          phase,
+          blockOrder: 0,
+          fragmentOrder: 0,
+        },
+      });
+
+    f.read.mockClear();
+    emit(1, 'Start');
+    emit(2, 'Start again');
+    emit(3, 'Wrong session', { ...active, generation: active.generation + 1 });
+    emit(1, 'Duplicate');
+    expect(f.store.selectedLiveTranscript()?.fragments.get('speech')?.caption?.text).toBe('Start again');
+    expect(f.read).not.toHaveBeenCalled();
+    await f.store.openVoiceChat(B);
+    expect(f.store.selectedLiveTranscript()).toBeUndefined();
+    await f.store.openVoiceChat(A);
+    expect(f.store.selectedLiveTranscript()?.fragments.get('speech')?.caption?.text).toBe('Start again');
+
+    const ending = f.store.end();
+    emit(3, 'Late partial');
+    expect(f.store.selectedLiveTranscript()?.fragments.get('speech')?.caption?.text).toBe('Start again');
+    emit(4, 'Start again, please.', active, 'final');
+    observe({
+      v: 1,
+      eventId: crypto.randomUUID(),
+      session: active,
+      seq: 5,
+      type: 'transcriptStored',
+      payload: { utteranceId: 'speech', revision: 4, messageId: 'saved-speech', historySeq: 2 },
+    });
+    expect(f.store.selectedLiveTranscript()?.fragments.get('speech')?.caption?.text).toBe('Start again, please.');
+    await ending;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.store.selectedLiveTranscript()).toMatchObject({ retired: true });
+    expect(f.store.selectedLiveTranscript()?.fragments.get('speech')?.stored?.messageId).toBe('saved-speech');
+    emit(6, 'Revoked session', active, 'final');
+    expect(f.store.selectedLiveTranscript()?.fragments.get('speech')?.caption?.text).toBe('Start again, please.');
+  });
+
   it('keeps the confirmed transcript while a disjoint live page is bridged across older reads', async () => {
     const f = fixture();
     await f.store.start(A);

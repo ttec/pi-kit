@@ -2,6 +2,7 @@ import type { VoiceSettingsSource } from '@pi-kit/settings/api';
 import type {
   DeliveryResult,
   VoiceChatRef,
+  VoiceDebugEntry,
   VoicePluginPolicy,
   VoiceWorkAssignment,
   VoiceWorkProposal,
@@ -21,6 +22,11 @@ export interface VoiceConversationDetails {
 /** Reads the display metadata for the exact saved or active conversation. */
 export abstract class VoiceConversationPresentation {
   abstract details(ref: VoiceChatRef): VoiceConversationDetails | undefined;
+}
+
+/** Provided only for an explicitly marked desktop startup. */
+export abstract class VoiceDebugHistory {
+  abstract observe(ref: VoiceChatRef, receive: (entries: readonly VoiceDebugEntry[]) => void): () => void;
 }
 
 export type VoiceSettingsOpener = (ref: VoiceChatRef) => Promise<VoiceSettingsSource | undefined>;

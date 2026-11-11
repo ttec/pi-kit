@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { AbstractAgent } from '@ag-ui/client';
 import { type BaseEvent, EventType, type RunAgentInput } from '@ag-ui/core';
 import { CopilotRuntime, createCopilotRuntimeHandler } from '@copilotkit/runtime/v2';
@@ -9,6 +9,7 @@ import { type Observable, Subject } from 'rxjs';
 import { CONFIG } from '../app/config.token';
 import type { BackendConfig } from '../app/config';
 import { ChangesRepository } from '../db/changes.repository';
+import { VoiceWorkEventsRepository } from '../db/voice-work-events.repository';
 import { McpService } from '../mcp/mcp.service';
 import { BgAgent } from '../bg-agents/bg-agent-runner';
 import { PiSessionService } from '../pi/pi-session.service';
@@ -20,6 +21,7 @@ import {
   isTrackedWorkQuestion,
   type TrackedWorkAnswer,
   type TrackedWorkResult,
+  type TrackedWorkRunRef,
   TrackedWorkResultObserver,
 } from './tracked-work-result';
 import type { WorkRuntimeRun } from './work-delivery.service';
@@ -33,6 +35,7 @@ export interface HeadlessRun {
 /** `(Request) => Response` handler of CopilotKit's runtime with pi registered as agent `pi`. */
 @Injectable()
 export class AguiService {
+  private readonly logger = new Logger(AguiService.name);
   /** Path the renderer's `runtimeUrl` points at; the Nest global prefix is `api`. */
   static readonly BASE_PATH = '/api/copilotkit';
 
@@ -61,6 +64,7 @@ export class AguiService {
     mcp: McpService,
     changes: ChangesRepository,
     @Inject(CONFIG) config: BackendConfig,
+    private readonly workEvents: VoiceWorkEventsRepository,
   ) {
     this.agent = new PiAgent(sessions, {
       defaultCwd: config.defaultCwd,
@@ -107,7 +111,7 @@ export class AguiService {
             return this.runner.withoutTrackedIngress(() => accept(agent));
           } catch (error) {
             denied = error;
-            throw new Error('Tracked work was not admitted.');
+            throw new Error('Tracked work was not admitted.', { cause: error });
           }
         },
       },
@@ -273,6 +277,12 @@ export class AguiService {
   }
 
   private publishTrackedWorkResult(result: TrackedWorkResult): void {
+    try {
+      this.workEvents.append(result);
+    } catch {
+      this.logger.error('Unable to retain a tracked work outcome.');
+      return;
+    }
     for (const [threadId, pending] of this.trackedQuestions) {
       if (!this.sessions.pendingDialogs(threadId).some(({ id }) => pending.interruptIds.has(id))) {
         this.trackedQuestions.delete(threadId);
@@ -289,20 +299,29 @@ export class AguiService {
     this.trackedWorkResults.next(result);
   }
 
+  /** Read-only liveness check. The host separately checks the caller and original assignment. */
+  isTrackedWorkQuestionPending(ref: TrackedWorkRunRef, interruptId: string): boolean {
+    const binding = this.trackedQuestions.get(ref.threadRef.threadId);
+    return (
+      binding?.requestId === ref.requestId &&
+      binding.runId === ref.runId &&
+      binding.targetKey === threadRefKey(ref.threadRef) &&
+      binding.interruptIds.has(interruptId) &&
+      isTrackedWorkQuestion(
+        this.sessions.pendingDialogs(ref.threadRef.threadId).find(({ id }) => id === interruptId)?.request,
+      )
+    );
+  }
+
   /** The authenticated caller must recheck the originating lease and assignment through dialog settlement. */
   async resumeTrackedWork(answer: TrackedWorkAnswer, signal: AbortSignal, assertAccess: () => void): Promise<boolean> {
-    const { requestId, runId: askingRunId, interruptId, value } = answer;
+    const { requestId, interruptId, value } = answer;
     const threadRef = { ...answer.threadRef };
     const { threadId } = threadRef;
-    const targetKey = threadRefKey(threadRef);
     const isCurrent = () => {
-      const binding = this.trackedQuestions.get(threadId);
       const pending = this.sessions.pendingDialogs(threadId).find(({ id }) => id === interruptId)?.request;
       return (
-        binding?.requestId === requestId &&
-        binding.runId === askingRunId &&
-        binding.targetKey === targetKey &&
-        binding.interruptIds.has(interruptId) &&
+        this.isTrackedWorkQuestionPending(answer, interruptId) &&
         isTrackedWorkQuestion(pending) &&
         typeof value === 'string' &&
         value.length <= 2000 &&

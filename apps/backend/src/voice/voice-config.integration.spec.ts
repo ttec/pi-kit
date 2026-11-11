@@ -40,6 +40,8 @@ import { VoiceConfigService } from './voice-config.service';
 import { probeVoiceConfig } from './voice-config-native.test-helper';
 // eslint-disable-next-line @nx/enforce-module-boundaries -- Exercise the installed GPT-Live profile.
 import { liveProfileValidator } from '../../../../plugins/pipecat/live/config';
+// eslint-disable-next-line @nx/enforce-module-boundaries -- Exercise both installed profiles at startup.
+import { pipecatManifest, pipecatValidators } from '../../../../plugins/pipecat/registration';
 
 const disposals: (() => unknown | Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -47,7 +49,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-async function fixture() {
+async function fixture(installPipecat = false) {
   const dir = mkdtempSync(join(tmpdir(), 'pk-config-integration-'));
   disposals.push(() => rmSync(dir, { recursive: true, force: true }));
   const database = new DatabaseService({ dataDir: dir });
@@ -98,6 +100,10 @@ async function fixture() {
     });
   `,
   });
+  if (installPipecat) {
+    registry.register(pipecatManifest, pipecatValidators);
+    assets.register({ resourceId: pipecatManifest.settingsResourceId, style: '', script: 'void 0;' });
+  }
   const pluginConfig = new PluginConfigService(registry, chats, repository, secrets);
   const service = new VoiceConfigService(pluginConfig, chats, registry, assets, repository, instance, meta);
   @Global()
@@ -219,7 +225,10 @@ it('saves a documented voice on the existing GPT-Live thread', async () => {
   );
   const opened = await f.open({ ...f.selection, pluginId: 'pipecat', profileId: 'gpt-live' });
   const keep = { openai: { action: 'keep' } };
-  const initial = await f.save(opened.handle, { config: { profileId: 'gpt-live' }, secretChanges: keep });
+  const initial = await f.save(opened.handle, {
+    config: { profileId: 'gpt-live' },
+    secretChanges: { openai: { action: 'replace', value: 'thread-fixture-key' } },
+  });
   const edit = { kind: 'edit', voiceChatRef: initial.voiceChatRef!, uiLanguage: 'de' };
   const dialog = await f.open(edit);
   const saveVoice = (voice: string) =>
@@ -236,6 +245,22 @@ it('saves a documented voice on the existing GPT-Live thread', async () => {
   expect(f.chats.getConfig(edit.voiceChatRef)?.mutableConfig).toEqual({ language: 'de', voice: 'juni' });
   const reopened = await f.open(edit);
   expect(reopened.init.values.mutableConfig).toEqual({ language: 'de', voice: 'juni' });
+  expect(
+    (
+      await f.save(reopened.handle, {
+        config: reopened.init.values,
+        secretChanges: { openai: { action: 'clear' } },
+      })
+    ).result.type,
+  ).toBe('saved');
+  const repair = await f.open(edit);
+  expect(repair.init.secretStatus).toEqual({ openai: 'missing' });
+  const repaired = await f.save(repair.handle, {
+    config: repair.init.values,
+    secretChanges: { openai: { action: 'replace', value: 'repair-fixture-key' } },
+  });
+  expect(repaired.voiceChatRef).toEqual(initial.voiceChatRef);
+  expect((await f.open(edit)).init.secretStatus).toEqual({ openai: 'present' });
 });
 
 it('documents required response handles without disabling request-handle redaction', async () => {
@@ -381,6 +406,167 @@ it('pins selected defaults and retains credentials by reference without reading 
   expect((await f.open({ kind: 'edit', voiceChatRef: chat.voiceChatRef, uiLanguage: 'en' })).init.secretStatus).toEqual(
     { speech: 'present' },
   );
+});
+
+it.each([
+  { profileId: 'modular', germanVoice: 'alloy', fixed: { llm: { model: 'gpt-6-luna' } } },
+  { profileId: 'gpt-live', germanVoice: 'nuri', fixed: { backendModel: 'gpt-6-luna' } },
+  {
+    profileId: 'openai-realtime',
+    germanVoice: 'marin',
+    fixed: { model: 'gpt-realtime-2.1' },
+    initialOptions: {
+      voice: 'marin',
+      transcriptionModel: 'gpt-transcribe',
+      maxOutputTokens: 'inf',
+      noiseReduction: 'off',
+      turnDetection: 'semantic_vad',
+      semanticVadEagerness: 'auto',
+      serverVadThreshold: 0.5,
+      serverVadPrefixPaddingMs: 300,
+      serverVadSilenceDurationMs: 500,
+      serverVadIdleTimeoutMs: null,
+    },
+  },
+])(
+  'bootstraps $profileId and seeds new threads with scoped credentials and the app language',
+  async ({ profileId, germanVoice, fixed, initialOptions }) => {
+    const f = await fixture(true);
+    const key = 'voice-plugin-defaults:pipecat:' + profileId + ':1';
+    const profile = { pluginId: 'pipecat', profileId, configSchemaVersion: 1 };
+    const selection = { ...f.selection, ...profile, uiLanguage: 'de' };
+    const defaults = { kind: 'defaults', ...profile, instanceId: f.instance.instanceId, uiLanguage: 'en' };
+    const bootstrap = f.repository.getDefaults(key);
+    expect(bootstrap).toMatchObject({ configRevision: 1, fixedConfig: fixed });
+    expect(f.repository.getReferences(key)).toEqual({});
+    const beforeKey = await f.open(selection);
+    expect(beforeKey.init.values.mutableConfig).toEqual({ ...initialOptions, language: 'de', voice: germanVoice });
+    expect(beforeKey.init.secretStatus).toEqual({ openai: 'missing' });
+    const keep = { openai: { action: 'keep' } };
+    expect(
+      (await f.save(beforeKey.handle, { config: beforeKey.init.values, secretChanges: keep })).result,
+    ).toMatchObject({
+      type: 'validationFailed',
+      payload: { fieldErrors: [{ path: '/secretChanges/openai', code: 'REQUIRED_CREDENTIAL' }] },
+    });
+    expect(f.database.db.prepare('SELECT count(*) AS n FROM voice_chats').get()).toEqual({ n: 0 });
+
+    const editor = await f.open(defaults);
+    expect(editor.init.values.mutableConfig).toEqual(initialOptions ?? {});
+    const saved = await f.save(editor.handle, {
+      config: editor.init.values,
+      secretChanges: { openai: { action: 'replace', value: 'profile-fixture-key' } },
+    });
+    expect(saved.result.type).toBe('saved');
+    const refs = f.repository.getReferences(key);
+    expect(refs).toHaveProperty('openai');
+    const inherited = await f.open(selection);
+    expect(inherited.init.values.mutableConfig).toEqual({ ...initialOptions, language: 'de', voice: germanVoice });
+    expect(inherited.init.secretStatus).toEqual({ openai: 'present' });
+    expect(
+      (
+        await f.save(inherited.handle, {
+          config: inherited.init.values,
+          secretChanges: { openai: { action: 'clear' } },
+        })
+      ).result.type,
+    ).toBe('validationFailed');
+    expect(
+      (
+        await f.save(inherited.handle, {
+          config: inherited.init.values,
+          secretChanges: { openai: { action: 'replace', value: ' ' } },
+        })
+      ).result.type,
+    ).toBe('validationFailed');
+    const reads = vi.spyOn(f.store, 'get');
+    const thread = await f.save(inherited.handle, { config: inherited.init.values, secretChanges: keep });
+    expect(reads).not.toHaveBeenCalled();
+    expect(thread.result.type).toBe('saved');
+    const threadOwner = f.repository.getChatOwner(thread.voiceChatRef!.voiceChatId)!;
+    expect(f.repository.getReferences(threadOwner)).toEqual(refs);
+    const different = await f.open(selection);
+    const override = await f.save(different.handle, {
+      config: different.init.values,
+      secretChanges: { openai: { action: 'replace', value: 'another-thread-fixture-key' } },
+    });
+    expect(override.result.type).toBe('saved');
+    const overrideOwner = f.repository.getChatOwner(override.voiceChatRef!.voiceChatId)!;
+    expect(f.repository.getReferences(overrideOwner)).not.toEqual(refs);
+    expect(f.repository.getReferences(key)).toEqual(refs);
+
+    const fixedLanguage = await f.open({ ...defaults, uiLanguage: 'de' });
+    expect(
+      (
+        await f.save(fixedLanguage.handle, {
+          config: { ...fixedLanguage.init.values, mutableConfig: { language: 'en' } },
+          secretChanges: keep,
+        })
+      ).result.type,
+    ).toBe('saved');
+    const customized = f.repository.getDefaults(key);
+    const restarted = new PluginConfigService(
+      f.registry,
+      f.chats,
+      f.repository,
+      new SecretsService(f.store, { dataDir: f.dir }, f.database, f.meta),
+    );
+    restarted.initializeDefaults();
+    expect(f.repository.getDefaults(key)).toEqual(customized);
+    expect(f.repository.getReferences(key)).toEqual(refs);
+    expect((await f.open(selection)).init.values.mutableConfig).toMatchObject({ language: 'en' });
+    expect(f.chats.getConfig(thread.voiceChatRef!)?.mutableConfig).toEqual({
+      ...initialOptions,
+      language: 'de',
+      voice: germanVoice,
+    });
+  },
+);
+
+it('preserves an existing profile defaults snapshot from before the app-language option', async () => {
+  const f = await fixture(true);
+  const key = 'voice-plugin-defaults:pipecat:gpt-live:1';
+  const bootstrap = f.repository.getDefaults(key)!;
+  const oldDefaults = { ...bootstrap, configRevision: 4, mutableConfig: { language: 'de', voice: 'juni' } };
+  f.database.db.prepare('UPDATE settings SET value_json = ? WHERE key = ?').run(JSON.stringify(oldDefaults), key);
+  f.service.onApplicationBootstrap();
+  const selection = { ...f.selection, pluginId: 'pipecat', profileId: 'gpt-live' };
+  expect(f.repository.getDefaults(key)).toEqual(oldDefaults);
+  expect((await f.open(selection)).init.values.mutableConfig).toEqual(oldDefaults.mutableConfig);
+});
+
+it('continues bootstrapping after a plugin defaults callback fails and logs only the profile identity', async () => {
+  const f = await fixture();
+  const warning = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+  const broken = {
+    ...pipecatValidators[0],
+    builtInDefaults: () => {
+      throw new Error('sensitive fixture error');
+    },
+  };
+  f.registry.register(pipecatManifest, [broken, ...pipecatValidators.slice(1)]);
+  expect(() => f.service.onApplicationBootstrap()).not.toThrow();
+  expect(f.repository.hasDefaults('voice-plugin-defaults:pipecat:modular:1')).toBe(false);
+  expect(f.repository.getDefaults('voice-plugin-defaults:pipecat:gpt-live:1')).toMatchObject({
+    profileId: 'gpt-live',
+    configRevision: 1,
+  });
+  expect(warning.mock.calls).toEqual([['Could not initialize defaults for voice profile pipecat/modular v1.']]);
+});
+
+it('leaves an unreadable existing defaults row untouched and initializes the other profile', async () => {
+  const f = await fixture();
+  f.registry.register(pipecatManifest, pipecatValidators);
+  const key = 'voice-plugin-defaults:pipecat:modular:1';
+  f.database.db.prepare('INSERT INTO settings(key, value_json) VALUES (?, ?)').run(key, 'null');
+  expect(() => f.service.onApplicationBootstrap()).not.toThrow();
+  expect(f.database.db.prepare('SELECT value_json FROM settings WHERE key = ?').get(key)).toEqual({
+    value_json: 'null',
+  });
+  expect(f.repository.getDefaults('voice-plugin-defaults:pipecat:gpt-live:1')).toMatchObject({
+    profileId: 'gpt-live',
+    configRevision: 1,
+  });
 });
 
 it('does not echo denied replacement values in replies or logs and never falls back to plaintext', async () => {

@@ -31,6 +31,8 @@ function fixture() {
     "CREATE TABLE voice_chats (id TEXT PRIMARY KEY); INSERT INTO voice_chats VALUES ('" + source.voiceChatId + "')",
   );
   db.exec(readFileSync(new URL('../db/migrations/0014_voice_work_routing.sql', import.meta.url), 'utf8'));
+  db.exec(readFileSync(new URL('../db/migrations/0016_voice_work_commands.sql', import.meta.url), 'utf8'));
+  db.exec(readFileSync(new URL('../db/migrations/0020_voice_work_activation.sql', import.meta.url), 'utf8'));
   const database = { db, durable: <T>(callback: () => T) => callback() } as DatabaseService;
   let connected = true;
   let granted = true;
@@ -139,6 +141,13 @@ describe('voice work routing', () => {
         ok: true,
         result: { items: [{ chat: { title: 'Straße', status: waiting }, use: 'read' }] },
       });
+
+      const beforeRead = f.service.currentTargetRevision(source);
+      await f.service.recordRead(f.context, { instanceId: local, threadId: 'beta' });
+      expect(f.service.currentTargetRevision(source)).toBe(beforeRead);
+      await f.call('setCurrentChat', { threadRef: { instanceId: local, threadId: 'alpha' } });
+      await f.call('setCurrentChat', { threadRef: { instanceId: local, threadId: 'beta' } });
+      expect(f.service.currentTargetRevision(source)).not.toBe(beforeRead);
 
       f.disconnect();
       expect(await f.call('setCurrentChat', { threadRef: { instanceId: local, threadId: 'alpha' } })).toMatchObject({

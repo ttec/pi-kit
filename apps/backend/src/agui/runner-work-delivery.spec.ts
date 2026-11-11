@@ -122,6 +122,7 @@ async function host(extension = '') {
     })),
     sessionOpened: vi.fn(),
   };
+  const retainWorkResult = vi.fn();
   const agui = new AguiService(
     sessions,
     resolver as unknown as ThreadsService,
@@ -129,6 +130,7 @@ async function host(extension = '') {
     {} as McpService,
     { clearComments: vi.fn() } as unknown as ChangesRepository,
     { defaultCwd: project } as BackendConfig,
+    { append: retainWorkResult } as never,
   );
   let confirmation: WorkRetryBinding | undefined;
   const service = new WorkDeliveryService(storage.repository, new RunnerWorkDeliveryRuntime(agui, sessions), {
@@ -190,6 +192,7 @@ async function host(extension = '') {
     runner,
     resolver,
     agui,
+    retainWorkResult,
     service,
     threadId,
     project,
@@ -274,6 +277,8 @@ it('keeps one actual Copilot stream and one SDK invocation for a tracked compose
     status: 'completed',
     summary: 'Offline reply',
   });
+  expect(f.retainWorkResult).toHaveBeenCalledExactlyOnceWith(result.mock.calls[0][0]);
+  expect(f.retainWorkResult.mock.invocationCallOrder[0]).toBeLessThan(result.mock.invocationCallOrder[0]);
   expect(offline.answer).toHaveBeenCalledTimes(1);
 
   await expect(open()).rejects.toBeInstanceOf(ConflictException);
@@ -639,6 +644,7 @@ it('records SDK acceptance for busy steer and follow-up before exact late append
     release.resolve();
     await first;
     expect(result).not.toHaveBeenCalled();
+    expect(f.retainWorkResult).not.toHaveBeenCalled();
     expect(f.status(steer)).toBe('visible');
     expect(f.status(followUp)).toBe('visible');
     const proofs = [steer, followUp].map((input) => JSON.parse(f.attempt(input)!.proof_json!));
@@ -680,6 +686,7 @@ it('withholds results when a separate input joins a tracked runner turn', async 
     await vi.waitFor(() => expect(f.log.lastRun(f.threadId)?.status).toBe('finished'));
     expect(f.status(followUp)).toBe('visible');
     expect(result).not.toHaveBeenCalled();
+    expect(f.retainWorkResult).not.toHaveBeenCalled();
   } finally {
     release.resolve();
   }
@@ -1125,6 +1132,7 @@ it('uses the busy SDK prompt option if an independent turn starts after idle run
     await untracked;
     expect(f.status(input)).toBe('visible');
     expect(result).not.toHaveBeenCalled();
+    expect(f.retainWorkResult).not.toHaveBeenCalled();
   } finally {
     release.resolve();
     await untracked;
@@ -1229,6 +1237,16 @@ it('resumes only the exact outstanding typed question on its tracked run', async
   };
   const signal = new AbortController().signal;
   const access = vi.fn();
+  expect(f.agui.isTrackedWorkQuestionPending(answer, question.id)).toBe(true);
+  expect(f.agui.isTrackedWorkQuestionPending({ ...answer, runId: randomUUID() }, question.id)).toBe(false);
+  expect(f.agui.isTrackedWorkQuestionPending({ ...answer, requestId: randomUUID() }, question.id)).toBe(false);
+  expect(
+    f.agui.isTrackedWorkQuestionPending(
+      { ...answer, threadRef: { ...answer.threadRef, threadId: randomUUID() } },
+      question.id,
+    ),
+  ).toBe(false);
+  expect(f.agui.isTrackedWorkQuestionPending(answer, randomUUID())).toBe(false);
   await expect(f.agui.resumeTrackedWork({ ...answer, runId: randomUUID() }, signal, access)).resolves.toBe(false);
   await expect(f.agui.resumeTrackedWork({ ...answer, value: 'C' }, signal, access)).resolves.toBe(false);
   expect(f.sessions.pendingDialogs(f.threadId)).toHaveLength(1);
@@ -1274,6 +1292,7 @@ it('resumes only the exact outstanding typed question on its tracked run', async
     threadRef: intake.threadRef,
   });
   expect(result.mock.calls[1][0].runId).not.toBe(first.runId);
+  expect(f.agui.isTrackedWorkQuestionPending(answer, question.id)).toBe(false);
   await expect(f.agui.resumeTrackedWork(answer, signal, access)).resolves.toBe(false);
   expect(offline.answer).toHaveBeenCalledTimes(2);
 }, 45_000);

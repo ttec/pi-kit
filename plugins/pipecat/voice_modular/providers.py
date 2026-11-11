@@ -1,7 +1,9 @@
 """Build the configured provider stages for one authorized modular session."""
 
 import asyncio
-from contextlib import AsyncExitStack, asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager, suppress
+
+from voice_transport.work_actions import WorkActionLLM
 
 
 @asynccontextmanager
@@ -11,6 +13,7 @@ async def open_services(config, api_key):
         raise ValueError("Provider credential unavailable.")
 
     from openai import AsyncOpenAI, DefaultAsyncHttpxClient
+    from pipecat.audio.utils import pcm_to_wav
     from pipecat.frames.frames import TTSAudioRawFrame
     from pipecat.services.openai.llm import OpenAILLMService
     from pipecat.services.openai.stt import OpenAISTTService
@@ -30,7 +33,7 @@ async def open_services(config, api_key):
             for _ in range(3)
         ]
 
-        class SessionLLM(OpenAILLMService):
+        class SessionLLM(WorkActionLLM, OpenAILLMService):
             def create_client(self, **_kwargs):
                 return AsyncOpenAI(api_key=api_key, base_url=base_url, http_client=llm_http)
 
@@ -40,23 +43,6 @@ async def open_services(config, api_key):
                 self._output_ready = asyncio.Condition()
                 self._output_bytes = 0
                 self._output_frames = {}
-                self._readback_to_bind = None
-                self.readback_context = None
-
-            async def _handle_tts_speak(self, frame):
-                # The pinned TTS handler creates a fresh context for this exact frame.
-                self._readback_to_bind = frame.metadata.get("pi-kit-readback")
-                try:
-                    await super()._handle_tts_speak(frame)
-                finally:
-                    self._readback_to_bind = None
-
-            async def on_turn_context_created(self, context_id):
-                if self._readback_to_bind is not None:
-                    self.readback_context = (context_id, self._readback_to_bind)
-                    self._readback_to_bind = None
-                await super().on_turn_context_created(context_id)
-
             @property
             def chunk_size(self):
                 # 50 ms of 24 kHz PCM16. The provider can hold one chunk while
@@ -99,6 +85,45 @@ async def open_services(config, api_key):
                 super().__init__(**kwargs)
                 # One queued utterance and one in-flight transcription.
                 self._segment_queue = asyncio.Queue(maxsize=1)
+                self.start_caption_segment = None
+                self._caption_segment = None
+                self._caption_offset = 0
+                self._caption_task = None
+
+            async def _handle_user_started_speaking(self, frame):
+                await super()._handle_user_started_speaking(frame)
+                self._caption_segment = self.start_caption_segment() if self.start_caption_segment else None
+                self._caption_offset = len(self._audio_buffer)
+
+            async def _handle_user_stopped_speaking(self, frame):
+                await self.stop_caption()
+                await super()._handle_user_stopped_speaking(frame)
+
+            async def stop_caption(self):
+                self._caption_segment = None
+                if self._caption_task is not None:
+                    self._caption_task.cancel()
+                    with suppress(asyncio.CancelledError):
+                        await self._caption_task
+                    self._caption_task = None
+
+            async def stop(self, frame):
+                await self.stop_caption()
+                await super().stop(frame)
+
+            async def cancel(self, frame):
+                await self.stop_caption()
+                await super().cancel(frame)
+
+            async def _caption_clip(self, clip, update):
+                try:
+                    async with asyncio.timeout(2.5):
+                        result = await self._transcribe(pcm_to_wav(clip, self.sample_rate))
+                    if update is self._caption_segment and result.text.strip():
+                        update(result.text.strip())
+                except Exception:
+                    # Provisional text must not stop or supply input to the speech pipeline.
+                    pass
 
             async def process_audio_frame(self, frame, direction):
                 max_utterance_bytes = self.sample_rate * 2 * 30
@@ -106,6 +131,17 @@ async def open_services(config, api_key):
                     self._audio_buffer.clear()
                     raise RuntimeError("The speech segment exceeded 30 seconds.")
                 await super().process_audio_frame(frame, direction)
+                if not self._user_speaking or self._caption_segment is None:
+                    return
+                if self._caption_task is not None and not self._caption_task.done():
+                    return
+                # Send each second of speech at most once provisionally. The
+                # independent canonical segment still determines the final text.
+                end = self._caption_offset + self.sample_rate * 2
+                if len(self._audio_buffer) >= end:
+                    clip = bytes(self._audio_buffer[self._caption_offset:end])
+                    self._caption_offset = end
+                    self._caption_task = asyncio.create_task(self._caption_clip(clip, self._caption_segment))
 
         stt = BoundedSTT(
             api_key=api_key,

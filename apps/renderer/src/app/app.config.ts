@@ -24,7 +24,7 @@ import {
   VoiceConversationStore,
 } from '@pi-kit/chat/data';
 import { Transcript } from '@pi-kit/chat/feature-chat';
-import { VoiceConversationPresentation, VoiceWorkRouting } from '@pi-kit/chat/feature-voice';
+import { VoiceConversationPresentation, VoiceDebugHistory, VoiceWorkRouting } from '@pi-kit/chat/feature-voice';
 import { AgentInputContainer } from '@pi-kit/chat/feature-composer';
 import { piKitA2uiCatalog, PkA2uiLoading, provideOpenUiSandbox } from '@pi-kit/chat/feature-genui';
 import {
@@ -50,6 +50,7 @@ import {
 } from './voice-conversation-adapters';
 import { VoiceShell } from './voice-shell';
 import { DesktopVoiceWorkRouting } from './voice-work-routing';
+import { DesktopVoiceDebugHistory } from './voice-debug-history';
 
 export interface BackendEndpoint {
   /** e.g. `http://127.0.0.1:4300`; no trailing slash. */
@@ -133,6 +134,9 @@ export function buildAppConfig(
             { provide: VoiceConversationHistory, useClass: DesktopVoiceConversationHistory },
             { provide: VoiceConversationAudio, useClass: DesktopVoiceConversationAudio },
             { provide: VoiceWorkRouting, useClass: DesktopVoiceWorkRouting },
+            ...(window.piKit?.voiceDebug === true
+              ? [{ provide: VoiceDebugHistory, useClass: DesktopVoiceDebugHistory }]
+              : []),
             {
               provide: WORKBENCH_LEAVE_GUARD,
               useFactory: () => {

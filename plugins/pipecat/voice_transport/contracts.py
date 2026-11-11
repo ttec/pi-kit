@@ -11,6 +11,7 @@ from jsonschema import Draft202012Validator, FormatChecker, ValidationError, val
 
 ARTIFACTS = Path(__file__).resolve().parents[3] / "doc" / "voice" / "contracts" / "v1"
 DIALECT = "https://json-schema.org/draft/2020-12/schema"
+JS_WHITESPACE = "\t\n\v\f\r \xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"
 PINS = {
     "C-0": ("9e2fbe42b5bdc6132852cd042cdd3beef1e59a2923b91bb01e80dd94347ab501",
             "ae178391c3c006b283aa5f7f152c104c9a8b7e2ee713bf1c1637572fce0ce68f"),
@@ -18,10 +19,10 @@ PINS = {
             "e4f7aafbee81c426800f767b6a740aa73f65221e421e13271021d086674cd24c"),
     "C-H": ("dff6f7044b889e801aca885425b6043a04dda3d5c9c3b682954cc763dad1d686",
             "e795aa4c26ffabf7541f32b4bb67e0537e273fe483b55ac53d03a4aa69a0315d"),
-    "C-L": ("a61b16ee361634905702c0fe6670c31e57d86f24c984f3d4fd55bf069821f0fd",
-            "8d397f27b572d937fd5de59a781a053aae984cf9884125d0076b7279f61f90a2"),
-    "C-P": ("aa01d5f27ac24c77628ab9c02222d19160ea0e6a3920fe3942cc5c9673e5c262",
-            "6e125f6aa44f315036a8531f41985a02696299359984193b94200dc2039b81cb"),
+    "C-L": ("19ba34af179c0e52f17f42ea53ae99cd84a7151d873f574f6a5c5992780b15e7",
+            "58de37d22d159ddce9e433f69ad0ca5735216816e104a75050ce72d3c28c80a7"),
+    "C-P": ("482445349236d8158b38fa0c6a78a3971a36181fc114c6a4121030113ac9d90a",
+            "e94b7a47d2162f0e44e7231b97759421cc4a74b0a1378b26b99cdba61134bbd8"),
 }
 AUDIO_SCHEMAS = frozenset({
     "VoiceAudioConnection", "VoiceAudioHandshake", "VoiceAudioHeader", "VoiceAudioStreamControl",
@@ -32,7 +33,7 @@ AUDIO_SCHEMAS = frozenset({
 
 
 PROFILE_SCHEMAS = {
-    "C-P": frozenset({"PipecatModularConfig", "PipecatLiveConfig"}),
+    "C-P": frozenset({"PipecatModularConfig", "PipecatLiveConfig", "PipecatRealtimeConfig"}),
     "C-L": frozenset({"VoiceSessionBootstrap", "VoiceProfileHostMessage", "VoiceProfileSidecarMessage"}),
 }
 
@@ -147,16 +148,23 @@ class Contracts:
             if value["event"]["type"] == "transcriptUpdated":
                 if len(value["event"]["payload"]["text"].encode("utf-8")) > self.live_limits["textBytes"]:
                     raise ContractError("Invalid transcript size.")
+        elif kind == "caption":
+            if len(value["update"]["text"].encode("utf-8")) > 8192:
+                raise ContractError("Invalid caption size.")
+        elif kind == "debugStep":
+            for field in ("tool", "targetName"):
+                if len(value["step"].get(field, "").encode("utf-8")) > 256:
+                    raise ContractError("Invalid diagnostic field size.")
+            if len(value["step"].get("json", "").encode("utf-8")) > 4096:
+                raise ContractError("Invalid diagnostic JSON size.")
         elif kind == "input":
             text = value["input"]["text"]
-            whitespace = "\t\n\v\f\r \xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"
-            if len(text.encode("utf-8")) > self.live_limits["textBytes"] or not text.strip(whitespace):
+            if len(text.encode("utf-8")) > self.live_limits["textBytes"] or not text.strip(JS_WHITESPACE):
                 raise ContractError("Invalid typed input.")
-        elif kind == "proposeCurrentWork":
-            text = value["text"]
-            whitespace = "\t\n\v\f\r \xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"
-            if len(text.encode("utf-8")) > 4096 or not text.strip(whitespace):
-                raise ContractError("Invalid work proposal text.")
+        elif kind == "workAction":
+            text = value["action"].get("text")
+            if text is not None and (len(text.encode("utf-8")) > self.live_limits["textBytes"] or not text.strip(JS_WHITESPACE)):
+                raise ContractError("Invalid work assignment text.")
             bounded(value, self.live_limits["controlBytes"])
         else:
             bounded(value, self.live_limits["controlBytes"])

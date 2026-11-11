@@ -110,9 +110,7 @@ import { VoiceShellCatalog } from './voice-shell-catalog';
                 } @else {
                   <form
                     class="space-y-2"
-                    (submit)="
-                      $event.preventDefault(); create(title.value, project.value, profile.value, defaults.checked)
-                    "
+                    (submit)="$event.preventDefault(); create(title.value, project.value, profile.value)"
                   >
                     <label class="block" for="new-voice-title">{{ 'shell.voiceSetup.chatTitle' | transloco }}</label>
                     <input #title cdkFocusInitial class="input w-full" id="new-voice-title" maxlength="256" required />
@@ -125,21 +123,27 @@ import { VoiceShellCatalog } from './voice-shell-catalog';
                         </option>
                       }
                     </select>
-                    <label class="block" for="new-voice-profile">{{ 'shell.voiceSetup.profile' | transloco }}</label>
+                    <label class="block" for="new-voice-plugin">{{ 'shell.voiceSetup.plugin' | transloco }}</label>
+                    <select
+                      #pluginSelect
+                      class="select w-full"
+                      id="new-voice-plugin"
+                      [value]="currentPlugin()"
+                      (change)="selectedPlugin.set(pluginSelect.value)"
+                      required
+                    >
+                      @for (plugin of plugins(); track plugin) {
+                        <option [value]="plugin">{{ plugin === 'pipecat' ? 'Pipecat' : plugin }}</option>
+                      }
+                    </select>
+                    <label class="block" for="new-voice-profile">{{ 'shell.voiceSetup.pipeline' | transloco }}</label>
                     <select #profile class="select w-full" id="new-voice-profile" required>
-                      @for (option of catalog.profiles(); track profileKey(option)) {
+                      @for (option of availablePipelines(); track profileKey(option)) {
                         <option [value]="profileKey(option)">{{ catalog.profileLabel(option) }}</option>
                       }
                     </select>
-                    <label class="flex items-center gap-2">
-                      <input #defaults class="checkbox checkbox-sm" type="checkbox" />
-                      {{ 'shell.voiceSetup.useDefaults' | transloco }}
-                    </label>
                     <button class="btn btn-sm btn-primary" type="submit" [disabled]="busy() || !projects().length">
                       {{ 'shell.voiceSetup.configure' | transloco }}
-                    </button>
-                    <button class="btn btn-sm" type="button" [disabled]="busy()" (click)="openDefaults(profile.value)">
-                      {{ 'shell.voiceSetup.editDefaults' | transloco }}
                     </button>
                   </form>
                 }
@@ -164,6 +168,16 @@ export class VoiceChatManager {
   readonly opened = output<void>();
   readonly closed = output<void>();
   protected readonly catalog = inject(VoiceShellCatalog);
+  protected readonly selectedPlugin = signal('');
+  protected readonly plugins = computed(() => [...new Set(this.catalog.profiles().map(({ pluginId }) => pluginId))]);
+  protected readonly currentPlugin = computed(() => {
+    const plugins = this.plugins();
+    const selected = this.selectedPlugin();
+    return plugins.includes(selected) ? selected : (plugins[0] ?? '');
+  });
+  protected readonly availablePipelines = computed(() =>
+    this.catalog.profiles().filter(({ pluginId }) => pluginId === this.currentPlugin()),
+  );
   private readonly api = inject(ApiClient);
   private readonly threads = inject(ThreadsStore);
   private readonly voice = inject(VoiceShell);
@@ -228,15 +242,10 @@ export class VoiceChatManager {
     }
   }
 
-  protected async create(
-    title: string,
-    selectedProject: string,
-    selectedProfile: string,
-    useDefaults: boolean,
-  ): Promise<void> {
+  protected async create(title: string, selectedProject: string, selectedProfile: string): Promise<void> {
     if (this.busy()) return;
     const project = this.projects().find((entry) => this.projectKey(entry) === selectedProject);
-    const profile = this.catalog.profiles().find((entry) => this.profileKey(entry) === selectedProfile);
+    const profile = this.availablePipelines().find((entry) => this.profileKey(entry) === selectedProfile);
     if (!project || !profile || !title.trim()) return;
     this.issue.set(undefined);
     this.busy.set(true);
@@ -248,7 +257,7 @@ export class VoiceChatManager {
           title: title.trim(),
           ...profile,
           uiLanguage: this.language.code(),
-          useDefaults,
+          useDefaults: true,
         },
         ({ voiceChatRef }) => {
           if (voiceChatRef && !this.lifetime.signal.aborted) {
@@ -262,31 +271,6 @@ export class VoiceChatManager {
       else this.source.set(source);
     } catch {
       if (!this.lifetime.signal.aborted) this.issue.set('shell.voiceSetup.createFailed');
-    } finally {
-      this.busy.set(false);
-    }
-  }
-  protected async openDefaults(selectedProfile: string): Promise<void> {
-    if (this.busy()) return;
-    const instanceId = this.environments.ownerId();
-    const profile = this.catalog.profiles().find((entry) => this.profileKey(entry) === selectedProfile);
-    if (!instanceId || !profile) return;
-    this.issue.set(undefined);
-    this.busy.set(true);
-    try {
-      const source = await this.settings.open(
-        {
-          kind: 'defaults',
-          instanceId,
-          ...profile,
-          uiLanguage: this.language.code(),
-        },
-        () => void this.catalog.refresh(),
-      );
-      if (this.lifetime.signal.aborted) void source.close?.().catch(() => undefined);
-      else this.source.set(source);
-    } catch {
-      if (!this.lifetime.signal.aborted) this.issue.set('shell.voiceSetup.defaultsFailed');
     } finally {
       this.busy.set(false);
     }
