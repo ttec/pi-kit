@@ -1436,6 +1436,78 @@
     "followUp": {
       "accept": "Vorschlag übernehmen →",
       "dismiss": "Verwerfen · Esc"
+    },
+    "threadProtection": {
+      "label": "Thread-Schutz",
+      "bypass": "Bypass",
+      "sandboxed": "Sandboxed",
+      "bypassDescription": "Werkzeuge laufen auf dem Host",
+      "sandboxedDescription": "Werkzeuge laufen in einer Sandbox",
+      "current": "Aktuell",
+      "loading": "Schutz wird geprüft…",
+      "saving": "Schutz wird gespeichert…",
+      "unknown": "Schutz unbekannt",
+      "cancel": "Abbrechen",
+      "confirm": "Änderung bestätigen",
+      "confirmTitle": "Thread-Schutz ändern?",
+      "enableWarning": "Tools laufen in einer Sandbox. Erweiterungen laufen weiter auf dem Host, nutze also nur vertrauenswürdige.",
+      "bypassWarning": "Tools laufen dann direkt auf diesem Computer, ohne Sandbox.",
+      "recoveryWarning": "Frühere Sandbox-Arbeit dieses Threads wurde möglicherweise nicht beendet. Prüfe, dass sie beendet ist, bevor du fortfährst.",
+      "recoveryConsent": "Ich habe geprüft, dass frühere Sandbox-Arbeit dieses Threads beendet ist.",
+      "windowsConsent": "Mir ist klar, dass die Windows-Sandbox experimentell ist und Netzwerk und Lesezugriffe nicht vollständig isoliert.",
+      "notApplied": "Der Schutz wurde nicht geändert: Der Thread hat gewechselt oder ist beschäftigt.",
+      "saveFailed": "Der Schutz wurde nicht geändert: {{value1}}",
+      "refresh": "Status aktualisieren",
+      "setup": "Linux-Sandbox einrichten",
+      "setupTitle": "Linux-Sandbox einrichten?",
+      "setupConfirm": "Einrichten",
+      "setupWarning": "Ubuntu fragt einmal nach deinem Passwort, um pi-kits Kopie von bubblewrap und ein AppArmor-Profil zu installieren, mit dem sie Sandboxen anlegen darf. Beides bleibt, bis du es entfernst.",
+      "settingUp": "Linux-Sandbox wird eingerichtet; gib dein Passwort ein…",
+      "setupFailed": "Die Linux-Sandbox wurde nicht eingerichtet: {{value1}}",
+      "setupInApp": "Führe diese Einrichtung in der pi-kit-App auf diesem Computer aus.",
+      "coverage": {
+        "bypass": "Werkzeuge laufen auf dem Host mit den bestehenden Vertrauens- und Workflow-Berechtigungen.",
+        "sandboxed": "Werkzeuge laufen in einer Sandbox; Host-Erweiterungen gelten als vertrauenswürdig. Netzwerk ist standardmäßig gesperrt. MCP und Host-Automatisierung sind nicht verfügbar.",
+        "sandboxedWindows": "Werkzeuge laufen in einer Sandbox; Host-Erweiterungen gelten als vertrauenswürdig. Netzwerk ist standardmäßig gesperrt. MCP und Host-Automatisierung sind nicht verfügbar. Unter Windows experimentell: Netzwerk- und Leseisolation zwischen Threads sind nicht garantiert."
+      },
+      "status": {
+        "bypass": "Keine Sandbox (Bypass)",
+        "idle": "Sandbox startet vor dem nächsten Lauf",
+        "starting": "Sandbox startet",
+        "active": "Sandbox aktiv",
+        "experimental": "Sandbox experimentell",
+        "unavailable": "Sandbox nicht verfügbar",
+        "setup-required": "Linux-Sandbox muss eingerichtet werden",
+        "recovery-required": "Sandbox-Wiederherstellung erforderlich"
+      }
+    },
+    "agentLive": {
+      "pending": "Wartet",
+      "running": "Läuft",
+      "failed": "Fehlgeschlagen",
+      "droppedLines": "… {{value1}} frühere Zeilen nicht angezeigt",
+      "droppedBytes": "… {{value1}} frühere Bytes nicht angezeigt",
+      "inTime": "in {{value1}}",
+      "now": "jetzt",
+      "retry": "Die Anfrage ist fehlgeschlagen; neuer Versuch {{value1}}",
+      "deferred": "Wartet auf den Anbieter; prüft erneut {{value1}}",
+      "compacting": "Kontext wird verdichtet…",
+      "compactionRetry": "Verdichten fehlgeschlagen; neuer Versuch {{value1}}",
+      "compactionFailed": "Verdichten fehlgeschlagen",
+      "working": "Der Agent arbeitet",
+      "failure": {
+        "model_error": "Das Modell hat einen Fehler gemeldet",
+        "no_model": "Für diesen Agenten ist kein Modell verfügbar",
+        "aborted": "Der Lauf wurde gestoppt",
+        "reset": "Der Lauf wurde zurückgesetzt",
+        "faulted": "Der Agent hatte einen internen Fehler",
+        "orphaned": "Der Lauf hat seinen Prozess verloren und wurde beendet",
+        "interrupted": "Der Lauf wurde unterbrochen",
+        "restart_limit": "Der Agent hat nach zu vielen Neustarts aufgehört",
+        "nothing_to_answer": "Es gab nichts zu beantworten",
+        "turn_limit": "Der Agent hat sein Limit an Runden erreicht",
+        "unknown": "Der Lauf endete ohne Antwort ({{value1}})"
+      }
     }
   },
   "threads": {
@@ -4650,6 +4722,38 @@
     }
   },
   "artifacts": {
+    "preview": {
+      "preview": "Vorschau",
+      "open": "Vorschau öffnen",
+      "heading": "App-Vorschau",
+      "backToChat": "Zurück zum Chat",
+      "separateSession": "App-Vorschau – eine eigene Sitzung, getrennt vom Browser des Agenten.",
+      "address": "Vorschauadresse",
+      "placeholder": "https://preview.example.com",
+      "reload": "Neu laden",
+      "openExternally": "Extern öffnen",
+      "unload": "Vorschau entladen",
+      "uploadScreenshot": "Screenshot hochladen",
+      "newUrl": "Eine neue Vorschauadresse ist verfügbar.",
+      "loadNewUrl": "Neue Adresse laden",
+      "setup": "Gib eine erreichbare Vorschauadresse ein. Andere Geräte benötigen eine eigene HTTPS-Adresse; localhost verweist auf dieses Gerät. Der Host muss den Vorschau-Ursprung freigeben.",
+      "framingHint": "Bleibt die Vorschau leer, blockiert die App möglicherweise das Einbetten oder benötigt eine Anmeldung. Öffne sie extern. Live-Konsole und Elementprüfung sind im Iframe-Modus noch nicht verfügbar.",
+      "loading": "Vorschau angefordert. Ohne App-Brücke lässt sich das Laden nicht überprüfen.",
+      "frameLoaded": "Frame-Ladeereignis erkannt – das bestätigt nicht, dass die App erfolgreich angezeigt wird.",
+      "autoOpen": "Vorschauen automatisch öffnen",
+      "autoOpenQuestion": "Der Agent hat eine App-Vorschau veröffentlicht. Vorschauen künftig automatisch öffnen?",
+      "autoOpenAlways": "Immer öffnen",
+      "autoOpenNotNow": "Nicht jetzt",
+      "autoOpenNever": "Nie",
+      "blocked": {
+        "pending": "Die vertrauenswürdige Backend-Adresse wird vor dem Öffnen ermittelt.",
+        "invalid": "Gib eine absolute HTTP(S)-Adresse ohne eingebettete Zugangsdaten ein.",
+        "protected": "Pi-kit und sein Backend sind keine Vorschauziele. Auf dem Telefon ist außerdem ein separater Hostname erforderlich.",
+        "mixed": "Eine HTTPS-Oberfläche benötigt eine HTTPS-Vorschau. Öffne sie extern oder richte eine sichere Adresse ein.",
+        "unconfigured": "Keine Vorschau-Ursprünge freigegeben. Konfiguriere PI_KIT_PREVIEW_ORIGINS auf dem Host und starte/lade neu. Externes Öffnen bleibt möglich.",
+        "origin": "Dieser Vorschau-Ursprung ist nicht freigegeben. Ergänze seinen exakten Ursprung in PI_KIT_PREVIEW_ORIGINS auf dem Host und starte/lade neu oder öffne ihn extern."
+      }
+    },
     "artifactsPanel": {
       "artifacts": "Artefakte",
       "browser": "Browser",

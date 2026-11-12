@@ -1,3 +1,4 @@
+import { ThreadProtectionTesting } from '../pi/thread-protection.testing';
 import 'reflect-metadata';
 import { Global, Module } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
@@ -127,6 +128,7 @@ export async function historyApiFixture(
     { describe: () => undefined } as unknown as WorktreeService,
     {} as OutcomesService,
     config,
+    ThreadProtectionTesting.bypass(),
   );
   const metadata = new HistoryMetadataRepository(database);
   const source = new WorkHistorySource(threads, pi, metadata);

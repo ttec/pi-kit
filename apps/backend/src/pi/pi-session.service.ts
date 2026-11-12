@@ -50,6 +50,7 @@ import type { DialogAnswer } from './ui-bridge';
 import type { SessionUiHooks } from './session-ui';
 import type { PiWorkInvocation } from './work-sdk-session';
 import type { PiQueueChange, PiQueueEditor } from './work-sdk-queue';
+import { ThreadProtectionService } from './thread-protection.service';
 
 export { loadPi };
 export type { PiWorkInvocation } from './work-sdk-session';
@@ -217,16 +218,22 @@ export class PiSessionService implements OnModuleDestroy {
     trust: TrustService,
     private readonly plugins: PiPluginService,
     liteLlm: LiteLlmService,
+    private readonly protection: ThreadProtectionService,
     @Inject(HistoryMetadataRepository) private readonly historyMetadata?: HistoryMetadataRepository,
   ) {
     this.sessionModels = new SessionModels(liteLlm);
-    this.lifecycle = new SessionLifecycle(trust, plugins, {
-      coordination: () => this.coordination,
-      browser: () => this.browser,
-      agents: () => this.agents,
-      ui: (id, cwd) => this.uiHooks(id, cwd),
-      opened: (thread) => this.followTurns(thread),
-    });
+    this.lifecycle = new SessionLifecycle(
+      trust,
+      plugins,
+      {
+        coordination: () => this.coordination,
+        browser: () => this.browser,
+        agents: () => this.agents,
+        ui: (id, cwd) => this.uiHooks(id, cwd),
+        opened: (thread) => this.followTurns(thread),
+      },
+      protection,
+    );
   }
 
   assertWorkDeliveryAvailable(): void {
@@ -657,6 +664,7 @@ export class PiSessionService implements OnModuleDestroy {
       recordMetadata?: () => void;
     } = {},
   ): Promise<void> {
+    this.protection.assertAdmitted(threadId);
     const thread = this.lifecycle.get(threadId);
     const { session } = thread;
     if (!options.invocation) this.noteSkills(threadId, text, thread);
@@ -1130,13 +1138,15 @@ export class PiSessionService implements OnModuleDestroy {
   }
 
   /** `!command`: runs the shell command through pi (recorded in the session, sent to the model with the next prompt). */
-  executeBash(
+  async executeBash(
     threadId: string,
     command: string,
     onChunk: (chunk: string) => void,
     excludeFromContext = false,
   ): Promise<BashRun> {
-    return this.lifecycle.get(threadId).session.executeBash(command, onChunk, { excludeFromContext });
+    this.protection.assertAdmitted(threadId);
+    const { session, bash } = this.lifecycle.get(threadId);
+    return session.executeBash(command, onChunk, { excludeFromContext, ...(bash ? { operations: bash } : {}) });
   }
 
   abortBash(threadId: string): void {
@@ -1145,6 +1155,12 @@ export class PiSessionService implements OnModuleDestroy {
 
   isBashRunning(threadId: string): boolean {
     return this.lifecycle.threads.get(threadId)?.session.isBashRunning ?? false;
+  }
+
+  /** A turn, a `!command` or an extension dialog is in flight. */
+  isBusy(threadId: string): boolean {
+    const thread = this.lifecycle.threads.get(threadId);
+    return !!thread && (thread.session.isStreaming || thread.session.isBashRunning || !!thread.prompting);
   }
 
   /** Subscribes to the session's events; returns the unsubscribe function. */

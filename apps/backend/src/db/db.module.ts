@@ -22,6 +22,7 @@ import { SkillDraftsRepository } from './skill-drafts.repository';
 import { SkillUsesRepository } from './skill-uses.repository';
 import { MaintenanceRepository } from './maintenance.repository';
 import { TerminalReplayRepository } from './terminal-replay.repository';
+import { ThreadProtectionRepository } from './thread-protection.repository';
 import { ThreadsRepository } from './threads.repository';
 import { VoiceChatsRepository } from './voice-chats.repository';
 import { PluginConfigRepository } from './plugin-config.repository';
@@ -84,6 +85,7 @@ import { VoiceWorkEventsRepository } from './voice-work-events.repository';
     SignalsRepository,
     AgentSpansRepository,
     MaintenanceRepository,
+    ThreadProtectionRepository,
   ],
   exports: [
     DatabaseService,
@@ -116,6 +118,7 @@ import { VoiceWorkEventsRepository } from './voice-work-events.repository';
     SkillUsesRepository,
     SignalsRepository,
     AgentSpansRepository,
+    ThreadProtectionRepository,
   ],
 })
 export class DbModule {}

@@ -1,3 +1,4 @@
+import { ThreadProtectionTesting } from './thread-protection.testing';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -39,7 +40,7 @@ describe('read-only session source', () => {
   }
 
   it('clones the exact worktree session into its known project without changing the original', async () => {
-    const service = new PiSessionService({} as never, {} as never, {} as never);
+    const service = new PiSessionService({} as never, {} as never, {} as never, ThreadProtectionTesting.bypass());
     const path = fixtureFile('');
     const root = dirname(path);
     const worktree = join(root, 'worktree');
@@ -81,7 +82,7 @@ describe('read-only session source', () => {
   });
 
   it('prefers the live branch even if a persisted leaf hint exists', async () => {
-    const service = new PiSessionService({} as never, {} as never, {} as never);
+    const service = new PiSessionService({} as never, {} as never, {} as never, ThreadProtectionTesting.bypass());
     const entries = [
       { type: 'custom', id: 'root', parentId: null },
       { type: 'custom', id: 'live', parentId: 'root' },
@@ -99,7 +100,7 @@ describe('read-only session source', () => {
   });
 
   it('rechecks the live manager after a delayed SDK load', async () => {
-    const service = new PiSessionService({} as never, {} as never, {} as never);
+    const service = new PiSessionService({} as never, {} as never, {} as never, ThreadProtectionTesting.bypass());
     const path = fixtureFile('invalid session');
     const entries = [{ type: 'custom', id: 'live', parentId: null }];
     const manager = { getEntries: () => entries, getLeafId: () => 'live', getSessionId: () => 'session' };
@@ -119,7 +120,7 @@ describe('read-only session source', () => {
   });
 
   it('compares a saved hint to the file read after a delayed SDK load', async () => {
-    const service = new PiSessionService({} as never, {} as never, {} as never);
+    const service = new PiSessionService({} as never, {} as never, {} as never, ThreadProtectionTesting.bypass());
     const initial = [
       { type: 'session', version: 3, id: 'session' },
       { type: 'custom', id: 'saved', parentId: null },
@@ -144,7 +145,7 @@ describe('read-only session source', () => {
     '{"type":"session","id":42,"version":3}',
     'malformed JSONL',
   ])('rejects a nonempty file whose first parsed entry is not a valid header', async (text) => {
-    const service = new PiSessionService({} as never, {} as never, {} as never);
+    const service = new PiSessionService({} as never, {} as never, {} as never, ThreadProtectionTesting.bypass());
     const path = fixtureFile(text);
     await expect(service.treeSource('closed', path, undefined, { readOnly: true })).rejects.toBeInstanceOf(
       PiSessionCorruptError,
@@ -154,7 +155,7 @@ describe('read-only session source', () => {
   });
 
   it('treats an empty file as a draft without initializing it', async () => {
-    const service = new PiSessionService({} as never, {} as never, {} as never);
+    const service = new PiSessionService({} as never, {} as never, {} as never, ThreadProtectionTesting.bypass());
     const path = fixtureFile('');
     await expect(service.treeSource('closed', path, undefined, { readOnly: true })).resolves.toEqual({
       entries: [],
@@ -167,7 +168,7 @@ describe('read-only session source', () => {
   });
 
   it('accepts the same string header IDs as the persistent manager', async () => {
-    const service = new PiSessionService({} as never, {} as never, {} as never);
+    const service = new PiSessionService({} as never, {} as never, {} as never, ThreadProtectionTesting.bypass());
     const text = '{"type":"session","id":"","version":3}\n{"type":"custom","id":"root","parentId":null}\n';
     const path = fixtureFile(text);
     const graph = await service.treeSource('closed', path);
@@ -192,7 +193,7 @@ describe('read-only session source', () => {
       .map((entry) => JSON.stringify(entry))
       .join('\n');
     writeFileSync(path, file);
-    const service = new PiSessionService({} as never, {} as never, {} as never);
+    const service = new PiSessionService({} as never, {} as never, {} as never, ThreadProtectionTesting.bypass());
 
     const source = await service.treeSource('legacy', path, undefined, { readOnly: true });
     expect(readFileSync(path, 'utf8')).toBe(file);

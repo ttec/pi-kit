@@ -1,17 +1,17 @@
 {
-  "version": "1.4.0",
+  "version": "1.5.2",
   "codingAgent": {
     "dist/index.js": "4569157e6038be9840fa514db4b00a27fd0be9e3622cc7b49a281de6c027d7ff",
-    "dist/core/agent-session.js": "436e8be3bbab2db475ce30bb5d0bb30f0046b19a3476f8cd57b8133e68891162",
-    "dist/core/session-manager.js": "046b6a1109ac3f0ed893bb85bf0648709362fa926a5da75761216cf2fcf9d926",
-    "dist/core/extensions/runner.js": "0e659fb4338069d91c4d0a3b032b51bf8d179a99e6417bc3e39e59b672aaec76",
+    "dist/core/agent-session.js": "ee756f6f74afe9f8930ebf216c95334605d913a275a0eec2c9702f101baef3c3",
+    "dist/core/session-manager.js": "7e24f1c857c9f0e7be6485e9be12ba528fad9eea3423abf2c96fc27585a88b61",
+    "dist/core/extensions/runner.js": "dc7fc776198ec315feecbc8fd5d471453271a3dbf4b1a6a41df342253759a191",
     "dist/core/extensions/wrapper.js": "ea82999a05ca0af25ed31e76aaaba6e5ce6b99b5fcde3681f0d74766e4935247",
     "dist/core/tools/tool-definition-wrapper.js": "02fe785c52294d14216605d40d5592ac2accd1a3125891523e2a6c87feb5810c",
     "dist/core/nested-tool-calls.js": "62a69500b63b1967e350305aa5f6762345ceb397fe5c5e7f6e6ca6c8fc16c034",
-    "dist/core/model-runtime.js": "44d8017928eff6721d5a56b4e71f98bcafb124f5aa6e7d3f016491e11fcf6461",
+    "dist/core/model-runtime.js": "b17018cb70007a194f10b2aaf5ec3631329db20cf853ddc9ce4088e6b4373ab1",
     "dist/core/compaction/compaction.js": "f51e78ef1da66b5803fc91e185f07b968f8f989ab9326b7744958416aad3f6f6",
-    "dist/core/cache-warmer.js": "9c4b000930d6d3c567073102f6b6a52660110bb0f79cf78dd72c4dd1ebc87fc0",
-    "dist/core/sdk.js": "992a539079e42f9dc577064e971afa9972a01dbffedb035f7cb68ab204d36964"
+    "dist/core/cache-warmer.js": "ffa689c2bfb3e452fcd59bfdd04daa4acaa0230725efac61ec294f79ad078750",
+    "dist/core/sdk.js": "c43e4e1d49ac3ec4b9f48465bf2081bc5980b55f23d44040d02e9046dea45725"
   },
   "agentCore": {
     "dist/index.js": "40cb358d7f05594e9b67845a78ae50ad05e8375f0cfa8cee8a74801556c09afd",

@@ -28,6 +28,7 @@ export default defineConfig(async () => {
     ],
     resolve: {
       alias: {
+        '@pi-kit/sandbox/durable': fileURLToPath(new URL('../../packages/pi-sandbox/dist/durable.js', import.meta.url)),
         '@pi-kit/protocol': lib('protocol'),
         '@pi-kit/pi-adapter': lib('pi-adapter'),
         '@pi-kit/secret-store': lib('secret-store'),

@@ -1,3 +1,4 @@
+import { ThreadProtectionTesting } from './thread-protection.testing';
 import { expect, it, vi } from 'vitest';
 import { PiSessionService } from './pi-session.service';
 import { createSessionUi } from './session-ui';
@@ -5,7 +6,7 @@ import { createSessionUi } from './session-ui';
 function fixture() {
   let generation = 0;
   const bumpGeneration = vi.fn(() => generation++);
-  const service = new PiSessionService({} as never, {} as never, {} as never, { bumpGeneration } as never);
+  const service = new PiSessionService({} as never, {} as never, {} as never, ThreadProtectionTesting.bypass(), { bumpGeneration } as never);
   let leaf = 'current';
   const session = {
     sessionManager: { getLeafId: () => leaf },

@@ -17,8 +17,10 @@ import type {
   NewLocal,
   NewWorktree,
   PatchWorkspace,
+  SetThreadProtection,
   ThreadDetail,
   ThreadPlacement,
+  ThreadProtection,
   ThreadSummary,
   WorktreeKeep,
   Workspace,
@@ -38,6 +40,7 @@ import {
 } from '../pi/pi-session.service';
 import { WorktreeService } from '../worktree/worktree.service';
 import { listWorktrees } from '../worktree/worktree-git';
+import { ThreadProtectionService } from '../pi/thread-protection.service';
 import { normalizePrefix } from '../worktree/worktree-paths';
 import { currentBranch } from './branch';
 import { OutcomesService } from './outcomes.service';
@@ -73,6 +76,7 @@ export interface RunTarget {
 export class ThreadsService implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly logger = new Logger(ThreadsService.name);
   private readonly deletedListeners = new Set<(threadId: string) => void>();
+  private readonly deleting = new Set<string>();
   private timer: NodeJS.Timeout | undefined;
   private reconciling: Promise<void> | undefined;
   private readonly draftPlacements = new Map<string, Promise<void>>();
@@ -88,6 +92,7 @@ export class ThreadsService implements OnApplicationBootstrap, OnModuleDestroy {
     private readonly worktrees: WorktreeService,
     private readonly outcomes: OutcomesService,
     @Inject(CONFIG) private readonly config: BackendConfig,
+    private readonly protection: ThreadProtectionService,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -469,19 +474,30 @@ export class ThreadsService implements OnApplicationBootstrap, OnModuleDestroy {
     if (this.events.lastRun(id)?.status === 'running') {
       throw new ConflictException('Stop the run before deleting the thread.');
     }
-    if (row.worktreePath && worktree !== 'keep') {
-      await this.worktrees.remove(row, { force: worktree === 'force' }, undefined, beforeMutation);
-    } else if (beforeMutation) {
-      await beforeMutation();
-      if (this.events.lastRun(id)?.status === 'running') {
-        throw new ConflictException('Stop the run before deleting the thread.');
+    if (this.deleting.has(id)) throw new ConflictException('This thread is being deleted.');
+    this.deleting.add(id);
+    try {
+      this.sessions.dispose(id);
+      await this.protection.release(`thread:${id}`);
+      // The mode stays until the thread is gone: a refused worktree removal must not leave it in Bypass.
+      if (row.worktreePath && worktree !== 'keep') {
+        await this.worktrees.remove(row, { force: worktree === 'force' }, undefined, beforeMutation);
+      } else if (beforeMutation) {
+        await beforeMutation();
+        if (this.events.lastRun(id)?.status === 'running') {
+          throw new ConflictException('Stop the run before deleting the thread.');
+        }
       }
+      // A run admitted just before deletion may have opened its session since.
+      this.sessions.dispose(id);
+      const how = this.sessions.trashSession(row.sessionPath);
+      await this.protection.forgetThread(id);
+      this.forget(id);
+      this.status.listChanged();
+      this.logger.log(`Deleted thread ${id} (${how})`);
+    } finally {
+      this.deleting.delete(id);
     }
-    this.sessions.dispose(id);
-    const how = this.sessions.trashSession(row.sessionPath);
-    this.forget(id);
-    this.status.listChanged();
-    this.logger.log(`Deleted thread ${id} (${how})`);
   }
 
   /** The one way a thread leaves the database, for a delete and for a session file that vanished: its rows, then the listeners (background agents). */
@@ -562,11 +578,13 @@ export class ThreadsService implements OnApplicationBootstrap, OnModuleDestroy {
 
   private async adopt(
     session: NewPiSession,
-    source: Pick<ThreadRow, 'sessionPath'>,
+    source: Pick<ThreadRow, 'sessionPath'> & { id?: string },
     receipt?: ThreadCopyReceipt,
   ): Promise<ThreadDetail> {
     const baseCommit = await this.outcomes.headOf(session.cwd);
     receipt?.assertCurrent?.();
+    const sourceId = source.id ?? this.threads.all().find((row) => row.sessionPath === source.sessionPath)?.id;
+    if (sourceId) this.protection.copy(sourceId, session.id);
     const draft = {
       id: session.id,
       sessionPath: session.path,
@@ -605,6 +623,19 @@ export class ThreadsService implements OnApplicationBootstrap, OnModuleDestroy {
   /** Throws a 404 for a thread the app does not know. */
   assertExists(id: string): void {
     this.require(id);
+  }
+
+  protectionOf(id: string): ThreadProtection {
+    this.require(id);
+    return this.protection.status(id);
+  }
+
+  /** Changes the mode of an idle thread: its open session closes, and the next run starts in the new mode. */
+  async setProtection(id: string, change: SetThreadProtection): Promise<ThreadProtection> {
+    const row = this.require(id);
+    if (this.events.lastRun(id)?.status === 'running' || this.sessions.isBusy(id))
+      throw new ConflictException('Stop this thread before changing its protection.');
+    return this.protection.set(id, this.workFolder(row), change, () => this.sessions.dispose(id));
   }
 
   /** The folder the thread works in, if the thread exists: its worktree while it has one, else the project's folder. */
@@ -691,6 +722,7 @@ export class ThreadsService implements OnApplicationBootstrap, OnModuleDestroy {
     cwdHint: string,
     options: { open?: boolean; requireExisting?: boolean } = {},
   ): Promise<RunTarget> {
+    if (this.deleting.has(threadId)) throw new ConflictException('This thread is being deleted.');
     let row = this.threads.get(threadId);
     if (row && !options.open && row.messageCount === 0 && this.threads.draftWorktree(threadId)) {
       await this.ensureDraftWorktree(threadId);
@@ -723,6 +755,9 @@ export class ThreadsService implements OnApplicationBootstrap, OnModuleDestroy {
       // A thread that had no message yet starts from the folder as it is when the work begins, not as it was when the empty thread was made.
       await this.outcomes.refreshBase(row);
     }
+    // A deletion may have run while this waited above.
+    if (this.deleting.has(threadId) || !this.threads.get(threadId))
+      throw new ConflictException('This thread is being deleted.');
     void this.outcomes.track(this.workFolder(row));
     // pi persists a leaf only by appending an entry; the one the app moved to counts while the file is as we left it.
     const leafValid = row.leafId !== null && row.leafMtime !== null && sessionMtime(row.sessionPath) === row.leafMtime;

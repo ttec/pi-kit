@@ -73,7 +73,7 @@
         />
       } @else {
         @for (work of [workViewKey()]; track work) {
-          <h1 #workFocus tabindex="-1" class="font-medium truncate">{{ shell.title() }}</h1>
+          <h1 #workFocus tabindex="-1" class="pk-header-title font-medium truncate">{{ shell.title() }}</h1>
         }
       }
       <div class="pk-header-actions ml-auto flex items-center gap-2">
@@ -244,7 +244,7 @@
             {{ 'shell.voiceSetup.close' | transloco }}
           </button>
         </aside>
-      } @else {
+      } @else if (nativeBrowser) {
         @defer (on immediate) {
           <pk-artifacts-panel [suspended]="browserSuspended()" [resizing]="panelResizing()" />
         }
@@ -254,6 +254,12 @@
       @defer (on immediate) {
         <pk-agents-panel />
       }
+    }
+  }
+
+  @if (!browserIsolated && !nativeBrowser && iframeMounted()) {
+    @defer (on immediate) {
+      <pk-artifacts-panel [visible]="bus.panel() === 'artifacts'" [suspended]="browserSuspended()" />
     }
   }
 

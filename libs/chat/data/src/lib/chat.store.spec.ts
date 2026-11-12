@@ -26,7 +26,12 @@ import {
 } from '@pi-kit/api';
 import { CONTEXT_POLICY, HealthStore, ProviderUsageStore, ToastStore, UiStore } from '@pi-kit/data-access';
 import type { Command, ModelList, SessionStats } from '@pi-kit/protocol';
-import { THREAD_HYDRATION_EVENT, VOICE_CONTRACT_HASHES, WorkDeliveryRunSchema } from '@pi-kit/protocol';
+import {
+  AGENT_LIVE_SYNC_RUN,
+  THREAD_HYDRATION_EVENT,
+  VOICE_CONTRACT_HASHES,
+  WorkDeliveryRunSchema,
+} from '@pi-kit/protocol';
 import { fakeThreads, thread } from '@pi-kit/testing';
 import { ThreadsStore } from '@pi-kit/threads/api';
 import { CHAT_AGENT } from './chat-policy';
@@ -358,6 +363,67 @@ describe('ChatStore', () => {
     expect(chat.reconnects()).toBe(before + 1);
   });
 
+  it('never shows a live-state sync run or a sync reconnect as busy, and keeps what the last real run left', async () => {
+    const subscribe = vi.spyOn(HttpAgent.prototype, 'subscribe');
+    try {
+      const chat = await make();
+      chat.requestDone();
+      const ours = subscribe.mock.calls
+        .map(([value]) => value)
+        .find(
+          (value): value is AgentSubscriber =>
+            !!value && typeof value === 'object' && 'onSubagentStartedEvent' in value && 'onRunFinishedEvent' in value,
+        )!;
+      const agent = chat.agent() as unknown as {
+        subscribers: Record<string, ((params: unknown) => void) | undefined>[];
+      };
+      const lifecycle = (hook: 'onRunInitialized' | 'onRunFinalized'): void => {
+        for (const subscriber of agent.subscribers) subscriber[hook]?.({ agent, messages: [], state: {}, input: {} });
+        TestBed.tick();
+      };
+      const started = (runId: string): void => {
+        ours.onRunStartedEvent?.({ event: { type: 'RUN_STARTED', threadId: 't1', runId } } as never);
+        TestBed.tick();
+      };
+      chat.setRunError({ message: 'model failed' });
+      lifecycle('onRunInitialized');
+      started(`${AGENT_LIVE_SYNC_RUN}7`);
+      expect(chat.running()).toBe(false);
+      expect(chat.runError()).toEqual({ message: 'model failed' });
+      ours.onRunFinishedEvent?.({
+        event: { type: 'RUN_FINISHED', threadId: 't1', runId: `${AGENT_LIVE_SYNC_RUN}7` },
+      } as never);
+      expect(chat.running()).toBe(false);
+      started('turn-8');
+      expect(chat.running()).toBe(true);
+      lifecycle('onRunFinalized');
+
+      let close!: () => void;
+      (chat as unknown as { _copilotKit: { core: { connectAgent: unknown } } })._copilotKit.core.connectAgent = () =>
+        new Promise<void>((resolve) => (close = resolve));
+      chat.reconnect({ sync: true });
+      TestBed.tick();
+      lifecycle('onRunInitialized');
+      expect(chat.running()).toBe(false);
+      expect(chat.connecting()).toBe(false);
+      started(`${AGENT_LIVE_SYNC_RUN}9`);
+      expect(chat.running()).toBe(false);
+      started('turn-10');
+      expect(chat.running()).toBe(true);
+      lifecycle('onRunFinalized');
+      close();
+      await vi.advanceTimersByTimeAsync(0);
+
+      chat.reconnect();
+      TestBed.tick();
+      lifecycle('onRunInitialized');
+      expect(chat.running()).toBe(true);
+      expect(chat.connecting()).toBe(true);
+    } finally {
+      subscribe.mockRestore();
+    }
+  });
+
   it('remembers the names of the background agents the stream announces', async () => {
     const subscribe = vi.spyOn(HttpAgent.prototype, 'subscribe');
     try {
@@ -381,7 +447,7 @@ describe('ChatStore', () => {
     }
   });
 
-  it('opens the shared browser panel when the agent starts a browser action', async () => {
+  it('marks native browser activity without opening or replacing a panel', async () => {
     const subscribe = vi.spyOn(HttpAgent.prototype, 'subscribe');
     try {
       await make();
@@ -397,8 +463,49 @@ describe('ChatStore', () => {
       subscriber?.onToolCallStartEvent?.({ event: { toolCallName: 'bash' } } as never);
       expect(bus.panel()).toBe('files');
       subscriber?.onToolCallStartEvent?.({ event: { toolCallName: 'pi_browser' } } as never);
-      expect(bus.panel()).toBe('artifacts');
+      expect(bus.panel()).toBe('files');
+      expect(bus.hasPreview('t1')).toBe(true);
     } finally {
+      subscribe.mockRestore();
+    }
+  });
+
+  it('asks about a fresh preview publication, treats stale stamps as replay and ignores stale subscriptions', async () => {
+    const subscribe = vi.spyOn(HttpAgent.prototype, 'subscribe');
+    try {
+      await make();
+      const subscriber = subscribe.mock.calls
+        .map(([value]) => value)
+        .find(
+          (value): value is AgentSubscriber =>
+            !!value && typeof value === 'object' && 'onToolCallStartEvent' in value && 'onCustomEvent' in value,
+        );
+      const bus = TestBed.inject(UiStore);
+      vi.stubGlobal('innerWidth', 1600);
+      const setPreview = vi.spyOn(bus, 'setPreview');
+      const publish = (timestamp: number | null = Date.now()) =>
+        subscriber?.onCustomEvent?.({
+          event: {
+            name: 'pi.preview',
+            ...(timestamp === null ? {} : { timestamp }),
+            value: { op: 'set', sourceUrl: 'http://localhost:3000' },
+          },
+        } as never);
+      publish();
+      expect(bus.previewFor('t1')?.sourceUrl).toBe('http://localhost:3000');
+      expect(bus.panel()).toBeNull();
+      expect(bus.previewPrompt()).toBe('t1');
+      expect(setPreview).toHaveBeenLastCalledWith('t1', { op: 'set', sourceUrl: 'http://localhost:3000' }, true);
+      publish(Date.now() - 60_000);
+      expect(setPreview).toHaveBeenLastCalledWith('t1', { op: 'set', sourceUrl: 'http://localhost:3000' }, false);
+      publish(null);
+      expect(setPreview).toHaveBeenLastCalledWith('t1', { op: 'set', sourceUrl: 'http://localhost:3000' }, false);
+      threads.select('t2');
+      subscriber?.onToolCallStartEvent?.({ event: { toolCallName: 'pi_browser' } } as never);
+      publish();
+      expect(bus.hasPreview('t2')).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
       subscribe.mockRestore();
     }
   });
@@ -500,6 +607,44 @@ describe('ChatStore', () => {
     agentChat.setDraft('/', 1);
     expect(agentChat.menuOpen()).toBe(false);
     agentScope.destroy();
+  });
+
+  it('background-agent preview events never affect the shared UI', async () => {
+    await make();
+    const subscribe = vi.spyOn(HttpAgent.prototype, 'subscribe');
+    const scope = createEnvironmentInjector(
+      [
+        { provide: CHAT_AGENT, useValue: { agentId: 'pi-bg', session: false } },
+        { provide: ThreadsStore, useValue: fakeThreads({ selected: thread('agent-1') }) },
+        ComposerExtensions,
+        ChatStore,
+      ],
+      TestBed.inject(EnvironmentInjector),
+    );
+    try {
+      scope.get(ChatStore);
+      TestBed.tick();
+      await vi.advanceTimersByTimeAsync(0);
+      const subscriber = subscribe.mock.calls
+        .map(([value]) => value)
+        .find(
+          (value): value is AgentSubscriber =>
+            !!value && typeof value === 'object' && 'onToolCallStartEvent' in value && 'onCustomEvent' in value,
+        );
+      expect(subscriber).toBeDefined();
+      subscriber?.onToolCallStartEvent?.({ event: { toolCallName: 'pi_browser' } } as never);
+      subscriber?.onCustomEvent?.({
+        event: { name: 'pi.preview', value: { op: 'set', sourceUrl: 'http://localhost:3000' } },
+      } as never);
+      const ui = TestBed.inject(UiStore);
+      expect(ui.previewThread()).toBe('t1');
+      expect(ui.hasPreview('agent-1')).toBe(false);
+      expect(ui.hasPreview('t1')).toBe(false);
+      expect(ui.panel()).toBeNull();
+    } finally {
+      scope.destroy();
+      subscribe.mockRestore();
+    }
   });
 
   it('the draft, the caret and an inserted @path', async () => {

@@ -18,6 +18,18 @@ import { ShellStore } from './shell.store';
   host: { '[class.voice-panels]': 'voice()' },
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
+    @if (previewReady()) {
+      <button
+        class="preview-shortcut btn btn-sm"
+        type="button"
+        [attr.aria-label]="'artifacts.preview.open' | transloco"
+        [attr.aria-pressed]="bus.panel() === 'artifacts'"
+        (click)="bus.togglePanel('artifacts')"
+      >
+        <pk-icon name="browser" />
+        <span class="preview-label">{{ 'artifacts.preview.preview' | transloco }}</span>
+      </button>
+    }
     <div
       #panelButtons
       class="panel-buttons pk-seg pk-seg-icons"
@@ -76,12 +88,21 @@ import { ShellStore } from './shell.store';
       display: block;
       flex: none;
     }
-    .panel-pocket {
+    .panel-pocket,
+    .preview-shortcut {
       display: none;
     }
     @container chat-header (max-width: 720px) {
       :host(:not(.voice-panels)) .panel-buttons {
         display: none;
+      }
+      :host {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .preview-shortcut {
+        display: inline-flex;
       }
       :host(:not(.voice-panels)) .panel-pocket {
         display: inline-flex;
@@ -93,6 +114,17 @@ import { ShellStore } from './shell.store';
       }
       :host(.voice-panels) .panel-pocket {
         display: inline-flex;
+      }
+    }
+    @container chat-header (max-width: 480px) {
+      .preview-shortcut {
+        width: 44px;
+        height: 44px;
+        min-height: 44px;
+        padding: 0;
+      }
+      .preview-label {
+        display: none;
       }
     }
     .panel-menu {
@@ -156,6 +188,10 @@ export class PanelSwitcher {
   private readonly workbench = inject(WORKBENCH);
   private readonly browserIsolated = !!this.workbench.fixedOwner;
   private readonly browserAvailable = !!window.piKit?.setBrowserViewport && !this.browserIsolated;
+  protected readonly previewReady = computed(() => {
+    const id = this.threads.selectedId();
+    return !this.voice() && !this.browserIsolated && !!id && this.bus.hasPreview(id);
+  });
   protected readonly actions = computed(() =>
     this.voice()
       ? [
@@ -226,13 +262,11 @@ export class PanelSwitcher {
                 ? 'shell.app.artifactsBrowserSharedWithTheAgent'
                 : 'shell.app.artifactsBrowserOnThisComputer',
             ),
-            disabled: !this.threads.selectedId() || !this.browserAvailable,
+            disabled: !this.threads.selectedId() || this.browserIsolated,
             unavailable: this.browserAvailable
               ? this.i18n.t('shell.app.openAChatToUseItsBrowser')
               : this.i18n.t(
-                  this.browserIsolated
-                    ? 'shell.voiceSetup.artifactUnavailable'
-                    : 'shell.app.artifactsAvailableInTheDesktopApp',
+                  this.browserIsolated ? 'shell.voiceSetup.artifactUnavailable' : 'artifacts.preview.separateSession',
                 ),
           },
         ],

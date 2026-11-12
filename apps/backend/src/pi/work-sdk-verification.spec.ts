@@ -81,7 +81,7 @@ it('accepts the exact selected override but denies a matching manifest with chan
     env: { PI_KIT_PI_DIR: codingAgent },
     agentDir: dir,
     bundledDir: join(installed, 'pi-coding-agent'),
-    range: { min: '1.4.0', max: '1.4.0' },
+    range: { min: policy.version, max: policy.version },
   });
   expect(selected.source).toBe('env');
   expect(verifyWorkSdk(selected)).toBe(true);

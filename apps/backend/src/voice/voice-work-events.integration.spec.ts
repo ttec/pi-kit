@@ -23,6 +23,7 @@ import { VoiceLiveService } from './voice-live.service';
 afterEach(() => vi.restoreAllMocks());
 
 type Runtime = {
+  config: { pluginId: 'pipecat'; profileId: 'modular' };
   authority: ReturnType<ReturnType<typeof workDeliveryFixture>['voice']>['sender']['authority'];
   surface: { surfaceId: string; epoch: string };
   secrets: Set<string>;
@@ -76,6 +77,7 @@ function fixture() {
     },
   }) as unknown as HostSeam;
   const runtime = (foreign = false): Runtime => ({
+    config: { pluginId: 'pipecat', profileId: 'modular' },
     authority: {
       ...voice.sender.authority,
       session: {

@@ -23,3 +23,4 @@ export * from './lib/voice-chat/voice-surface-capture';
 export * from './lib/thread-replay-agent';
 export * from './lib/thread-replay-cache.store';
 export { readWorkDeliveryCapability } from './lib/chat/work-delivery-transport';
+export * from './lib/thread-protection.store';

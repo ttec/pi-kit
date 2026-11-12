@@ -1,3 +1,4 @@
+import { ThreadProtectionTesting } from '../pi/thread-protection.testing';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -112,7 +113,7 @@ async function host(extension = '') {
   const log = new EventLogRepository(storage.database);
   const sessions = new PiSessionService(new TrustService(), new PiPluginService(), {
     refreshCatalog: async () => undefined,
-  } as unknown as LiteLlmService);
+  } as unknown as LiteLlmService, ThreadProtectionTesting.bypass());
   const runner = new PiAgentRunner(log, threads, sessions);
   const resolver = {
     prepareRun: vi.fn(async () => ({
@@ -1578,7 +1579,7 @@ it.each(['replace', 'merge'] as const)('supersedes exact predecessors and dispat
   try {
     const image = {
       mimeType: 'image/png',
-      data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=',
+      data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
     };
     const first = f.intent('superseded first', { images: [image], options: { delivery: 'followUp' } });
     const second = f.intent('superseded second', { options: first.options });

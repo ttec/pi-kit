@@ -1,3 +1,4 @@
+import { ThreadProtectionTesting } from '../pi/thread-protection.testing';
 import { appendFileSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -29,7 +30,7 @@ it.each(['closed', 'open'] as const)(
       const rows = new ThreadsRepository(db);
       const meta = new MetaRepository(db);
       const metadata = new HistoryMetadataRepository(db);
-      const sessions = new PiSessionService({} as never, {} as never, {} as never);
+      const sessions = new PiSessionService({} as never, {} as never, {} as never, ThreadProtectionTesting.bypass());
       const threads = new ThreadsService(
         rows,
         {} as never,
@@ -39,6 +40,7 @@ it.each(['closed', 'open'] as const)(
         {} as never,
         {} as never,
         { defaultCwd: root } as never,
+        ThreadProtectionTesting.bypass(),
       );
       const redaction = new RedactionService(meta, rows);
       redaction.save({ offFor: [root], patterns: [{ name: 'private value', regex: 'PRIVATE' }] });

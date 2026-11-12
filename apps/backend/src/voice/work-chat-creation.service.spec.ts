@@ -1,3 +1,4 @@
+import { ThreadProtectionTesting } from '../pi/thread-protection.testing';
 import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
@@ -71,6 +72,7 @@ function fixture() {
       worktrees,
       outcomes,
       {} as ConstructorParameters<typeof ThreadsService>[7],
+      ThreadProtectionTesting.bypass(),
     );
     const service = new WorkChatCreationService(database, instance, meta, threads, drafts, voiceChats);
     return { database, instance, meta, threads, voices, service, drafts, voiceChats, worktrees };
