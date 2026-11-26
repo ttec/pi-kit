@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { readSession, readTree } from './session-files';
+import { readSession, readTree, forkSession, cloneSession, nameSession } from './session-files';
 
 vi.mock('./load-pi', () => ({ loadPi: () => import('@earendil-works/pi-coding-agent') }));
 
@@ -59,4 +59,31 @@ describe('read-only session file integration', () => {
     await expect(readTree(path)).rejects.toThrow('not a valid session');
     expect(readFileSync(path, 'utf8')).toBe('not a session\n');
   });
+});
+
+it('awaits an async Work guard before copying or naming any SDK session file', async () => {
+  const loader = await import('./load-pi');
+  const fork = vi.fn(() => {
+    throw new Error('Unexpected SDK fork mutation');
+  });
+  const open = vi.fn(() => {
+    throw new Error('Unexpected SDK open mutation');
+  });
+  const load = vi.spyOn(loader, 'loadPi').mockResolvedValue({
+    SessionManager: { forkFrom: fork, open },
+  } as unknown as Awaited<ReturnType<typeof loader.loadPi>>);
+  const deny = async () => {
+    await Promise.resolve();
+    throw new Error('stale Work turn');
+  };
+  try {
+    await expect(forkSession(path, dir, undefined, deny)).rejects.toThrow('stale Work turn');
+    await expect(cloneSession(path, undefined, deny)).rejects.toThrow('stale Work turn');
+    await expect(nameSession(path, 'changed', deny)).rejects.toThrow('stale Work turn');
+    expect(fork).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
+    expect(readFileSync(path, 'utf8')).toBe(bytes);
+  } finally {
+    load.mockRestore();
+  }
 });

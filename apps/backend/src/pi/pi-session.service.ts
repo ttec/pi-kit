@@ -370,7 +370,7 @@ export class PiSessionService implements OnModuleDestroy {
     sourcePath: string,
     targetCwd: string,
     id?: string,
-    assertCurrent?: () => void,
+    assertCurrent?: () => void | Promise<void>,
   ): Promise<NewPiSession> {
     return files.forkSession(sourcePath, targetCwd, id, assertCurrent);
   }
@@ -378,7 +378,7 @@ export class PiSessionService implements OnModuleDestroy {
   cloneSession(
     sourcePath: string,
     entryId?: string,
-    assertCurrent?: () => void,
+    assertCurrent?: () => void | Promise<void>,
     destination?: { expectedCwd: string; projectCwd: string },
   ): Promise<NewPiSession> {
     return files.cloneSession(sourcePath, entryId, assertCurrent, destination);

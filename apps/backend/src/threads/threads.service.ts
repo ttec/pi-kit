@@ -54,7 +54,7 @@ import { type StateLookups, ThreadStatusService } from './thread-status.service'
 export const RECONCILE_INTERVAL_MS = 30_000;
 
 interface ThreadCopyReceipt {
-  assertCurrent?(): void;
+  assertCurrent?(): void | Promise<void>;
   published?(id: string): void | Promise<void>;
 }
 
@@ -603,15 +603,17 @@ export class ThreadsService implements OnApplicationBootstrap, OnModuleDestroy {
     source?: Pick<ThreadRow, 'sessionPath'> & { id?: string },
     receipt?: ThreadCopyReceipt,
   ): Promise<ThreadDetail> {
-    receipt?.assertCurrent?.();
+    await receipt?.assertCurrent?.();
     const sourceId =
       source && (source.id ?? (await this.threads.all()).find((row) => row.sessionPath === source.sessionPath)?.id);
+    await receipt?.assertCurrent?.();
     if (sourceId) await this.protection.copy(sourceId, session.id);
     const indexed = await this.threads.get(session.id);
     if (indexed && indexed.sessionPath !== session.path)
       throw new ConflictException('The session ID already belongs to another file.');
     // Publish the copied session and its receipt together before reconciling file facts.
     if (!indexed) {
+      await receipt?.assertCurrent?.();
       const draft = {
         id: session.id,
         sessionPath: session.path,

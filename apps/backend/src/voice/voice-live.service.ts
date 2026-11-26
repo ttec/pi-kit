@@ -1007,6 +1007,9 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
     const grounded = precursor ? { ...turn, text: `${precursor}\n${turn.text}` } : turn;
     if (precursor && this.hasSecret(runtime, precursor)) return { status: 'unavailable' };
     const decision = await this.groundWorkAction(runtime, grounded, action, actions.pinWorkTarget.bind(actions));
+    // Another callback may set this mutable field while grounding awaits.
+    const claimedAction = (turn as AcceptedWorkTurn).action;
+    if (claimedAction) return claimedAction.key === key ? claimedAction.result : { status: 'unavailable' };
     if ('status' in decision) {
       if (decision.clarification || decision.status === 'cancelled')
         turn.action = { key, result: Promise.resolve(decision) };
@@ -1050,8 +1053,6 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
         if (runtime.workTurn !== turn || turn.expiresAt <= Date.now()) throw new VoiceWriteRejected('stale');
       },
     };
-    // Grounding awaits can admit another callback for this same accepted turn.
-    if (turn.action) return turn.action.key === key ? turn.action.result : { status: 'unavailable' };
     runtime.workActive = true;
     const turnId = `${identity.source === 'typed' ? 'input' : 'microphone'}:${identity.id}`;
     const result = Promise.resolve()

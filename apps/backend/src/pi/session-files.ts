@@ -124,10 +124,10 @@ export async function forkSession(
   sourcePath: string,
   targetCwd: string,
   id?: string,
-  assertCurrent?: () => void,
+  assertCurrent?: () => void | Promise<void>,
 ): Promise<NewPiSession> {
   const pi = await loadPi();
-  assertCurrent?.();
+  await assertCurrent?.();
   const manager = pi.SessionManager.forkFrom(sourcePath, targetCwd, undefined, id ? { id } : undefined);
   return { id: manager.getSessionId(), path: manager.getSessionFile() as string, cwd: targetCwd };
 }
@@ -139,11 +139,11 @@ export async function forkSession(
 export async function cloneSession(
   sourcePath: string,
   entryId?: string,
-  assertCurrent?: () => void,
+  assertCurrent?: () => void | Promise<void>,
   destination?: { expectedCwd: string; projectCwd: string },
 ): Promise<NewPiSession> {
   const pi = await loadPi();
-  assertCurrent?.();
+  await assertCurrent?.();
   const sessionDir =
     destination && destination.expectedCwd !== destination.projectCwd
       ? pi.SessionManager.create(destination.projectCwd).getSessionDir()

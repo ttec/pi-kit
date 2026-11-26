@@ -142,3 +142,15 @@ history-stage startup failures; focused serial retries passed without changing
 authorization or deadlines. Their underlying timing cause was not established.
 Temporary diagnostics were removed. Normal Windows packaging and fresh API/SDK
 consistency remain separate checks below this source checkpoint.
+
+
+The final copy-path audit also propagated the same async Work guard through
+Threads fork/clone/adopt and the host-side SDK file helpers. The focused boundary
+mock asserts an async denial reaches no SDK fork/open/name mutation and leaves
+source bytes unchanged; it is not another real SDK verification. That case and
+the two concurrent host-action replay cases passed (3/3, no unhandled errors).
+The post-grounding cache check now precedes even clarification-state mutation.
+The normal build's initial two TypeScript narrowing errors were corrected by
+re-reading the existing declared mutable AcceptedWorkTurn field. All prerequisite
+outputs remain valid; the final backend target is forced fresh for this source
+checkpoint with normal typechecking, followed by API/SDK export and packaging.
