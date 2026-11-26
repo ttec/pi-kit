@@ -63,6 +63,7 @@ export const WorkDeliveryIntakeSchema = z
 
 export const WorkDeliveryRunSchema = z
   .strictObject({
+    v: z.literal(2),
     runId: z.uuid(),
     intake: WorkDeliveryIntakeSchema,
     presentation: z.strictObject({ a2uiCatalogAvailable: z.boolean() }).optional(),

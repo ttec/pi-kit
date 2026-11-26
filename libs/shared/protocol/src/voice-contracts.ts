@@ -186,7 +186,7 @@ export const VOICE_CONTRACTS = [
   },
   {
     name: 'C-L',
-    version: 1,
+    version: 2,
     limits: { ...VOICE_SESSION_LIMITS, profile: VOICE_PROFILE_LIMITS },
     semanticRules: [
       'Authenticate the control connection and bind the surface or plugin, instance, chat, full SessionRef, and generation before accepting events or writes. Event sequence is per sending connection and direction.',

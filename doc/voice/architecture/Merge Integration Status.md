@@ -372,3 +372,35 @@ cases were attempted but cannot open a session because the installed
 are retained; no passing real-SDK queue run is claimed. This remains a partial,
 non-runnable integration until callers/profile transport and later sprint storage
 and startup work are complete.
+
+## MS1.4 — Coordinated consumer and profile cutover
+
+Voice send/status/proposals, authenticated peer delivery, REST callers and the
+workbench now use v2 observations. The REST run body requires v2, and old peer
+mutation envelopes are rejected. An ordinary repeat reads the retained original
+binding instead of resolving current again; explicit workbench resend preserves
+ID/text/target and uses normal user confirmation without nonacceptance proof.
+Local and peer sends wait for ordinary handoff observation. Access checks await
+main thread/workspace reads. Current-thread selection remains C-W v1.
+
+C-L is version 2 at the host/sidecar boundary. Work action delivery is submitted,
+creation/placement/activation stay distinct, and associated results/feedback carry
+the original request ID and thread. Host and Pipecat frames, Python validator
+version handling, pins and conformance vectors changed together; nested session
+and history envelopes remain v1. C-0 v1 statuses remain unchanged. Scoped exporter
+publication preserves unrelated bundle bytes. The artifact directory name is
+legacy; the C-L manifest and negotiated hash are v2.
+
+Verification: updated protocol compilation passed; scoped C-L generation/check
+passed. Three cross-boundary version/correlation tests, ten backend
+controller/service/adapter tests (including immediate observer-before-dispatch),
+and three proposal/availability tests passed. Python contract/pin tests passed
+all nine cases using an isolated temporary environment with the project's
+jsonschema 4.26.0 and websockets 17.4 versions; profile admission passed its
+applicable case with one existing platform skip. No project dependencies changed.
+`git diff --check` now passes, including the prior queue-test EOF correction.
+
+Remaining MS1 work: remove obsolete tracked-queue UI/contracts and the old
+confirmation-only client test, then run final affected checks. MS2 readiness and
+MS3 async history/event/storage wiring remain deliberately pending; no integrated
+application readiness is claimed. OpenAPI/SDK regeneration remains MS5.

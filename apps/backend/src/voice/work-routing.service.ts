@@ -390,13 +390,8 @@ export class WorkRoutingService {
       const target = key(threadRef);
       if (delegated.has(target)) continue;
       try {
-        const receipt = this.delivery.senderStatus(requestId, threadRef);
-        const at =
-          receipt.status === 'visible'
-            ? (receipt.queueAcceptedAt ?? receipt.visibleAt)
-            : 'queueAcceptedAt' in receipt
-              ? receipt.queueAcceptedAt
-              : undefined;
+        const receipt = await this.delivery.senderStatus(requestId, threadRef);
+        const at = receipt.status === 'queued' || receipt.status === 'submitted' ? item.timestamp : undefined;
         if (!at) continue;
         delegated.add(target);
         const assignment = activity.get(target);

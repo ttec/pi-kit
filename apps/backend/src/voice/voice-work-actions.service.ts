@@ -279,7 +279,7 @@ export class VoiceWorkActions {
       }
       if (sendText && (intent.op === 'send' || intent.op === 'create')) {
         const call = SendChatMessageCallSchema.parse({
-          v: 1,
+          v: 2,
           callId: command.command_id,
           op: 'sendChatMessage',
           params: { requestId: command.delivery_id, target, text: sendText, delivery: 'followUp' },
@@ -305,20 +305,20 @@ export class VoiceWorkActions {
           deliveryLease.assertCurrent();
           if (start('delivery')) {
             const sent = await this.delivery.send(deliveryLease, signal, call).catch(() => undefined);
-            if (sent?.ok && sent.result.retry !== 'blockedUnknown') {
+            if (sent?.ok && sent.result.status !== 'unknown') {
               return result(sent.result.status === 'failed' ? 'unavailable' : 'done', sent.result);
             }
           }
         }
         const receipt = await this.delivery.status(deliveryLease, signal, {
-          v: 1,
+          v: 2,
           callId: command.command_id,
           op: 'getDeliveryStatus',
           params: { requestId: command.delivery_id, threadRef: target },
         });
         if (!receipt.ok || !receipt.result.found) return result('unknown');
         const delivery = receipt.result.delivery;
-        if (delivery.retry === 'blockedUnknown') return result('unknown', delivery);
+        if (delivery.status === 'unknown') return result('unknown', delivery);
         return result(delivery.status === 'failed' ? 'unavailable' : 'done', delivery);
       }
       return result(

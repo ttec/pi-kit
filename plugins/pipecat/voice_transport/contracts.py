@@ -12,6 +12,7 @@ from jsonschema import Draft202012Validator, FormatChecker, ValidationError, val
 ARTIFACTS = Path(__file__).resolve().parents[3] / "doc" / "voice" / "contracts" / "v1"
 DIALECT = "https://json-schema.org/draft/2020-12/schema"
 JS_WHITESPACE = "\t\n\v\f\r \xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"
+VERSIONS = {"C-L": 2}
 PINS = {
     "C-0": ("9e2fbe42b5bdc6132852cd042cdd3beef1e59a2923b91bb01e80dd94347ab501",
             "ae178391c3c006b283aa5f7f152c104c9a8b7e2ee713bf1c1637572fce0ce68f"),
@@ -19,8 +20,8 @@ PINS = {
             "e4f7aafbee81c426800f767b6a740aa73f65221e421e13271021d086674cd24c"),
     "C-H": ("dff6f7044b889e801aca885425b6043a04dda3d5c9c3b682954cc763dad1d686",
             "e795aa4c26ffabf7541f32b4bb67e0537e273fe483b55ac53d03a4aa69a0315d"),
-    "C-L": ("19ba34af179c0e52f17f42ea53ae99cd84a7151d873f574f6a5c5992780b15e7",
-            "58de37d22d159ddce9e433f69ad0ca5735216816e104a75050ce72d3c28c80a7"),
+    "C-L": ("6384e1c3d47db5c466a63434c9363e63715f0d0ba07042dce5867b5e697d28fe",
+            "673d52f5760b42ffe5820d1a9c92ea2e1720f9e1e2b000ff5ad6b12cf0c0b428"),
     "C-P": ("482445349236d8158b38fa0c6a78a3971a36181fc114c6a4121030113ac9d90a",
             "e94b7a47d2162f0e44e7231b97759421cc4a74b0a1378b26b99cdba61134bbd8"),
 }
@@ -65,13 +66,13 @@ class Contracts:
         for name, (digest, byte_digest) in PINS.items():
             entry = records.get(name)
             file = f"{name.lower()}.schemas.json"
-            if entry != {"name": name, "version": 1, "file": file, "sha256": digest}:
+            if entry != {"name": name, "version": VERSIONS.get(name, 1), "file": file, "sha256": digest}:
                 raise ContractError("Unsupported contract digest or version.")
             raw = (root / file).read_bytes()
             if hashlib.sha256(raw).hexdigest() != byte_digest or manifest["files"][file] != byte_digest:
                 raise ContractError("Contract artifact differs from the manifest.")
             bundle = json.loads(raw)
-            if bundle["contract"] != name or bundle["version"] != 1:
+            if bundle["contract"] != name or bundle["version"] != VERSIONS.get(name, 1):
                 raise ContractError("Unexpected contract bundle.")
             self._bundles[name] = bundle
         self.audio_limits = self._bundles["C-A"]["limits"]
@@ -79,9 +80,11 @@ class Contracts:
         self.live_limits = self._bundles["C-L"]["limits"]
         self.history_limits = self._bundles["C-H"]["limits"]
 
-    def validate(self, contract, schema, value, *, version=1):
+    def validate(self, contract, schema, value, *, version=None):
         allowed = AUDIO_SCHEMAS if contract == "C-A" else PROFILE_SCHEMAS.get(contract, ())
-        if type(version) is not int or version != 1 or schema not in allowed:
+        if version is None:
+            version = VERSIONS.get(contract, 1)
+        if type(version) is not int or version != VERSIONS.get(contract, 1) or schema not in allowed:
             raise ContractError("Unsupported contract boundary.")
         key = (contract, schema)
         if key not in self._validators:

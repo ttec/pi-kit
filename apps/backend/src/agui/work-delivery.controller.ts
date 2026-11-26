@@ -20,9 +20,6 @@ import {
   DeliveryResultSchema,
   GetDeliveryStatusParamsSchema,
   GetDeliveryStatusResultSchema,
-  WorkDeliveryConfirmRequestSchema,
-  WorkDeliveryConfirmationSchema,
-  WorkDeliveryRetrySchema,
   WorkDeliveryPeerRequestSchema,
   WorkDeliveryPeerReplySchema,
   WorkDeliveryRunSchema,
@@ -44,7 +41,6 @@ import {
 } from '../db/work-deliveries.schema';
 import { HistoryAccessService } from '../peers/history-access.service';
 import { AguiService } from './agui.service';
-import { WorkDeliveryConfirmations } from './work-delivery-confirmations';
 import { WorkDeliveryHost } from './work-delivery-host';
 import { WorkPeerDelivery } from './work-peer-delivery';
 import { WorkDeliveryService } from './work-delivery.service';
@@ -57,13 +53,12 @@ export class WorkDeliveryController {
     private readonly delivery: WorkDeliveryService,
     private readonly agui: AguiService,
     private readonly access: HistoryAccessService,
-    private readonly confirmations: WorkDeliveryConfirmations,
     private readonly peerDelivery: WorkPeerDelivery,
   ) {}
 
   @Post('run')
   @Remote()
-  @ApiOperation({ summary: 'Submit a durable work composer message and observe the existing run stream' })
+  @ApiOperation({ summary: 'Submit a work composer message and observe the existing run stream' })
   @Streams(WorkDeliveryStreamEventSchema, 'The ordinary CopilotKit AG-UI run stream.', 'text/event-stream')
   @Fails({
     403: 'The caller does not have work delivery access.',
@@ -76,7 +71,7 @@ export class WorkDeliveryController {
     @Res() response: Response,
     @Body({ schema: WorkDeliveryRunSchema }) body: WorkDeliveryRun,
   ): Promise<void> {
-    const { actor, signal, assertAccess } = this.authority(request, body.intake.threadRef);
+    const { actor, signal, assertAccess } = await this.authority(request, body.intake.threadRef);
     this.requireAvailable();
     let intake;
     try {
@@ -86,14 +81,14 @@ export class WorkDeliveryController {
     }
     let stream: globalThis.Response;
     try {
+      const result = await this.delivery.receiveAndQueue(intake, { actor, assertAccess });
       stream = await this.agui.openTrackedRun(body, signal, (agent) => {
         this.host.assertAvailable();
-        const result = this.delivery.receiveAndQueue(intake, { actor, assertAccess });
         if (result.kind === 'observed')
           throw new ConflictException('This request already has a delivery record. Read its status.');
         const events = new ReplaySubject<BaseEvent>(16);
         this.agui.observeTrackedRun(intake.requestId, body.runId, agent, events, signal, body.presentation);
-        this.host.wake();
+        void this.delivery.dispatchAccepted(intake);
         return events.asObservable();
       });
     } catch (error) {
@@ -117,68 +112,34 @@ export class WorkDeliveryController {
   @Fails({
     403: 'The caller does not have work delivery access.',
     404: 'The thread is unavailable.',
-    503: 'The work delivery status cannot be proved.',
+    503: 'The work delivery status is unavailable.',
   })
-  status(
+  async status(
     @Req() request: Request,
     @Body({ schema: GetDeliveryStatusParamsSchema }) body: z.output<typeof GetDeliveryStatusParamsSchema>,
-  ): GetDeliveryStatusResult {
-    const { actor, assertAccess } = this.authority(request, body.threadRef);
+  ): Promise<GetDeliveryStatusResult> {
+    const { actor, assertAccess } = await this.authority(request, body.threadRef);
     this.requireAvailable();
     try {
-      return this.delivery.statusForCaller({ actor, ...body }, assertAccess);
+      return await this.delivery.statusForCaller({ actor, ...body }, assertAccess);
     } catch (error) {
       throw this.problem(error);
     }
   }
 
-  @Post('confirmation')
+  @Post('resend')
   @HttpCode(200)
   @Remote()
-  @ApiOperation({ summary: 'Confirm one explicitly requested retry after proven non-delivery' })
-  @Responds(WorkDeliveryConfirmationSchema)
-  @Fails({
-    403: 'Work delivery access denied.',
-    404: 'The thread is unavailable.',
-    409: 'Retry is no longer supported by this receipt.',
-    503: 'Work delivery is unavailable.',
-  })
-  confirm(
-    @Req() request: Request,
-    @Body({ schema: WorkDeliveryConfirmRequestSchema }) body: z.output<typeof WorkDeliveryConfirmRequestSchema>,
-  ) {
-    const { actor, assertAccess } = this.authority(request, body.threadRef);
-    this.requireAvailable();
-    try {
-      return this.confirmations.issue(
-        { actor, requestId: body.requestId, threadRef: body.threadRef },
-        body.expectedDeliveryRevision,
-        assertAccess,
-      );
-    } catch (error) {
-      throw this.problem(error);
-    }
-  }
-
-  @Post('retry')
-  @HttpCode(200)
-  @Remote()
-  @ApiOperation({ summary: 'Apply one workbench-confirmed retry to the original request' })
+  @ApiOperation({ summary: 'Explicitly resend the retained assignment; this may duplicate work' })
   @Responds(DeliveryResultSchema)
-  @Fails({
-    403: 'Work delivery access denied.',
-    404: 'The thread is unavailable.',
-    409: 'The confirmation is no longer usable.',
-    503: 'Work delivery is unavailable.',
-  })
-  async retry(
+  async resend(
     @Req() request: Request,
-    @Body({ schema: WorkDeliveryRetrySchema }) body: z.output<typeof WorkDeliveryRetrySchema>,
+    @Body({ schema: GetDeliveryStatusParamsSchema }) body: z.output<typeof GetDeliveryStatusParamsSchema>,
   ) {
-    const { actor, assertAccess } = this.authority(request, body.threadRef);
+    const { actor, assertAccess } = await this.authority(request, body.threadRef);
     this.requireAvailable();
     try {
-      return (await this.confirmations.retry({ ...body, callerId: actor }, assertAccess)).delivery;
+      return await this.delivery.resend({ actor, ...body }, assertAccess);
     } catch (error) {
       throw this.problem(error);
     }
@@ -203,24 +164,24 @@ export class WorkDeliveryController {
     }
   }
 
-  private authority(request: Request, target: ReceiverScope['threadRef']) {
+  private async authority(request: Request, target: ReceiverScope['threadRef']) {
     const requestContext = authenticatedRequest(request);
     if (requestContext.identity.kind === 'unverified')
       throw new ForbiddenException('This work delivery endpoint requires authenticated workbench access.');
     const principal = this.access.forRequest(request);
     const { principalId } = principal.authorize();
-    if (!this.host.ownsTarget(target)) throw new NotFoundException('The work chat is unavailable.');
+    if (!(await this.host.ownsTarget(target))) throw new NotFoundException('The work chat is unavailable.');
     const actor = createHash('sha256')
       .update('pi-kit:work-actor:v1\n' + principalId)
       .digest('hex');
-    const assertAccess: WorkGuard<ReceiverScope> = (scope) => {
+    const assertAccess: WorkGuard<ReceiverScope> = async (scope) => {
       const current = principal.authorize();
       if (
         current.principalId !== principalId ||
         scope.actor !== actor ||
         scope.threadRef.instanceId !== target.instanceId ||
         scope.threadRef.threadId !== target.threadId ||
-        !this.host.ownsTarget(target)
+        !(await this.host.ownsTarget(target))
       )
         throw new ForbiddenException('The work chat access changed.');
       return true;

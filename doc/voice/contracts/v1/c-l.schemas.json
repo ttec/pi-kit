@@ -2758,7 +2758,7 @@
                 "properties": {
                   "kind": { "const": "historySnapshot", "type": "string" },
                   "page": { "$ref": "#/$defs/HistoryPage" },
-                  "v": { "const": 1, "type": "number" }
+                  "v": { "const": 2, "type": "number" }
                 },
                 "required": ["v", "kind", "page"],
                 "type": "object"
@@ -2768,7 +2768,7 @@
                 "properties": {
                   "checkpoint": { "$ref": "#/$defs/VoiceCheckpoint" },
                   "kind": { "const": "checkpointSnapshot", "type": "string" },
-                  "v": { "const": 1, "type": "number" }
+                  "v": { "const": 2, "type": "number" }
                 },
                 "required": ["v", "kind", "checkpoint"],
                 "type": "object"
@@ -2782,7 +2782,7 @@
                   "historyHeadSeq": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
                   "kind": { "const": "start", "type": "string" },
                   "session": { "$ref": "#/$defs/SessionRef" },
-                  "v": { "const": 1, "type": "number" },
+                  "v": { "const": 2, "type": "number" },
                   "voiceDebug": { "const": true, "type": "boolean" }
                 },
                 "required": [
@@ -2821,7 +2821,7 @@
                     "type": "object"
                   },
                   "kind": { "const": "input", "type": "string" },
-                  "v": { "const": 1, "type": "number" }
+                  "v": { "const": 2, "type": "number" }
                 },
                 "required": ["v", "kind", "callId", "input"],
                 "type": "object"
@@ -2831,7 +2831,7 @@
                 "properties": {
                   "kind": { "const": "historyReply", "type": "string" },
                   "reply": { "$ref": "#/$defs/GetChatHistoryReply" },
-                  "v": { "const": 1, "type": "number" }
+                  "v": { "const": 2, "type": "number" }
                 },
                 "required": ["v", "kind", "reply"],
                 "type": "object"
@@ -2841,7 +2841,7 @@
                 "properties": {
                   "kind": { "const": "workReadReply", "type": "string" },
                   "reply": { "$ref": "#/$defs/VoiceProfileWorkReadReply" },
-                  "v": { "const": 1, "type": "number" }
+                  "v": { "const": 2, "type": "number" }
                 },
                 "required": ["v", "kind", "reply"],
                 "type": "object"
@@ -2916,6 +2916,11 @@
                         "required": ["id", "action", "summary", "originalTurn", "scope"],
                         "type": "object"
                       },
+                      "requestId": {
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                        "type": "string"
+                      },
                       "sendProposal": {
                         "additionalProperties": false,
                         "properties": {
@@ -2931,7 +2936,7 @@
                         "properties": {
                           "activation": { "enum": ["done", "pending", "conflict", "unavailable"], "type": "string" },
                           "creation": { "const": "done", "type": "string" },
-                          "delivery": { "enum": ["queued", "delivered", "unavailable", "unknown"], "type": "string" },
+                          "delivery": { "enum": ["queued", "submitted", "unavailable", "unknown"], "type": "string" },
                           "placement": { "enum": ["pending", "ready"], "type": "string" }
                         },
                         "required": ["creation"],
@@ -2941,7 +2946,7 @@
                         "enum": [
                           "done",
                           "queued",
-                          "delivered",
+                          "submitted",
                           "placementPending",
                           "instructionRequired",
                           "unavailable",
@@ -2961,7 +2966,7 @@
                     "required": ["status"],
                     "type": "object"
                   },
-                  "v": { "const": 1, "type": "number" }
+                  "v": { "const": 2, "type": "number" }
                 },
                 "required": ["v", "kind", "callId", "result"],
                 "type": "object"
@@ -3005,6 +3010,11 @@
                           {
                             "additionalProperties": false,
                             "properties": {
+                              "requestId": {
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                "type": "string"
+                              },
                               "status": { "const": "completed", "type": "string" },
                               "summary": { "maxLength": 500, "type": "string" },
                               "threadRef": { "$ref": "#/$defs/VoiceThreadRef" },
@@ -3016,6 +3026,11 @@
                           {
                             "additionalProperties": false,
                             "properties": {
+                              "requestId": {
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                "type": "string"
+                              },
                               "status": { "const": "failed", "type": "string" },
                               "summary": { "maxLength": 500, "type": "string" },
                               "threadRef": { "$ref": "#/$defs/VoiceThreadRef" },
@@ -3053,6 +3068,11 @@
                                 "minItems": 1,
                                 "type": "array"
                               },
+                              "requestId": {
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                "type": "string"
+                              },
                               "status": { "const": "inputNeeded", "type": "string" },
                               "threadRef": { "$ref": "#/$defs/VoiceThreadRef" },
                               "title": { "maxLength": 200, "minLength": 1, "type": "string" }
@@ -3063,13 +3083,18 @@
                         ]
                       },
                       "presented": { "type": "boolean" },
+                      "requestId": {
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                        "type": "string"
+                      },
                       "sequence": { "exclusiveMinimum": 0, "maximum": 9007199254740991, "type": "integer" }
                     },
                     "required": ["eventId", "sequence", "feedback", "accepted", "presented"],
                     "type": "object"
                   },
                   "kind": { "const": "workEvent", "type": "string" },
-                  "v": { "const": 1, "type": "number" }
+                  "v": { "const": 2, "type": "number" }
                 },
                 "required": ["v", "kind", "event", "context"],
                 "type": "object"
@@ -3151,6 +3176,11 @@
                                     {
                                       "additionalProperties": false,
                                       "properties": {
+                                        "requestId": {
+                                          "format": "uuid",
+                                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                          "type": "string"
+                                        },
                                         "status": { "const": "completed", "type": "string" },
                                         "summary": { "maxLength": 500, "type": "string" },
                                         "threadRef": { "$ref": "#/$defs/VoiceThreadRef" },
@@ -3162,6 +3192,11 @@
                                     {
                                       "additionalProperties": false,
                                       "properties": {
+                                        "requestId": {
+                                          "format": "uuid",
+                                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                          "type": "string"
+                                        },
                                         "status": { "const": "failed", "type": "string" },
                                         "summary": { "maxLength": 500, "type": "string" },
                                         "threadRef": { "$ref": "#/$defs/VoiceThreadRef" },
@@ -3203,6 +3238,11 @@
                                           "minItems": 1,
                                           "type": "array"
                                         },
+                                        "requestId": {
+                                          "format": "uuid",
+                                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                          "type": "string"
+                                        },
                                         "status": { "const": "inputNeeded", "type": "string" },
                                         "threadRef": { "$ref": "#/$defs/VoiceThreadRef" },
                                         "title": { "maxLength": 200, "minLength": 1, "type": "string" }
@@ -3213,6 +3253,11 @@
                                   ]
                                 },
                                 "presented": { "type": "boolean" },
+                                "requestId": {
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                  "type": "string"
+                                },
                                 "sequence": { "exclusiveMinimum": 0, "maximum": 9007199254740991, "type": "integer" }
                               },
                               "required": ["eventId", "sequence", "feedback", "accepted", "presented"],
@@ -3233,7 +3278,7 @@
                       }
                     ]
                   },
-                  "v": { "const": 1, "type": "number" }
+                  "v": { "const": 2, "type": "number" }
                 },
                 "required": ["v", "kind", "callId", "result"],
                 "type": "object"
@@ -3254,7 +3299,7 @@
                   "expectedRevision": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
                   "kind": { "const": "flush", "type": "string" },
                   "throughHistorySeq": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
-                  "v": { "const": 1, "type": "number" },
+                  "v": { "const": 2, "type": "number" },
                   "writeId": {
                     "format": "uuid",
                     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
@@ -3901,7 +3946,7 @@
                 "properties": {
                   "kind": { "const": "historySnapshot", "type": "string" },
                   "page": { "$ref": "#/$defs/HistoryPage" },
-                  "v": { "const": 1, "type": "number" }
+                  "v": { "const": 2, "type": "number" }
                 },
                 "required": ["v", "kind", "page"],
                 "type": "object"
@@ -3911,7 +3956,7 @@
                 "properties": {
                   "checkpoint": { "$ref": "#/$defs/VoiceCheckpoint" },
                   "kind": { "const": "checkpointSnapshot", "type": "string" },
-                  "v": { "const": 1, "type": "number" }
+                  "v": { "const": 2, "type": "number" }
                 },
                 "required": ["v", "kind", "checkpoint"],
                 "type": "object"
@@ -3925,7 +3970,7 @@
                   "historyHeadSeq": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
                   "kind": { "const": "start", "type": "string" },
                   "session": { "$ref": "#/$defs/SessionRef" },
-                  "v": { "const": 1, "type": "number" },
+                  "v": { "const": 2, "type": "number" },
                   "voiceDebug": { "const": true, "type": "boolean" }
                 },
                 "required": [
@@ -3964,7 +4009,7 @@
                     "type": "object"
                   },
                   "kind": { "const": "input", "type": "string" },
-                  "v": { "const": 1, "type": "number" }
+                  "v": { "const": 2, "type": "number" }
                 },
                 "required": ["v", "kind", "callId", "input"],
                 "type": "object"
@@ -3974,7 +4019,7 @@
                 "properties": {
                   "kind": { "const": "historyReply", "type": "string" },
                   "reply": { "$ref": "#/$defs/GetChatHistoryReply" },
-                  "v": { "const": 1, "type": "number" }
+                  "v": { "const": 2, "type": "number" }
                 },
                 "required": ["v", "kind", "reply"],
                 "type": "object"
@@ -3984,7 +4029,7 @@
                 "properties": {
                   "kind": { "const": "workReadReply", "type": "string" },
                   "reply": { "$ref": "#/$defs/VoiceProfileWorkReadReply" },
-                  "v": { "const": 1, "type": "number" }
+                  "v": { "const": 2, "type": "number" }
                 },
                 "required": ["v", "kind", "reply"],
                 "type": "object"
@@ -4059,6 +4104,11 @@
                         "required": ["id", "action", "summary", "originalTurn", "scope"],
                         "type": "object"
                       },
+                      "requestId": {
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                        "type": "string"
+                      },
                       "sendProposal": {
                         "additionalProperties": false,
                         "properties": {
@@ -4074,7 +4124,7 @@
                         "properties": {
                           "activation": { "enum": ["done", "pending", "conflict", "unavailable"], "type": "string" },
                           "creation": { "const": "done", "type": "string" },
-                          "delivery": { "enum": ["queued", "delivered", "unavailable", "unknown"], "type": "string" },
+                          "delivery": { "enum": ["queued", "submitted", "unavailable", "unknown"], "type": "string" },
                           "placement": { "enum": ["pending", "ready"], "type": "string" }
                         },
                         "required": ["creation"],
@@ -4084,7 +4134,7 @@
                         "enum": [
                           "done",
                           "queued",
-                          "delivered",
+                          "submitted",
                           "placementPending",
                           "instructionRequired",
                           "unavailable",
@@ -4104,7 +4154,7 @@
                     "required": ["status"],
                     "type": "object"
                   },
-                  "v": { "const": 1, "type": "number" }
+                  "v": { "const": 2, "type": "number" }
                 },
                 "required": ["v", "kind", "callId", "result"],
                 "type": "object"
@@ -4148,6 +4198,11 @@
                           {
                             "additionalProperties": false,
                             "properties": {
+                              "requestId": {
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                "type": "string"
+                              },
                               "status": { "const": "completed", "type": "string" },
                               "summary": { "maxLength": 500, "type": "string" },
                               "threadRef": { "$ref": "#/$defs/VoiceThreadRef" },
@@ -4159,6 +4214,11 @@
                           {
                             "additionalProperties": false,
                             "properties": {
+                              "requestId": {
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                "type": "string"
+                              },
                               "status": { "const": "failed", "type": "string" },
                               "summary": { "maxLength": 500, "type": "string" },
                               "threadRef": { "$ref": "#/$defs/VoiceThreadRef" },
@@ -4196,6 +4256,11 @@
                                 "minItems": 1,
                                 "type": "array"
                               },
+                              "requestId": {
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                "type": "string"
+                              },
                               "status": { "const": "inputNeeded", "type": "string" },
                               "threadRef": { "$ref": "#/$defs/VoiceThreadRef" },
                               "title": { "maxLength": 200, "minLength": 1, "type": "string" }
@@ -4206,13 +4271,18 @@
                         ]
                       },
                       "presented": { "type": "boolean" },
+                      "requestId": {
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                        "type": "string"
+                      },
                       "sequence": { "exclusiveMinimum": 0, "maximum": 9007199254740991, "type": "integer" }
                     },
                     "required": ["eventId", "sequence", "feedback", "accepted", "presented"],
                     "type": "object"
                   },
                   "kind": { "const": "workEvent", "type": "string" },
-                  "v": { "const": 1, "type": "number" }
+                  "v": { "const": 2, "type": "number" }
                 },
                 "required": ["v", "kind", "event", "context"],
                 "type": "object"
@@ -4294,6 +4364,11 @@
                                     {
                                       "additionalProperties": false,
                                       "properties": {
+                                        "requestId": {
+                                          "format": "uuid",
+                                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                          "type": "string"
+                                        },
                                         "status": { "const": "completed", "type": "string" },
                                         "summary": { "maxLength": 500, "type": "string" },
                                         "threadRef": { "$ref": "#/$defs/VoiceThreadRef" },
@@ -4305,6 +4380,11 @@
                                     {
                                       "additionalProperties": false,
                                       "properties": {
+                                        "requestId": {
+                                          "format": "uuid",
+                                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                          "type": "string"
+                                        },
                                         "status": { "const": "failed", "type": "string" },
                                         "summary": { "maxLength": 500, "type": "string" },
                                         "threadRef": { "$ref": "#/$defs/VoiceThreadRef" },
@@ -4346,6 +4426,11 @@
                                           "minItems": 1,
                                           "type": "array"
                                         },
+                                        "requestId": {
+                                          "format": "uuid",
+                                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                          "type": "string"
+                                        },
                                         "status": { "const": "inputNeeded", "type": "string" },
                                         "threadRef": { "$ref": "#/$defs/VoiceThreadRef" },
                                         "title": { "maxLength": 200, "minLength": 1, "type": "string" }
@@ -4356,6 +4441,11 @@
                                   ]
                                 },
                                 "presented": { "type": "boolean" },
+                                "requestId": {
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                  "type": "string"
+                                },
                                 "sequence": { "exclusiveMinimum": 0, "maximum": 9007199254740991, "type": "integer" }
                               },
                               "required": ["eventId", "sequence", "feedback", "accepted", "presented"],
@@ -4376,7 +4466,7 @@
                       }
                     ]
                   },
-                  "v": { "const": 1, "type": "number" }
+                  "v": { "const": 2, "type": "number" }
                 },
                 "required": ["v", "kind", "callId", "result"],
                 "type": "object"
@@ -4397,7 +4487,7 @@
                   "expectedRevision": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
                   "kind": { "const": "flush", "type": "string" },
                   "throughHistorySeq": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
-                  "v": { "const": 1, "type": "number" },
+                  "v": { "const": 2, "type": "number" },
                   "writeId": {
                     "format": "uuid",
                     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
@@ -5007,7 +5097,7 @@
                 "properties": {
                   "event": { "$ref": "#/$defs/VoicePluginSessionEvent" },
                   "kind": { "const": "event", "type": "string" },
-                  "v": { "const": 1, "type": "number" }
+                  "v": { "const": 2, "type": "number" }
                 },
                 "required": ["v", "kind", "event"],
                 "type": "object"
@@ -5042,7 +5132,7 @@
                     "required": ["utteranceId", "revision", "text", "phase", "presentation", "role"],
                     "type": "object"
                   },
-                  "v": { "const": 1, "type": "number" }
+                  "v": { "const": 2, "type": "number" }
                 },
                 "required": ["v", "kind", "session", "update"],
                 "type": "object"
@@ -5147,7 +5237,7 @@
                     "required": ["source", "id"],
                     "type": "object"
                   },
-                  "v": { "const": 1, "type": "number" }
+                  "v": { "const": 2, "type": "number" }
                 },
                 "required": ["v", "kind", "session", "turn", "step"],
                 "type": "object"
@@ -5197,7 +5287,7 @@
                     "type": "object"
                   },
                   "kind": { "const": "microphoneFinal", "type": "string" },
-                  "v": { "const": 1, "type": "number" }
+                  "v": { "const": 2, "type": "number" }
                 },
                 "required": ["v", "kind", "event"],
                 "type": "object"
@@ -5212,7 +5302,7 @@
                   },
                   "event": { "$ref": "#/$defs/VoicePluginSessionEvent" },
                   "kind": { "const": "applied", "type": "string" },
-                  "v": { "const": 1, "type": "number" }
+                  "v": { "const": 2, "type": "number" }
                 },
                 "required": ["v", "kind", "callId", "event"],
                 "type": "object"
@@ -5226,7 +5316,7 @@
                     "type": "string"
                   },
                   "kind": { "const": "notApplied", "type": "string" },
-                  "v": { "const": 1, "type": "number" }
+                  "v": { "const": 2, "type": "number" }
                 },
                 "required": ["v", "kind", "callId"],
                 "type": "object"
@@ -5236,7 +5326,7 @@
                 "properties": {
                   "call": { "$ref": "#/$defs/GetChatHistoryCall" },
                   "kind": { "const": "readHistory", "type": "string" },
-                  "v": { "const": 1, "type": "number" }
+                  "v": { "const": 2, "type": "number" }
                 },
                 "required": ["v", "kind", "call"],
                 "type": "object"
@@ -5246,7 +5336,7 @@
                 "properties": {
                   "call": { "$ref": "#/$defs/VoiceProfileWorkReadCall" },
                   "kind": { "const": "workRead", "type": "string" },
-                  "v": { "const": 1, "type": "number" }
+                  "v": { "const": 2, "type": "number" }
                 },
                 "required": ["v", "kind", "call"],
                 "type": "object"
@@ -5630,7 +5720,7 @@
                     "required": ["source", "id"],
                     "type": "object"
                   },
-                  "v": { "const": 1, "type": "number" }
+                  "v": { "const": 2, "type": "number" }
                 },
                 "required": ["v", "kind", "callId", "turn", "action"],
                 "type": "object"
@@ -5652,7 +5742,7 @@
                     "required": ["source", "id"],
                     "type": "object"
                   },
-                  "v": { "const": 1, "type": "number" }
+                  "v": { "const": 2, "type": "number" }
                 },
                 "required": ["v", "kind", "turn"],
                 "type": "object"
@@ -5734,7 +5824,7 @@
                       }
                     ]
                   },
-                  "v": { "const": 1, "type": "number" }
+                  "v": { "const": 2, "type": "number" }
                 },
                 "required": ["v", "kind", "callId", "request"],
                 "type": "object"
@@ -5749,7 +5839,7 @@
                   },
                   "count": { "maximum": 50, "minimum": 1, "type": "integer" },
                   "kind": { "const": "readCurrentWorkHistory", "type": "string" },
-                  "v": { "const": 1, "type": "number" }
+                  "v": { "const": 2, "type": "number" }
                 },
                 "required": ["v", "kind", "callId", "count"],
                 "type": "object"
@@ -5758,7 +5848,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "kind": { "const": "interrupt", "type": "string" },
-                  "v": { "const": 1, "type": "number" }
+                  "v": { "const": 2, "type": "number" }
                 },
                 "required": ["v", "kind"],
                 "type": "object"
@@ -5774,7 +5864,7 @@
                   "checkpoint": { "$ref": "#/$defs/VoiceSavePluginStateParams" },
                   "finish": { "$ref": "#/$defs/VoiceFinishSessionParams" },
                   "kind": { "const": "flushed", "type": "string" },
-                  "v": { "const": 1, "type": "number" }
+                  "v": { "const": 2, "type": "number" }
                 },
                 "required": ["v", "kind", "callId", "checkpoint", "finish"],
                 "type": "object"
@@ -6387,7 +6477,7 @@
                 "properties": {
                   "event": { "$ref": "#/$defs/VoicePluginSessionEvent" },
                   "kind": { "const": "event", "type": "string" },
-                  "v": { "const": 1, "type": "number" }
+                  "v": { "const": 2, "type": "number" }
                 },
                 "required": ["v", "kind", "event"],
                 "type": "object"
@@ -6422,7 +6512,7 @@
                     "required": ["utteranceId", "revision", "text", "phase", "presentation", "role"],
                     "type": "object"
                   },
-                  "v": { "const": 1, "type": "number" }
+                  "v": { "const": 2, "type": "number" }
                 },
                 "required": ["v", "kind", "session", "update"],
                 "type": "object"
@@ -6527,7 +6617,7 @@
                     "required": ["source", "id"],
                     "type": "object"
                   },
-                  "v": { "const": 1, "type": "number" }
+                  "v": { "const": 2, "type": "number" }
                 },
                 "required": ["v", "kind", "session", "turn", "step"],
                 "type": "object"
@@ -6577,7 +6667,7 @@
                     "type": "object"
                   },
                   "kind": { "const": "microphoneFinal", "type": "string" },
-                  "v": { "const": 1, "type": "number" }
+                  "v": { "const": 2, "type": "number" }
                 },
                 "required": ["v", "kind", "event"],
                 "type": "object"
@@ -6592,7 +6682,7 @@
                   },
                   "event": { "$ref": "#/$defs/VoicePluginSessionEvent" },
                   "kind": { "const": "applied", "type": "string" },
-                  "v": { "const": 1, "type": "number" }
+                  "v": { "const": 2, "type": "number" }
                 },
                 "required": ["v", "kind", "callId", "event"],
                 "type": "object"
@@ -6606,7 +6696,7 @@
                     "type": "string"
                   },
                   "kind": { "const": "notApplied", "type": "string" },
-                  "v": { "const": 1, "type": "number" }
+                  "v": { "const": 2, "type": "number" }
                 },
                 "required": ["v", "kind", "callId"],
                 "type": "object"
@@ -6616,7 +6706,7 @@
                 "properties": {
                   "call": { "$ref": "#/$defs/GetChatHistoryCall" },
                   "kind": { "const": "readHistory", "type": "string" },
-                  "v": { "const": 1, "type": "number" }
+                  "v": { "const": 2, "type": "number" }
                 },
                 "required": ["v", "kind", "call"],
                 "type": "object"
@@ -6626,7 +6716,7 @@
                 "properties": {
                   "call": { "$ref": "#/$defs/VoiceProfileWorkReadCall" },
                   "kind": { "const": "workRead", "type": "string" },
-                  "v": { "const": 1, "type": "number" }
+                  "v": { "const": 2, "type": "number" }
                 },
                 "required": ["v", "kind", "call"],
                 "type": "object"
@@ -7010,7 +7100,7 @@
                     "required": ["source", "id"],
                     "type": "object"
                   },
-                  "v": { "const": 1, "type": "number" }
+                  "v": { "const": 2, "type": "number" }
                 },
                 "required": ["v", "kind", "callId", "turn", "action"],
                 "type": "object"
@@ -7032,7 +7122,7 @@
                     "required": ["source", "id"],
                     "type": "object"
                   },
-                  "v": { "const": 1, "type": "number" }
+                  "v": { "const": 2, "type": "number" }
                 },
                 "required": ["v", "kind", "turn"],
                 "type": "object"
@@ -7114,7 +7204,7 @@
                       }
                     ]
                   },
-                  "v": { "const": 1, "type": "number" }
+                  "v": { "const": 2, "type": "number" }
                 },
                 "required": ["v", "kind", "callId", "request"],
                 "type": "object"
@@ -7129,7 +7219,7 @@
                   },
                   "count": { "maximum": 50, "minimum": 1, "type": "integer" },
                   "kind": { "const": "readCurrentWorkHistory", "type": "string" },
-                  "v": { "const": 1, "type": "number" }
+                  "v": { "const": 2, "type": "number" }
                 },
                 "required": ["v", "kind", "callId", "count"],
                 "type": "object"
@@ -7138,7 +7228,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "kind": { "const": "interrupt", "type": "string" },
-                  "v": { "const": 1, "type": "number" }
+                  "v": { "const": 2, "type": "number" }
                 },
                 "required": ["v", "kind"],
                 "type": "object"
@@ -7154,7 +7244,7 @@
                   "checkpoint": { "$ref": "#/$defs/VoiceSavePluginStateParams" },
                   "finish": { "$ref": "#/$defs/VoiceFinishSessionParams" },
                   "kind": { "const": "flushed", "type": "string" },
-                  "v": { "const": 1, "type": "number" }
+                  "v": { "const": 2, "type": "number" }
                 },
                 "required": ["v", "kind", "callId", "checkpoint", "finish"],
                 "type": "object"
@@ -10692,5 +10782,5 @@
     "Finish saved requires the bound end ID, no unresolved event gap, and matching persisted checkpoint and history acknowledgements. Timed out and failed report actual committed revisions and history sequence.",
     "Bootstrap is an internal assembly, not one wire frame. Bound metadata at 128 KiB, the C-H history page at 1 MiB, opaque state at 4 MiB, and the aggregate at their sum. Later adapters frame and authorize the history and checkpoint separately under those limits. Use the session chat history and a checkpoint throughHistorySeq no higher than historyHeadSeq."
   ],
-  "version": 1
+  "version": 2
 }

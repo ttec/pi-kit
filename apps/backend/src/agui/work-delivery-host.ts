@@ -30,7 +30,7 @@ export class WorkDeliveryHost implements OnApplicationBootstrap, OnModuleDestroy
   async onApplicationBootstrap(): Promise<void> {
     if (!this.database.ownsProfile()) return;
     try {
-      if (!this.database.db.prepare('SELECT 1 FROM work_delivery_enrollment WHERE singleton = 1').get()) {
+      if (!(await this.database.db.prepare('SELECT 1 FROM work_delivery_enrollment WHERE singleton = 1').get())) {
         try {
           lstatSync(this.continuity.path);
         } catch (error) {
@@ -69,14 +69,13 @@ export class WorkDeliveryHost implements OnApplicationBootstrap, OnModuleDestroy
       throw new WorkDeliveryRejected('REGISTER_UNAVAILABLE');
   }
 
-  ownsTarget(target: Readonly<ThreadRef>): boolean {
-    return target.instanceId === this.instances.instanceId && this.rows.get(target.threadId) !== undefined;
+  async ownsTarget(target: Readonly<ThreadRef>): Promise<boolean> {
+    return target.instanceId === this.instances.instanceId && !!(await this.rows.get(target.threadId));
   }
-
-  ownsWorkTarget(target: Readonly<ThreadRef>): boolean {
+  async ownsWorkTarget(target: Readonly<ThreadRef>): Promise<boolean> {
     if (target.instanceId !== this.instances.instanceId) return false;
-    const row = this.rows.get(target.threadId);
-    return !!row && this.meta.listWorkspaces().some(({ cwd }) => cwd === row.cwd);
+    const row = await this.rows.get(target.threadId);
+    return !!row && (await this.meta.listWorkspaces()).some(({ cwd }) => cwd === row.cwd);
   }
 
   onModuleDestroy(): void {

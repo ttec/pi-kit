@@ -53,12 +53,12 @@ export class VoiceWorkDeliveryController {
   @ApiOperation({ summary: 'Read a work proposal from the current desktop voice session' })
   @Responds(VoiceWorkProposalReplySchema)
   @Fails({ 403: 'The owning voice surface is unavailable.', 503: 'The voice session is unavailable.' })
-  proposal(
+  async proposal(
     @Req() request: Request,
     @Body({ schema: VoiceWorkProposalRequestSchema }) body: z.output<typeof VoiceWorkProposalRequestSchema>,
   ) {
     const lease = this.live.leaseLocalRuntime(request, body.handle, body.session);
-    return { proposal: this.proposals.read(lease) };
+    return { proposal: await this.proposals.read(lease) };
   }
 
   @Post('proposal-decision')

@@ -27,15 +27,17 @@ export class VoiceWorkProposals {
 
   constructor(private readonly delivery: VoiceWorkDelivery) {}
 
-  stage(lease: VoiceRuntimeLease, text: string): boolean {
+  async stage(lease: VoiceRuntimeLease, text: string): Promise<boolean> {
     try {
       lease.assertCurrent();
       const id = lease.session.sessionId;
       let slot = this.slot(lease);
-      if (slot?.approving || slot?.uncertain || this.read(lease)) return false;
+      if (slot?.approving || slot?.uncertain || (await this.read(lease))) return false;
       if (!slot && this.slots.size >= maxSurfaces) return false;
-      const target = this.delivery.selectedProposalTarget(lease.session.voiceChatRef);
-      if (!target) return false;
+      const target = await this.delivery.selectedProposalTarget(lease.session.voiceChatRef);
+      lease.assertCurrent();
+      slot = this.slot(lease);
+      if (!target || slot?.pending || slot?.approving || slot?.uncertain) return false;
       const pending = VoiceWorkProposalSchema.parse({
         requestId: randomUUID(),
         text,
@@ -54,12 +56,14 @@ export class VoiceWorkProposals {
     }
   }
 
-  read(lease: VoiceRuntimeLease): VoiceWorkProposal | null {
+  async read(lease: VoiceRuntimeLease): Promise<VoiceWorkProposal | null> {
     lease.assertCurrent();
     const slot = this.slot(lease);
     const pending = slot?.pending;
     if (!pending) return null;
-    const selected = this.delivery.selectedProposalTarget(lease.session.voiceChatRef);
+    const selected = await this.delivery.selectedProposalTarget(lease.session.voiceChatRef);
+    lease.assertCurrent();
+    if (slot?.pending !== pending) return null;
     if (
       !selected ||
       !sameWorkTarget(selected.threadRef, pending.target.threadRef) ||
@@ -78,9 +82,9 @@ export class VoiceWorkProposals {
     decision: 'approve' | 'decline',
   ): Promise<z.output<typeof VoiceWorkProposalDecisionReplySchema>> {
     signal.throwIfAborted();
-    const pending = this.read(lease);
+    const pending = await this.read(lease);
     const slot = this.slot(lease);
-    if (!slot || !pending || pending.requestId !== requestId)
+    if (!slot || !pending || slot.pending !== pending || slot.approving || pending.requestId !== requestId)
       throw new ConflictException('The original work proposal is no longer pending.');
 
     // Consume before opening the mutation path. An ambiguous outcome is status-only.
@@ -94,14 +98,14 @@ export class VoiceWorkProposals {
         lease,
         signal,
         {
-          v: 1,
+          v: 2,
           callId: randomUUID(),
           op: 'sendChatMessage',
           params: { requestId, target: 'current', text: pending.text, delivery: 'followUp' },
         },
         pending.target.threadRef,
       );
-      slot.uncertain = reply.ok ? reply.result.retry === 'blockedUnknown' : reply.error.recovery === 'checkDelivery';
+      slot.uncertain = reply.ok ? reply.result.status === 'unknown' : reply.error.recovery === 'checkDelivery';
       return { decision: 'approved', reply };
     } finally {
       slot.approving = false;

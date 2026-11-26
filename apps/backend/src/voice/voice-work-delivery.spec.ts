@@ -1,10 +1,17 @@
+vi.mock('../agui/work-delivery-host', () => ({ WorkDeliveryHost: class {} }));
+vi.mock('../agui/work-peer-delivery', () => ({
+  WorkPeerDelivery: class {},
+  WorkPeerUnsupported: class extends Error {},
+  sameWorkTarget: (a: { instanceId: string; threadId: string }, b: { instanceId: string; threadId: string }) =>
+    a.instanceId === b.instanceId && a.threadId === b.threadId,
+}));
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import type { VoiceRuntimeLease } from './voice-live.service';
 import { VoiceWorkDelivery } from './voice-work-delivery';
 
 describe('voice delivery availability', () => {
-  it('returns a definitive setup error before authority reads or enqueue when the register is not configured', async () => {
+  it('returns unavailable before authority reads or enqueue when the host is not ready', async () => {
     const assertAvailable = vi.fn();
     const receiveAndQueue = vi.fn();
     const binding = vi.fn();
@@ -21,7 +28,7 @@ describe('voice delivery availability', () => {
     const callId = randomUUID();
     expect(
       await service.send({} as VoiceRuntimeLease, new AbortController().signal, {
-        v: 1,
+        v: 2,
         callId,
         op: 'sendChatMessage',
         params: {
@@ -32,10 +39,10 @@ describe('voice delivery availability', () => {
         },
       }),
     ).toMatchObject({
-      v: 1,
+      v: 2,
       callId,
       ok: false,
-      error: { code: 'INSTANCE_UNAVAILABLE', message: expect.stringContaining('not configured'), recovery: 'none' },
+      error: { code: 'INSTANCE_UNAVAILABLE', message: expect.stringContaining('unavailable'), recovery: 'none' },
     });
     expect(assertAvailable).not.toHaveBeenCalled();
     expect(binding).not.toHaveBeenCalled();

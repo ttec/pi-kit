@@ -1157,1558 +1157,6 @@
     "valid": false
   },
   {
-    "contract": "C-L",
-    "expected": {
-      "callId": "66666666-6666-4666-8666-666666666666",
-      "kind": "workEvents",
-      "request": { "eventId": "44444444-4444-4444-8444-444444444444", "op": "presented" },
-      "v": 1
-    },
-    "input": {
-      "callId": "66666666-6666-4666-8666-666666666666",
-      "kind": "workEvents",
-      "request": { "eventId": "44444444-4444-4444-8444-444444444444", "op": "presented" },
-      "v": 1
-    },
-    "name": "profile-work-event-presented",
-    "schema": "VoiceProfileSidecarMessage",
-    "valid": true
-  },
-  {
-    "contract": "C-L",
-    "expected": {
-      "event": {
-        "eventId": "44444444-4444-4444-8444-444444444444",
-        "payload": {
-          "phase": "final",
-          "revision": 1,
-          "role": "user",
-          "text": "  Preserve the accepted text.\n",
-          "utteranceId": "66666666-6666-4666-8666-666666666666"
-        },
-        "seq": 2,
-        "session": {
-          "generation": 2,
-          "sessionId": "55555555-5555-4555-8555-555555555555",
-          "voiceChatRef": {
-            "instanceId": "11111111-1111-4111-8111-111111111111",
-            "voiceChatId": "22222222-2222-4222-8222-222222222222"
-          }
-        },
-        "type": "transcriptUpdated",
-        "v": 1
-      },
-      "kind": "microphoneFinal",
-      "v": 1
-    },
-    "input": {
-      "event": {
-        "eventId": "44444444-4444-4444-8444-444444444444",
-        "payload": {
-          "phase": "final",
-          "revision": 1,
-          "role": "user",
-          "text": "  Preserve the accepted text.\n",
-          "utteranceId": "66666666-6666-4666-8666-666666666666"
-        },
-        "seq": 2,
-        "session": {
-          "generation": 2,
-          "sessionId": "55555555-5555-4555-8555-555555555555",
-          "voiceChatRef": {
-            "instanceId": "11111111-1111-4111-8111-111111111111",
-            "voiceChatId": "22222222-2222-4222-8222-222222222222"
-          }
-        },
-        "type": "transcriptUpdated",
-        "v": 1
-      },
-      "kind": "microphoneFinal",
-      "v": 1
-    },
-    "name": "profile-microphone-final",
-    "schema": "VoiceProfileSidecarMessage",
-    "valid": true
-  },
-  {
-    "contract": "C-L",
-    "input": {
-      "event": {
-        "eventId": "44444444-4444-4444-8444-444444444444",
-        "payload": {
-          "inputId": "44444444-4444-4444-8444-444444444444",
-          "phase": "final",
-          "revision": 1,
-          "role": "user",
-          "text": "  Preserve the accepted text.\n",
-          "utteranceId": "66666666-6666-4666-8666-666666666666"
-        },
-        "seq": 2,
-        "session": {
-          "generation": 2,
-          "sessionId": "55555555-5555-4555-8555-555555555555",
-          "voiceChatRef": {
-            "instanceId": "11111111-1111-4111-8111-111111111111",
-            "voiceChatId": "22222222-2222-4222-8222-222222222222"
-          }
-        },
-        "type": "transcriptUpdated",
-        "v": 1
-      },
-      "kind": "microphoneFinal",
-      "v": 1
-    },
-    "name": "profile-microphone-final-rejects-typed-echo",
-    "schema": "VoiceProfileSidecarMessage",
-    "valid": false
-  },
-  {
-    "contract": "C-L",
-    "expected": {
-      "context": [{ "role": "user", "text": "Tell me which environment the build needs." }],
-      "event": {
-        "accepted": false,
-        "eventId": "44444444-4444-4444-8444-444444444444",
-        "feedback": {
-          "questions": [
-            {
-              "number": 2,
-              "options": ["test", "staging"],
-              "pending": true,
-              "questionId": "66666666-6666-4666-8666-666666666666",
-              "text": "Which environment?"
-            }
-          ],
-          "status": "inputNeeded",
-          "threadRef": { "instanceId": "11111111-1111-4111-8111-111111111111", "threadId": "work-origin" },
-          "title": "Build"
-        },
-        "presented": false,
-        "sequence": 1
-      },
-      "kind": "workEvent",
-      "v": 1
-    },
-    "input": {
-      "context": [{ "role": "user", "text": "Tell me which environment the build needs." }],
-      "event": {
-        "accepted": false,
-        "eventId": "44444444-4444-4444-8444-444444444444",
-        "feedback": {
-          "questions": [
-            {
-              "number": 2,
-              "options": ["test", "staging"],
-              "pending": true,
-              "questionId": "66666666-6666-4666-8666-666666666666",
-              "text": "Which environment?"
-            }
-          ],
-          "status": "inputNeeded",
-          "threadRef": { "instanceId": "11111111-1111-4111-8111-111111111111", "threadId": "work-origin" },
-          "title": "Build"
-        },
-        "presented": false,
-        "sequence": 1
-      },
-      "kind": "workEvent",
-      "v": 1
-    },
-    "name": "profile-work-event",
-    "schema": "VoiceProfileHostMessage",
-    "valid": true
-  },
-  {
-    "contract": "C-L",
-    "input": {
-      "context": [{ "role": "user", "text": "Tell me which environment the build needs." }],
-      "event": {
-        "accepted": false,
-        "eventId": "44444444-4444-4444-8444-444444444444",
-        "feedback": {
-          "questions": [
-            {
-              "number": 2,
-              "options": ["test", "staging"],
-              "pending": true,
-              "questionId": "66666666-6666-4666-8666-666666666666",
-              "text": "Which environment?"
-            },
-            {
-              "number": 2,
-              "options": ["test", "staging"],
-              "pending": true,
-              "questionId": "66666666-6666-4666-8666-666666666666",
-              "text": "Which environment?"
-            },
-            {
-              "number": 2,
-              "options": ["test", "staging"],
-              "pending": true,
-              "questionId": "66666666-6666-4666-8666-666666666666",
-              "text": "Which environment?"
-            },
-            {
-              "number": 2,
-              "options": ["test", "staging"],
-              "pending": true,
-              "questionId": "66666666-6666-4666-8666-666666666666",
-              "text": "Which environment?"
-            },
-            {
-              "number": 2,
-              "options": ["test", "staging"],
-              "pending": true,
-              "questionId": "66666666-6666-4666-8666-666666666666",
-              "text": "Which environment?"
-            }
-          ],
-          "status": "inputNeeded",
-          "threadRef": { "instanceId": "11111111-1111-4111-8111-111111111111", "threadId": "work-origin" },
-          "title": "Build"
-        },
-        "presented": false,
-        "sequence": 1
-      },
-      "kind": "workEvent",
-      "v": 1
-    },
-    "name": "profile-work-event-rejects-unbounded-questions",
-    "schema": "VoiceProfileHostMessage",
-    "valid": false
-  },
-  {
-    "contract": "C-L",
-    "expected": {
-      "call": {
-        "callId": "33333333-3333-4333-8333-333333333333",
-        "op": "findChats",
-        "params": { "query": "Build", "scope": "allProjects", "type": "work" },
-        "v": 1
-      },
-      "kind": "workRead",
-      "v": 1
-    },
-    "input": {
-      "call": {
-        "callId": "33333333-3333-4333-8333-333333333333",
-        "op": "findChats",
-        "params": { "query": "Build", "scope": "allProjects", "type": "work" },
-        "v": 1
-      },
-      "kind": "workRead",
-      "v": 1
-    },
-    "name": "profile-work-search",
-    "schema": "VoiceProfileSidecarMessage",
-    "valid": true
-  },
-  {
-    "contract": "C-L",
-    "input": {
-      "call": {
-        "callId": "33333333-3333-4333-8333-333333333333",
-        "op": "findChats",
-        "params": { "query": "Build", "scope": "allProjects", "type": "voice" },
-        "v": 1
-      },
-      "kind": "workRead",
-      "v": 1
-    },
-    "name": "profile-work-search-rejects-voice-thread-scope",
-    "schema": "VoiceProfileSidecarMessage",
-    "valid": false
-  },
-  {
-    "contract": "C-L",
-    "input": {
-      "call": {
-        "callId": "33333333-3333-4333-8333-333333333333",
-        "op": "setCurrentChat",
-        "params": { "threadRef": { "instanceId": "11111111-1111-4111-8111-111111111111", "threadId": "work" } },
-        "v": 1
-      },
-      "kind": "workRead",
-      "v": 1
-    },
-    "name": "profile-work-read-rejects-select",
-    "schema": "VoiceProfileSidecarMessage",
-    "valid": false
-  },
-  {
-    "contract": "C-L",
-    "expected": {
-      "kind": "workReadReply",
-      "reply": {
-        "callId": "33333333-3333-4333-8333-333333333333",
-        "ok": true,
-        "result": { "items": [{ "instanceId": "11111111-1111-4111-8111-111111111111", "name": "Laptop" }] },
-        "v": 1
-      },
-      "v": 1
-    },
-    "input": {
-      "kind": "workReadReply",
-      "reply": {
-        "callId": "33333333-3333-4333-8333-333333333333",
-        "ok": true,
-        "result": { "items": [{ "instanceId": "11111111-1111-4111-8111-111111111111", "name": "Laptop" }] },
-        "v": 1
-      },
-      "v": 1
-    },
-    "name": "profile-work-read-reply",
-    "schema": "VoiceProfileHostMessage",
-    "valid": true
-  },
-  {
-    "contract": "C-L",
-    "input": {
-      "kind": "workReadReply",
-      "reply": {
-        "ok": true,
-        "result": { "items": [{ "instanceId": "11111111-1111-4111-8111-111111111111", "name": "Laptop" }] },
-        "v": 1
-      },
-      "v": 1
-    },
-    "name": "profile-work-read-reply-requires-correlation-id",
-    "schema": "VoiceProfileHostMessage",
-    "valid": false
-  },
-  {
-    "contract": "C-L",
-    "expected": {
-      "callId": "33333333-3333-4333-8333-333333333333",
-      "count": 10,
-      "kind": "readCurrentWorkHistory",
-      "v": 1
-    },
-    "input": {
-      "callId": "33333333-3333-4333-8333-333333333333",
-      "count": 10,
-      "kind": "readCurrentWorkHistory",
-      "v": 1
-    },
-    "name": "profile-selected-work-history",
-    "schema": "VoiceProfileSidecarMessage",
-    "valid": true
-  },
-  {
-    "contract": "C-L",
-    "input": {
-      "callId": "33333333-3333-4333-8333-333333333333",
-      "count": 10,
-      "kind": "readCurrentWorkHistory",
-      "threadId": "model-chosen",
-      "v": 1
-    },
-    "name": "profile-selected-work-history-rejects-model-target",
-    "schema": "VoiceProfileSidecarMessage",
-    "valid": false
-  },
-  {
-    "contract": "C-L",
-    "input": {
-      "callId": "33333333-3333-4333-8333-333333333333",
-      "count": 51,
-      "kind": "readCurrentWorkHistory",
-      "v": 1
-    },
-    "name": "profile-selected-work-history-page-limit",
-    "schema": "VoiceProfileSidecarMessage",
-    "valid": false
-  },
-  {
-    "contract": "C-L",
-    "expected": {
-      "callId": "33333333-3333-4333-8333-333333333333",
-      "op": "startSession",
-      "params": {
-        "startId": "66666666-6666-4666-8666-666666666666",
-        "surfaceId": "desktop-window",
-        "takeover": { "token": "fixture-token" },
-        "voiceChatRef": {
-          "instanceId": "11111111-1111-4111-8111-111111111111",
-          "voiceChatId": "22222222-2222-4222-8222-222222222222"
-        }
-      },
-      "v": 1
-    },
-    "input": {
-      "callId": "33333333-3333-4333-8333-333333333333",
-      "op": "startSession",
-      "params": {
-        "startId": "66666666-6666-4666-8666-666666666666",
-        "surfaceId": "desktop-window",
-        "takeover": { "token": "fixture-token" },
-        "voiceChatRef": {
-          "instanceId": "11111111-1111-4111-8111-111111111111",
-          "voiceChatId": "22222222-2222-4222-8222-222222222222"
-        }
-      },
-      "v": 1
-    },
-    "name": "start-confirms-observed-takeover",
-    "schema": "VoiceStartSessionCall",
-    "valid": true
-  },
-  {
-    "contract": "C-L",
-    "expected": {
-      "expiresAt": "2026-11-09T12:00:00.000Z",
-      "session": {
-        "generation": 2,
-        "sessionId": "55555555-5555-4555-8555-555555555555",
-        "voiceChatRef": {
-          "instanceId": "11111111-1111-4111-8111-111111111111",
-          "voiceChatId": "22222222-2222-4222-8222-222222222222"
-        }
-      },
-      "startId": "66666666-6666-4666-8666-666666666666",
-      "statusRevision": 3,
-      "surfaceId": "desktop-window"
-    },
-    "input": {
-      "expiresAt": "2026-11-09T12:00:00.000Z",
-      "session": {
-        "generation": 2,
-        "sessionId": "55555555-5555-4555-8555-555555555555",
-        "voiceChatRef": {
-          "instanceId": "11111111-1111-4111-8111-111111111111",
-          "voiceChatId": "22222222-2222-4222-8222-222222222222"
-        }
-      },
-      "startId": "66666666-6666-4666-8666-666666666666",
-      "statusRevision": 3,
-      "surfaceId": "desktop-window"
-    },
-    "name": "takeover-binding-pins-exact-status-revision",
-    "schema": "VoiceTakeoverBinding",
-    "valid": true
-  },
-  {
-    "contract": "C-L",
-    "input": {
-      "expiresAt": "2026-11-09T12:00:00.000Z",
-      "session": {
-        "generation": 2,
-        "sessionId": "55555555-5555-4555-8555-555555555555",
-        "voiceChatRef": {
-          "instanceId": "11111111-1111-4111-8111-111111111111",
-          "voiceChatId": "22222222-2222-4222-8222-222222222222"
-        }
-      },
-      "startId": "66666666-6666-4666-8666-666666666666",
-      "statusRevision": 3
-    },
-    "name": "takeover-binding-requires-requesting-surface",
-    "schema": "VoiceTakeoverBinding",
-    "valid": false
-  },
-  {
-    "contract": "C-L",
-    "expected": {
-      "callId": "33333333-3333-4333-8333-333333333333",
-      "error": {
-        "code": "SESSION_CONFLICT",
-        "context": {
-          "current": {
-            "session": {
-              "generation": 2,
-              "sessionId": "55555555-5555-4555-8555-555555555555",
-              "voiceChatRef": {
-                "instanceId": "11111111-1111-4111-8111-111111111111",
-                "voiceChatId": "22222222-2222-4222-8222-222222222222"
-              }
-            },
-            "state": "connected",
-            "statusRevision": 3
-          },
-          "kind": "sessionConflict",
-          "takeover": { "expiresAt": "2026-11-09T12:00:00.000Z", "token": "fixture-token" }
-        },
-        "message": "Confirm takeover.",
-        "recovery": "refreshSession"
-      },
-      "ok": false,
-      "v": 1
-    },
-    "input": {
-      "callId": "33333333-3333-4333-8333-333333333333",
-      "error": {
-        "code": "SESSION_CONFLICT",
-        "context": {
-          "current": {
-            "session": {
-              "generation": 2,
-              "sessionId": "55555555-5555-4555-8555-555555555555",
-              "voiceChatRef": {
-                "instanceId": "11111111-1111-4111-8111-111111111111",
-                "voiceChatId": "22222222-2222-4222-8222-222222222222"
-              }
-            },
-            "state": "connected",
-            "statusRevision": 3
-          },
-          "kind": "sessionConflict",
-          "takeover": { "expiresAt": "2026-11-09T12:00:00.000Z", "token": "fixture-token" }
-        },
-        "message": "Confirm takeover.",
-        "recovery": "refreshSession"
-      },
-      "ok": false,
-      "v": 1
-    },
-    "name": "start-conflict-carries-observed-current-and-challenge",
-    "schema": "VoiceStartSessionReply",
-    "valid": true
-  },
-  {
-    "contract": "C-L",
-    "input": {
-      "callId": "33333333-3333-4333-8333-333333333333",
-      "error": {
-        "code": "SESSION_CONFLICT",
-        "context": {
-          "kind": "sessionConflict",
-          "takeover": { "expiresAt": "2026-11-09T12:00:00.000Z", "token": "fixture-token" }
-        },
-        "message": "Confirm takeover.",
-        "recovery": "refreshSession"
-      },
-      "ok": false,
-      "v": 1
-    },
-    "name": "start-conflict-requires-observed-current",
-    "schema": "VoiceStartSessionReply",
-    "valid": false
-  },
-  {
-    "contract": "C-L",
-    "input": {
-      "callId": "33333333-3333-4333-8333-333333333333",
-      "error": {
-        "code": "SESSION_CONFLICT",
-        "context": {
-          "current": {
-            "session": {
-              "generation": 2,
-              "sessionId": "55555555-5555-4555-8555-555555555555",
-              "voiceChatRef": {
-                "instanceId": "11111111-1111-4111-8111-111111111111",
-                "voiceChatId": "22222222-2222-4222-8222-222222222222"
-              }
-            },
-            "state": "connected",
-            "statusRevision": 3
-          },
-          "kind": "sessionConflict",
-          "takeover": { "expiresAt": "2026-11-09T12:00:00.000Z", "token": "fixture-token" }
-        },
-        "message": "Confirm takeover.",
-        "recovery": "refreshSession"
-      },
-      "ok": false,
-      "v": 1
-    },
-    "name": "checkpoint-reply-rejects-takeover-challenge",
-    "schema": "VoiceSavePluginStateReply",
-    "valid": false
-  },
-  {
-    "contract": "C-L",
-    "input": {
-      "callId": "33333333-3333-4333-8333-333333333333",
-      "error": {
-        "code": "SESSION_CONFLICT",
-        "context": {
-          "current": {
-            "session": {
-              "generation": 2,
-              "sessionId": "55555555-5555-4555-8555-555555555555",
-              "voiceChatRef": {
-                "instanceId": "11111111-1111-4111-8111-111111111111",
-                "voiceChatId": "22222222-2222-4222-8222-222222222222"
-              }
-            },
-            "state": "connected",
-            "statusRevision": 3
-          },
-          "kind": "sessionConflict",
-          "takeover": { "expiresAt": "2026-11-09T12:00:00.000Z", "token": "fixture-token" }
-        },
-        "message": "Confirm takeover.",
-        "recovery": "refreshSession"
-      },
-      "ok": false,
-      "v": 1
-    },
-    "name": "submit-text-reply-rejects-takeover-challenge",
-    "schema": "VoiceSubmitTextReply",
-    "valid": false
-  },
-  {
-    "contract": "C-L",
-    "input": {
-      "callId": "33333333-3333-4333-8333-333333333333",
-      "error": {
-        "code": "SESSION_CONFLICT",
-        "context": {
-          "current": {
-            "session": {
-              "generation": 2,
-              "sessionId": "55555555-5555-4555-8555-555555555555",
-              "voiceChatRef": {
-                "instanceId": "11111111-1111-4111-8111-111111111111",
-                "voiceChatId": "22222222-2222-4222-8222-222222222222"
-              }
-            },
-            "state": "connected",
-            "statusRevision": 3
-          },
-          "kind": "sessionConflict",
-          "takeover": { "expiresAt": "2026-11-09T12:00:00.000Z", "token": "fixture-token" }
-        },
-        "message": "Confirm takeover.",
-        "recovery": "refreshSession"
-      },
-      "ok": false,
-      "v": 1
-    },
-    "name": "end-session-reply-rejects-takeover-challenge",
-    "schema": "VoiceEndSessionReply",
-    "valid": false
-  },
-  {
-    "contract": "C-L",
-    "input": {
-      "callId": "33333333-3333-4333-8333-333333333333",
-      "error": {
-        "code": "SESSION_CONFLICT",
-        "context": {
-          "current": {
-            "session": {
-              "generation": 2,
-              "sessionId": "55555555-5555-4555-8555-555555555555",
-              "voiceChatRef": {
-                "instanceId": "11111111-1111-4111-8111-111111111111",
-                "voiceChatId": "22222222-2222-4222-8222-222222222222"
-              }
-            },
-            "state": "connected",
-            "statusRevision": 3
-          },
-          "kind": "sessionConflict",
-          "takeover": { "expiresAt": "2026-11-09T12:00:00.000Z", "token": "fixture-token" }
-        },
-        "message": "Confirm takeover.",
-        "recovery": "refreshSession"
-      },
-      "ok": false,
-      "v": 1
-    },
-    "name": "finish-reply-rejects-takeover-challenge",
-    "schema": "VoiceFinishSessionReply",
-    "valid": false
-  },
-  {
-    "contract": "C-L",
-    "expected": {
-      "callId": "33333333-3333-4333-8333-333333333333",
-      "error": {
-        "code": "REVISION_CONFLICT",
-        "context": { "currentRevision": 1, "kind": "revisionConflict" },
-        "message": "Checkpoint changed.",
-        "recovery": "none"
-      },
-      "ok": false,
-      "v": 1
-    },
-    "input": {
-      "callId": "33333333-3333-4333-8333-333333333333",
-      "error": {
-        "code": "REVISION_CONFLICT",
-        "context": { "currentRevision": 1, "kind": "revisionConflict" },
-        "message": "Checkpoint changed.",
-        "recovery": "none"
-      },
-      "ok": false,
-      "v": 1
-    },
-    "name": "checkpoint-reply-carries-current-revision-on-conflict",
-    "schema": "VoiceSavePluginStateReply",
-    "valid": true
-  },
-  {
-    "contract": "C-L",
-    "input": {
-      "callId": "33333333-3333-4333-8333-333333333333",
-      "error": {
-        "code": "REVISION_CONFLICT",
-        "context": { "currentRevision": 1, "kind": "revisionConflict" },
-        "message": "Checkpoint changed.",
-        "recovery": "none"
-      },
-      "ok": false,
-      "v": 1
-    },
-    "name": "end-session-reply-rejects-checkpoint-conflict",
-    "schema": "VoiceEndSessionReply",
-    "valid": false
-  },
-  {
-    "contract": "C-L",
-    "expected": {
-      "callId": "33333333-3333-4333-8333-333333333333",
-      "ok": true,
-      "result": {
-        "kind": "reserved",
-        "startId": "66666666-6666-4666-8666-666666666666",
-        "status": {
-          "session": {
-            "generation": 2,
-            "sessionId": "55555555-5555-4555-8555-555555555555",
-            "voiceChatRef": {
-              "instanceId": "11111111-1111-4111-8111-111111111111",
-              "voiceChatId": "22222222-2222-4222-8222-222222222222"
-            }
-          },
-          "state": "ending",
-          "statusRevision": 4
-        }
-      },
-      "v": 1
-    },
-    "input": {
-      "callId": "33333333-3333-4333-8333-333333333333",
-      "ok": true,
-      "result": {
-        "kind": "reserved",
-        "startId": "66666666-6666-4666-8666-666666666666",
-        "status": {
-          "session": {
-            "generation": 2,
-            "sessionId": "55555555-5555-4555-8555-555555555555",
-            "voiceChatRef": {
-              "instanceId": "11111111-1111-4111-8111-111111111111",
-              "voiceChatId": "22222222-2222-4222-8222-222222222222"
-            }
-          },
-          "state": "ending",
-          "statusRevision": 4
-        }
-      },
-      "v": 1
-    },
-    "name": "takeover-reservation-returns-outgoing-owner",
-    "schema": "VoiceStartSessionReply",
-    "valid": true
-  },
-  {
-    "contract": "C-L",
-    "input": {
-      "callId": "33333333-3333-4333-8333-333333333333",
-      "ok": true,
-      "result": {
-        "kind": "reserved",
-        "startId": "66666666-6666-4666-8666-666666666666",
-        "status": {
-          "session": {
-            "generation": 2,
-            "sessionId": "55555555-5555-4555-8555-555555555555",
-            "voiceChatRef": {
-              "instanceId": "11111111-1111-4111-8111-111111111111",
-              "voiceChatId": "22222222-2222-4222-8222-222222222222"
-            }
-          },
-          "state": "connected",
-          "statusRevision": 3
-        }
-      },
-      "v": 1
-    },
-    "name": "takeover-reservation-is-not-connected",
-    "schema": "VoiceStartSessionReply",
-    "valid": false
-  },
-  {
-    "contract": "C-L",
-    "expected": {
-      "callId": "33333333-3333-4333-8333-333333333333",
-      "op": "submitText",
-      "params": { "inputId": "44444444-4444-4444-8444-444444444444", "text": "  Preserve the accepted text.\n" },
-      "v": 1
-    },
-    "input": {
-      "callId": "33333333-3333-4333-8333-333333333333",
-      "op": "submitText",
-      "params": { "inputId": "44444444-4444-4444-8444-444444444444", "text": "  Preserve the accepted text.\n" },
-      "v": 1
-    },
-    "name": "submit-text-keeps-exact-content",
-    "schema": "VoiceSubmitTextCall",
-    "valid": true
-  },
-  {
-    "contract": "C-L",
-    "input": {
-      "callId": "33333333-3333-4333-8333-333333333333",
-      "op": "submitText",
-      "params": { "inputId": "44444444-4444-4444-8444-444444444444", "text": "  \t\n" },
-      "v": 1
-    },
-    "name": "submit-text-rejects-blank-content",
-    "schema": "VoiceSubmitTextCall",
-    "valid": false
-  },
-  {
-    "contract": "C-L",
-    "input": {
-      "callId": "33333333-3333-4333-8333-333333333333",
-      "op": "submitText",
-      "params": {
-        "inputId": "44444444-4444-4444-8444-444444444444",
-        "session": {
-          "generation": 2,
-          "sessionId": "55555555-5555-4555-8555-555555555555",
-          "voiceChatRef": {
-            "instanceId": "11111111-1111-4111-8111-111111111111",
-            "voiceChatId": "22222222-2222-4222-8222-222222222222"
-          }
-        },
-        "text": "  Preserve the accepted text.\n"
-      },
-      "v": 1
-    },
-    "name": "submit-text-cannot-override-bound-session",
-    "schema": "VoiceSubmitTextCall",
-    "valid": false
-  },
-  {
-    "contract": "C-L",
-    "expected": {
-      "callId": "33333333-3333-4333-8333-333333333333",
-      "ok": true,
-      "result": {
-        "historySeq": 2,
-        "inputId": "44444444-4444-4444-8444-444444444444",
-        "inputStatus": "unknown",
-        "messageId": "stored-message"
-      },
-      "v": 1
-    },
-    "input": {
-      "callId": "33333333-3333-4333-8333-333333333333",
-      "ok": true,
-      "result": {
-        "historySeq": 2,
-        "inputId": "44444444-4444-4444-8444-444444444444",
-        "inputStatus": "unknown",
-        "messageId": "stored-message"
-      },
-      "v": 1
-    },
-    "name": "input-application-unknown-with-stored-message",
-    "schema": "VoiceSubmitTextReply",
-    "valid": true
-  },
-  {
-    "contract": "C-L",
-    "expected": {
-      "eventId": "44444444-4444-4444-8444-444444444444",
-      "payload": {
-        "inputId": "44444444-4444-4444-8444-444444444444",
-        "phase": "final",
-        "revision": 1,
-        "role": "user",
-        "text": "  Preserve the accepted text.\n",
-        "utteranceId": "66666666-6666-4666-8666-666666666666"
-      },
-      "seq": 2,
-      "session": {
-        "generation": 2,
-        "sessionId": "55555555-5555-4555-8555-555555555555",
-        "voiceChatRef": {
-          "instanceId": "11111111-1111-4111-8111-111111111111",
-          "voiceChatId": "22222222-2222-4222-8222-222222222222"
-        }
-      },
-      "type": "transcriptUpdated",
-      "v": 1
-    },
-    "input": {
-      "eventId": "44444444-4444-4444-8444-444444444444",
-      "payload": {
-        "inputId": "44444444-4444-4444-8444-444444444444",
-        "phase": "final",
-        "revision": 1,
-        "role": "user",
-        "text": "  Preserve the accepted text.\n",
-        "utteranceId": "66666666-6666-4666-8666-666666666666"
-      },
-      "seq": 2,
-      "session": {
-        "generation": 2,
-        "sessionId": "55555555-5555-4555-8555-555555555555",
-        "voiceChatRef": {
-          "instanceId": "11111111-1111-4111-8111-111111111111",
-          "voiceChatId": "22222222-2222-4222-8222-222222222222"
-        }
-      },
-      "type": "transcriptUpdated",
-      "v": 1
-    },
-    "name": "plugin-echo-correlates-user-input",
-    "schema": "VoicePluginSessionEvent",
-    "valid": true
-  },
-  {
-    "contract": "C-L",
-    "input": {
-      "eventId": "44444444-4444-4444-8444-444444444444",
-      "payload": {
-        "inputId": "44444444-4444-4444-8444-444444444444",
-        "phase": "final",
-        "revision": 1,
-        "role": "assistant",
-        "text": "  Preserve the accepted text.\n",
-        "utteranceId": "66666666-6666-4666-8666-666666666666"
-      },
-      "seq": 2,
-      "session": {
-        "generation": 2,
-        "sessionId": "55555555-5555-4555-8555-555555555555",
-        "voiceChatRef": {
-          "instanceId": "11111111-1111-4111-8111-111111111111",
-          "voiceChatId": "22222222-2222-4222-8222-222222222222"
-        }
-      },
-      "type": "transcriptUpdated",
-      "v": 1
-    },
-    "name": "assistant-transcript-cannot-claim-input-echo",
-    "schema": "VoicePluginSessionEvent",
-    "valid": false
-  },
-  {
-    "contract": "C-L",
-    "input": {
-      "eventId": "44444444-4444-4444-8444-444444444444",
-      "payload": {
-        "inputId": "44444444-4444-4444-8444-444444444444",
-        "phase": "final",
-        "revision": 1,
-        "role": "user",
-        "text": "  Preserve the accepted text.\n",
-        "utteranceId": "66666666-6666-4666-8666-666666666666"
-      },
-      "seq": 0,
-      "session": {
-        "generation": 2,
-        "sessionId": "55555555-5555-4555-8555-555555555555",
-        "voiceChatRef": {
-          "instanceId": "11111111-1111-4111-8111-111111111111",
-          "voiceChatId": "22222222-2222-4222-8222-222222222222"
-        }
-      },
-      "type": "transcriptUpdated",
-      "v": 1
-    },
-    "name": "transcript-event-sequence-is-positive",
-    "schema": "VoicePluginSessionEvent",
-    "valid": false
-  },
-  {
-    "contract": "C-L",
-    "input": {
-      "eventId": "44444444-4444-4444-8444-444444444444",
-      "payload": { "state": "connected", "statusRevision": 3 },
-      "seq": 2,
-      "session": {
-        "generation": 2,
-        "sessionId": "55555555-5555-4555-8555-555555555555",
-        "voiceChatRef": {
-          "instanceId": "11111111-1111-4111-8111-111111111111",
-          "voiceChatId": "22222222-2222-4222-8222-222222222222"
-        }
-      },
-      "type": "sessionStatus",
-      "v": 1
-    },
-    "name": "plugin-cannot-emit-host-session-status",
-    "schema": "VoicePluginSessionEvent",
-    "valid": false
-  },
-  {
-    "contract": "C-L",
-    "expected": {
-      "eventId": "44444444-4444-4444-8444-444444444444",
-      "payload": {
-        "historySeq": 2,
-        "inputId": "44444444-4444-4444-8444-444444444444",
-        "messageId": "stored-message",
-        "text": "  Preserve the accepted text.\n"
-      },
-      "seq": 2,
-      "session": {
-        "generation": 2,
-        "sessionId": "55555555-5555-4555-8555-555555555555",
-        "voiceChatRef": {
-          "instanceId": "11111111-1111-4111-8111-111111111111",
-          "voiceChatId": "22222222-2222-4222-8222-222222222222"
-        }
-      },
-      "type": "textAccepted",
-      "v": 1
-    },
-    "input": {
-      "eventId": "44444444-4444-4444-8444-444444444444",
-      "payload": {
-        "historySeq": 2,
-        "inputId": "44444444-4444-4444-8444-444444444444",
-        "messageId": "stored-message",
-        "text": "  Preserve the accepted text.\n"
-      },
-      "seq": 2,
-      "session": {
-        "generation": 2,
-        "sessionId": "55555555-5555-4555-8555-555555555555",
-        "voiceChatRef": {
-          "instanceId": "11111111-1111-4111-8111-111111111111",
-          "voiceChatId": "22222222-2222-4222-8222-222222222222"
-        }
-      },
-      "type": "textAccepted",
-      "v": 1
-    },
-    "name": "host-forwards-exact-text-after-storing-it",
-    "schema": "VoiceHostSessionEvent",
-    "valid": true
-  },
-  {
-    "contract": "C-L",
-    "input": {
-      "eventId": "44444444-4444-4444-8444-444444444444",
-      "payload": { "audioGrant": "private", "state": "connected", "statusRevision": 3 },
-      "seq": 2,
-      "session": {
-        "generation": 2,
-        "sessionId": "55555555-5555-4555-8555-555555555555",
-        "voiceChatRef": {
-          "instanceId": "11111111-1111-4111-8111-111111111111",
-          "voiceChatId": "22222222-2222-4222-8222-222222222222"
-        }
-      },
-      "type": "sessionStatus",
-      "v": 1
-    },
-    "name": "host-status-excludes-audio-grants",
-    "schema": "VoiceHostSessionEvent",
-    "valid": false
-  },
-  {
-    "contract": "C-L",
-    "input": {
-      "eventId": "44444444-4444-4444-8444-444444444444",
-      "payload": { "lastActivityAt": "2026-11-09T12:00:00.000Z" },
-      "seq": 2,
-      "session": {
-        "generation": 2,
-        "sessionId": "55555555-5555-4555-8555-555555555555",
-        "voiceChatRef": {
-          "instanceId": "11111111-1111-4111-8111-111111111111",
-          "voiceChatId": "22222222-2222-4222-8222-222222222222"
-        }
-      },
-      "type": "heartbeat",
-      "v": 1
-    },
-    "name": "heartbeat-does-not-carry-activity-or-status",
-    "schema": "VoiceSessionHeartbeatEvent",
-    "valid": false
-  },
-  {
-    "contract": "C-L",
-    "expected": {
-      "callId": "33333333-3333-4333-8333-333333333333",
-      "op": "savePluginState",
-      "params": {
-        "expectedRevision": 0,
-        "formatVersion": 3,
-        "state": { "includedMessageIds": ["stored-message"] },
-        "throughHistorySeq": 2,
-        "writeId": "44444444-4444-4444-8444-444444444444"
-      },
-      "v": 1
-    },
-    "input": {
-      "callId": "33333333-3333-4333-8333-333333333333",
-      "op": "savePluginState",
-      "params": {
-        "expectedRevision": 0,
-        "formatVersion": 3,
-        "state": { "includedMessageIds": ["stored-message"] },
-        "throughHistorySeq": 2,
-        "writeId": "44444444-4444-4444-8444-444444444444"
-      },
-      "v": 1
-    },
-    "name": "checkpoint-write-uses-expected-revision-and-format-version",
-    "schema": "VoiceSavePluginStateCall",
-    "valid": true
-  },
-  {
-    "contract": "C-L",
-    "input": {
-      "callId": "33333333-3333-4333-8333-333333333333",
-      "op": "savePluginState",
-      "params": {
-        "expectedRevision": 0,
-        "formatVersion": 3,
-        "state": [],
-        "throughHistorySeq": 2,
-        "writeId": "44444444-4444-4444-8444-444444444444"
-      },
-      "v": 1
-    },
-    "name": "checkpoint-state-must-be-a-json-object",
-    "schema": "VoiceSavePluginStateCall",
-    "valid": false
-  },
-  {
-    "contract": "C-L",
-    "input": {
-      "fixedConfigHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "formatVersion": 3,
-      "persistedAt": "2026-11-09T12:00:00.000Z",
-      "pluginId": "example-plugin",
-      "revision": 1,
-      "state": { "nested": { "__proto__": 42 } },
-      "throughHistorySeq": 2
-    },
-    "name": "checkpoint-state-rejects-reserved-json-keys",
-    "schema": "VoiceCheckpoint",
-    "valid": false
-  },
-  {
-    "contract": "C-L",
-    "input": {
-      "fixedConfigHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "formatVersion": 3,
-      "persistedAt": "2026-11-09T12:00:00.000Z",
-      "pluginId": "example-plugin",
-      "revision": 0,
-      "state": { "includedMessageIds": ["stored-message"] },
-      "throughHistorySeq": 2
-    },
-    "name": "empty-revision-is-not-a-committed-checkpoint",
-    "schema": "VoiceCheckpoint",
-    "valid": false
-  },
-  {
-    "contract": "C-L",
-    "expected": {
-      "callId": "33333333-3333-4333-8333-333333333333",
-      "ok": true,
-      "result": {
-        "persistedAt": "2026-11-09T12:00:00.000Z",
-        "revision": 1,
-        "throughHistorySeq": 2,
-        "writeId": "44444444-4444-4444-8444-444444444444"
-      },
-      "v": 1
-    },
-    "input": {
-      "callId": "33333333-3333-4333-8333-333333333333",
-      "ok": true,
-      "result": {
-        "persistedAt": "2026-11-09T12:00:00.000Z",
-        "revision": 1,
-        "throughHistorySeq": 2,
-        "writeId": "44444444-4444-4444-8444-444444444444"
-      },
-      "v": 1
-    },
-    "name": "checkpoint-receipt-reflects-commit",
-    "schema": "VoiceSavePluginStateReply",
-    "valid": true
-  },
-  {
-    "contract": "C-L",
-    "expected": {
-      "callId": "33333333-3333-4333-8333-333333333333",
-      "ok": true,
-      "result": {
-        "endId": "44444444-4444-4444-8444-444444444444",
-        "endingDeadline": "2026-11-09T12:00:00.000Z",
-        "status": {
-          "session": {
-            "generation": 2,
-            "sessionId": "55555555-5555-4555-8555-555555555555",
-            "voiceChatRef": {
-              "instanceId": "11111111-1111-4111-8111-111111111111",
-              "voiceChatId": "22222222-2222-4222-8222-222222222222"
-            }
-          },
-          "state": "ending",
-          "statusRevision": 4
-        }
-      },
-      "v": 1
-    },
-    "input": {
-      "callId": "33333333-3333-4333-8333-333333333333",
-      "ok": true,
-      "result": {
-        "endId": "44444444-4444-4444-8444-444444444444",
-        "endingDeadline": "2026-11-09T12:00:00.000Z",
-        "status": {
-          "session": {
-            "generation": 2,
-            "sessionId": "55555555-5555-4555-8555-555555555555",
-            "voiceChatRef": {
-              "instanceId": "11111111-1111-4111-8111-111111111111",
-              "voiceChatId": "22222222-2222-4222-8222-222222222222"
-            }
-          },
-          "state": "ending",
-          "statusRevision": 4
-        }
-      },
-      "v": 1
-    },
-    "name": "ending-reply-carries-original-deadline",
-    "schema": "VoiceEndSessionReply",
-    "valid": true
-  },
-  {
-    "contract": "C-L",
-    "expected": {
-      "callId": "33333333-3333-4333-8333-333333333333",
-      "op": "finishSession",
-      "params": {
-        "endId": "44444444-4444-4444-8444-444444444444",
-        "finalStateRevision": 1,
-        "lastEventSeq": 8,
-        "throughHistorySeq": 2
-      },
-      "v": 1
-    },
-    "input": {
-      "callId": "33333333-3333-4333-8333-333333333333",
-      "op": "finishSession",
-      "params": {
-        "endId": "44444444-4444-4444-8444-444444444444",
-        "finalStateRevision": 1,
-        "lastEventSeq": 8,
-        "throughHistorySeq": 2
-      },
-      "v": 1
-    },
-    "name": "finish-claims-last-processed-event",
-    "schema": "VoiceFinishSessionCall",
-    "valid": true
-  },
-  {
-    "contract": "C-L",
-    "expected": {
-      "callId": "33333333-3333-4333-8333-333333333333",
-      "ok": true,
-      "result": {
-        "endId": "44444444-4444-4444-8444-444444444444",
-        "outcome": "timedOut",
-        "persistedHistorySeq": 2,
-        "persistedStateRevision": 1
-      },
-      "v": 1
-    },
-    "input": {
-      "callId": "33333333-3333-4333-8333-333333333333",
-      "ok": true,
-      "result": {
-        "endId": "44444444-4444-4444-8444-444444444444",
-        "outcome": "timedOut",
-        "persistedHistorySeq": 2,
-        "persistedStateRevision": 1
-      },
-      "v": 1
-    },
-    "name": "timed-out-finish-reports-only-confirmed-storage",
-    "schema": "VoiceFinishSessionReply",
-    "valid": true
-  },
-  {
-    "contract": "C-L",
-    "input": {
-      "callId": "33333333-3333-4333-8333-333333333333",
-      "ok": true,
-      "result": {
-        "endId": "44444444-4444-4444-8444-444444444444",
-        "outcome": "partial",
-        "persistedHistorySeq": 2,
-        "persistedStateRevision": 1
-      },
-      "v": 1
-    },
-    "name": "finish-outcome-rejects-unconfirmed-claim",
-    "schema": "VoiceFinishSessionReply",
-    "valid": false
-  },
-  {
-    "contract": "C-L",
-    "expected": {
-      "configRevision": 1,
-      "effectiveConfig": { "fixedConfig": {}, "mutableConfig": {}, "profileId": "fixture-profile" },
-      "historyHeadSeq": 2,
-      "historySnapshot": {
-        "chatRef": {
-          "instanceId": "11111111-1111-4111-8111-111111111111",
-          "type": "voice",
-          "voiceChatId": "22222222-2222-4222-8222-222222222222"
-        },
-        "items": [],
-        "snapshotId": "voice-head"
-      },
-      "session": {
-        "generation": 2,
-        "sessionId": "55555555-5555-4555-8555-555555555555",
-        "voiceChatRef": {
-          "instanceId": "11111111-1111-4111-8111-111111111111",
-          "voiceChatId": "22222222-2222-4222-8222-222222222222"
-        }
-      },
-      "state": {
-        "fixedConfigHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        "formatVersion": 3,
-        "persistedAt": "2026-11-09T12:00:00.000Z",
-        "pluginId": "example-plugin",
-        "revision": 1,
-        "state": { "includedMessageIds": ["stored-message"] },
-        "throughHistorySeq": 2
-      }
-    },
-    "input": {
-      "configRevision": 1,
-      "effectiveConfig": { "fixedConfig": {}, "mutableConfig": {}, "profileId": "fixture-profile" },
-      "historyHeadSeq": 2,
-      "historySnapshot": {
-        "chatRef": {
-          "instanceId": "11111111-1111-4111-8111-111111111111",
-          "type": "voice",
-          "voiceChatId": "22222222-2222-4222-8222-222222222222"
-        },
-        "items": [],
-        "snapshotId": "voice-head"
-      },
-      "session": {
-        "generation": 2,
-        "sessionId": "55555555-5555-4555-8555-555555555555",
-        "voiceChatRef": {
-          "instanceId": "11111111-1111-4111-8111-111111111111",
-          "voiceChatId": "22222222-2222-4222-8222-222222222222"
-        }
-      },
-      "state": {
-        "fixedConfigHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        "formatVersion": 3,
-        "persistedAt": "2026-11-09T12:00:00.000Z",
-        "pluginId": "example-plugin",
-        "revision": 1,
-        "state": { "includedMessageIds": ["stored-message"] },
-        "throughHistorySeq": 2
-      }
-    },
-    "name": "session-owned-bootstrap",
-    "schema": "VoiceSessionBootstrap",
-    "valid": true
-  },
-  {
-    "contract": "C-L",
-    "input": {
-      "configRevision": 1,
-      "effectiveConfig": { "fixedConfig": {}, "mutableConfig": {}, "profileId": "fixture-profile" },
-      "historyHeadSeq": 1,
-      "historySnapshot": {
-        "chatRef": {
-          "instanceId": "11111111-1111-4111-8111-111111111111",
-          "type": "voice",
-          "voiceChatId": "22222222-2222-4222-8222-222222222222"
-        },
-        "items": [],
-        "snapshotId": "voice-head"
-      },
-      "session": {
-        "generation": 2,
-        "sessionId": "55555555-5555-4555-8555-555555555555",
-        "voiceChatRef": {
-          "instanceId": "11111111-1111-4111-8111-111111111111",
-          "voiceChatId": "22222222-2222-4222-8222-222222222222"
-        }
-      },
-      "state": {
-        "fixedConfigHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        "formatVersion": 3,
-        "persistedAt": "2026-11-09T12:00:00.000Z",
-        "pluginId": "example-plugin",
-        "revision": 1,
-        "state": { "includedMessageIds": ["stored-message"] },
-        "throughHistorySeq": 2
-      }
-    },
-    "name": "bootstrap-checkpoint-cannot-exceed-history-head",
-    "schema": "VoiceSessionBootstrap",
-    "valid": false
-  },
-  {
-    "contract": "C-L",
-    "input": {
-      "configRevision": 1,
-      "effectiveConfig": { "fixedConfig": {}, "mutableConfig": {}, "profileId": "fixture-profile" },
-      "historyHeadSeq": 2,
-      "historySnapshot": {
-        "chatRef": { "instanceId": "11111111-1111-4111-8111-111111111111", "threadId": "work", "type": "work" },
-        "items": [],
-        "snapshotId": "voice-head"
-      },
-      "session": {
-        "generation": 2,
-        "sessionId": "55555555-5555-4555-8555-555555555555",
-        "voiceChatRef": {
-          "instanceId": "11111111-1111-4111-8111-111111111111",
-          "voiceChatId": "22222222-2222-4222-8222-222222222222"
-        }
-      },
-      "state": {
-        "fixedConfigHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        "formatVersion": 3,
-        "persistedAt": "2026-11-09T12:00:00.000Z",
-        "pluginId": "example-plugin",
-        "revision": 1,
-        "state": { "includedMessageIds": ["stored-message"] },
-        "throughHistorySeq": 2
-      }
-    },
-    "name": "bootstrap-cannot-use-work-chat-history",
-    "schema": "VoiceSessionBootstrap",
-    "valid": false
-  },
-  {
-    "contract": "C-L",
-    "expected": {
-      "category": "checkpoint",
-      "fixedConfigHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "pluginId": "example-plugin",
-      "session": {
-        "generation": 2,
-        "sessionId": "55555555-5555-4555-8555-555555555555",
-        "voiceChatRef": {
-          "instanceId": "11111111-1111-4111-8111-111111111111",
-          "voiceChatId": "22222222-2222-4222-8222-222222222222"
-        }
-      },
-      "writeId": "44444444-4444-4444-8444-444444444444"
-    },
-    "input": {
-      "category": "checkpoint",
-      "fixedConfigHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "pluginId": "example-plugin",
-      "session": {
-        "generation": 2,
-        "sessionId": "55555555-5555-4555-8555-555555555555",
-        "voiceChatRef": {
-          "instanceId": "11111111-1111-4111-8111-111111111111",
-          "voiceChatId": "22222222-2222-4222-8222-222222222222"
-        }
-      },
-      "writeId": "44444444-4444-4444-8444-444444444444"
-    },
-    "name": "ending-guard-checkpoint-names-server-admitted-write",
-    "schema": "VoiceSessionWriteGuardRequest",
-    "valid": true
-  },
-  {
-    "contract": "C-L",
-    "input": {
-      "alreadyAdmitted": true,
-      "category": "checkpoint",
-      "fixedConfigHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "pluginId": "example-plugin",
-      "session": {
-        "generation": 2,
-        "sessionId": "55555555-5555-4555-8555-555555555555",
-        "voiceChatRef": {
-          "instanceId": "11111111-1111-4111-8111-111111111111",
-          "voiceChatId": "22222222-2222-4222-8222-222222222222"
-        }
-      }
-    },
-    "name": "guard-cannot-trust-a-caller-admission-flag",
-    "schema": "VoiceSessionWriteGuardRequest",
-    "valid": false
-  },
-  {
-    "contract": "C-L",
-    "input": {
-      "allowed": true,
-      "category": "newInput",
-      "endingDeadline": "2026-11-09T12:00:00.000Z",
-      "state": "ending"
-    },
-    "name": "guard-cannot-allow-new-input-during-ending",
-    "schema": "VoiceSessionWriteGuardResult",
-    "valid": false
-  },
-  {
-    "contract": "C-L",
-    "expected": {
-      "allowed": true,
-      "category": "finish",
-      "endingDeadline": "2026-11-09T12:00:00.000Z",
-      "state": "ending"
-    },
-    "input": { "allowed": true, "category": "finish", "endingDeadline": "2026-11-09T12:00:00.000Z", "state": "ending" },
-    "name": "ending-guard-result-carries-deadline",
-    "schema": "VoiceSessionWriteGuardResult",
-    "valid": true
-  },
-  {
-    "contract": "C-L",
-    "input": { "leaseUntil": "2026-11-09T12:00:00.000Z", "state": "starting" },
-    "name": "starting-timing-requires-deadline",
-    "schema": "VoiceSessionTiming",
-    "valid": false
-  },
-  {
-    "contract": "C-L",
-    "expected": {
-      "endId": "44444444-4444-4444-8444-444444444444",
-      "endingDeadline": "2026-11-09T12:00:00.000Z",
-      "replacementStartId": "66666666-6666-4666-8666-666666666666",
-      "state": "ending"
-    },
-    "input": {
-      "endId": "44444444-4444-4444-8444-444444444444",
-      "endingDeadline": "2026-11-09T12:00:00.000Z",
-      "replacementStartId": "66666666-6666-4666-8666-666666666666",
-      "state": "ending"
-    },
-    "name": "ending-timing-pins-replacement-start",
-    "schema": "VoiceSessionTiming",
-    "valid": true
-  },
-  {
-    "contract": "C-L",
-    "input": {
-      "audioHealth": { "lastFrameAt": "2026-11-09T12:00:00.000Z", "state": "healthy" },
-      "control": {},
-      "conversation": { "lastFrameAt": "2026-11-09T12:00:00.000Z" }
-    },
-    "name": "audio-frame-time-is-not-conversation-activity",
-    "schema": "VoiceSessionActivity",
-    "valid": false
-  },
-  {
     "contract": "C-A",
     "expected": { "kind": "playbackEnd", "sampleOffset": "1440", "sequence": 3, "streamEpoch": 0, "version": 1 },
     "input": { "kind": "playbackEnd", "sampleOffset": "1440", "sequence": 3, "streamEpoch": 0, "version": 1 },
@@ -5659,6 +4107,1558 @@
     },
     "name": "deliveryBlankRejected",
     "schema": "SendChatMessageCall",
+    "valid": false
+  },
+  {
+    "contract": "C-L",
+    "expected": {
+      "callId": "66666666-6666-4666-8666-666666666666",
+      "kind": "workEvents",
+      "request": { "eventId": "44444444-4444-4444-8444-444444444444", "op": "presented" },
+      "v": 2
+    },
+    "input": {
+      "callId": "66666666-6666-4666-8666-666666666666",
+      "kind": "workEvents",
+      "request": { "eventId": "44444444-4444-4444-8444-444444444444", "op": "presented" },
+      "v": 2
+    },
+    "name": "profile-work-event-presented",
+    "schema": "VoiceProfileSidecarMessage",
+    "valid": true
+  },
+  {
+    "contract": "C-L",
+    "expected": {
+      "event": {
+        "eventId": "44444444-4444-4444-8444-444444444444",
+        "payload": {
+          "phase": "final",
+          "revision": 1,
+          "role": "user",
+          "text": "  Preserve the accepted text.\n",
+          "utteranceId": "66666666-6666-4666-8666-666666666666"
+        },
+        "seq": 2,
+        "session": {
+          "generation": 2,
+          "sessionId": "55555555-5555-4555-8555-555555555555",
+          "voiceChatRef": {
+            "instanceId": "11111111-1111-4111-8111-111111111111",
+            "voiceChatId": "22222222-2222-4222-8222-222222222222"
+          }
+        },
+        "type": "transcriptUpdated",
+        "v": 1
+      },
+      "kind": "microphoneFinal",
+      "v": 2
+    },
+    "input": {
+      "event": {
+        "eventId": "44444444-4444-4444-8444-444444444444",
+        "payload": {
+          "phase": "final",
+          "revision": 1,
+          "role": "user",
+          "text": "  Preserve the accepted text.\n",
+          "utteranceId": "66666666-6666-4666-8666-666666666666"
+        },
+        "seq": 2,
+        "session": {
+          "generation": 2,
+          "sessionId": "55555555-5555-4555-8555-555555555555",
+          "voiceChatRef": {
+            "instanceId": "11111111-1111-4111-8111-111111111111",
+            "voiceChatId": "22222222-2222-4222-8222-222222222222"
+          }
+        },
+        "type": "transcriptUpdated",
+        "v": 1
+      },
+      "kind": "microphoneFinal",
+      "v": 2
+    },
+    "name": "profile-microphone-final",
+    "schema": "VoiceProfileSidecarMessage",
+    "valid": true
+  },
+  {
+    "contract": "C-L",
+    "input": {
+      "event": {
+        "eventId": "44444444-4444-4444-8444-444444444444",
+        "payload": {
+          "inputId": "44444444-4444-4444-8444-444444444444",
+          "phase": "final",
+          "revision": 1,
+          "role": "user",
+          "text": "  Preserve the accepted text.\n",
+          "utteranceId": "66666666-6666-4666-8666-666666666666"
+        },
+        "seq": 2,
+        "session": {
+          "generation": 2,
+          "sessionId": "55555555-5555-4555-8555-555555555555",
+          "voiceChatRef": {
+            "instanceId": "11111111-1111-4111-8111-111111111111",
+            "voiceChatId": "22222222-2222-4222-8222-222222222222"
+          }
+        },
+        "type": "transcriptUpdated",
+        "v": 1
+      },
+      "kind": "microphoneFinal",
+      "v": 2
+    },
+    "name": "profile-microphone-final-rejects-typed-echo",
+    "schema": "VoiceProfileSidecarMessage",
+    "valid": false
+  },
+  {
+    "contract": "C-L",
+    "expected": {
+      "context": [{ "role": "user", "text": "Tell me which environment the build needs." }],
+      "event": {
+        "accepted": false,
+        "eventId": "44444444-4444-4444-8444-444444444444",
+        "feedback": {
+          "questions": [
+            {
+              "number": 2,
+              "options": ["test", "staging"],
+              "pending": true,
+              "questionId": "66666666-6666-4666-8666-666666666666",
+              "text": "Which environment?"
+            }
+          ],
+          "status": "inputNeeded",
+          "threadRef": { "instanceId": "11111111-1111-4111-8111-111111111111", "threadId": "work-origin" },
+          "title": "Build"
+        },
+        "presented": false,
+        "sequence": 1
+      },
+      "kind": "workEvent",
+      "v": 2
+    },
+    "input": {
+      "context": [{ "role": "user", "text": "Tell me which environment the build needs." }],
+      "event": {
+        "accepted": false,
+        "eventId": "44444444-4444-4444-8444-444444444444",
+        "feedback": {
+          "questions": [
+            {
+              "number": 2,
+              "options": ["test", "staging"],
+              "pending": true,
+              "questionId": "66666666-6666-4666-8666-666666666666",
+              "text": "Which environment?"
+            }
+          ],
+          "status": "inputNeeded",
+          "threadRef": { "instanceId": "11111111-1111-4111-8111-111111111111", "threadId": "work-origin" },
+          "title": "Build"
+        },
+        "presented": false,
+        "sequence": 1
+      },
+      "kind": "workEvent",
+      "v": 2
+    },
+    "name": "profile-work-event",
+    "schema": "VoiceProfileHostMessage",
+    "valid": true
+  },
+  {
+    "contract": "C-L",
+    "input": {
+      "context": [{ "role": "user", "text": "Tell me which environment the build needs." }],
+      "event": {
+        "accepted": false,
+        "eventId": "44444444-4444-4444-8444-444444444444",
+        "feedback": {
+          "questions": [
+            {
+              "number": 2,
+              "options": ["test", "staging"],
+              "pending": true,
+              "questionId": "66666666-6666-4666-8666-666666666666",
+              "text": "Which environment?"
+            },
+            {
+              "number": 2,
+              "options": ["test", "staging"],
+              "pending": true,
+              "questionId": "66666666-6666-4666-8666-666666666666",
+              "text": "Which environment?"
+            },
+            {
+              "number": 2,
+              "options": ["test", "staging"],
+              "pending": true,
+              "questionId": "66666666-6666-4666-8666-666666666666",
+              "text": "Which environment?"
+            },
+            {
+              "number": 2,
+              "options": ["test", "staging"],
+              "pending": true,
+              "questionId": "66666666-6666-4666-8666-666666666666",
+              "text": "Which environment?"
+            },
+            {
+              "number": 2,
+              "options": ["test", "staging"],
+              "pending": true,
+              "questionId": "66666666-6666-4666-8666-666666666666",
+              "text": "Which environment?"
+            }
+          ],
+          "status": "inputNeeded",
+          "threadRef": { "instanceId": "11111111-1111-4111-8111-111111111111", "threadId": "work-origin" },
+          "title": "Build"
+        },
+        "presented": false,
+        "sequence": 1
+      },
+      "kind": "workEvent",
+      "v": 2
+    },
+    "name": "profile-work-event-rejects-unbounded-questions",
+    "schema": "VoiceProfileHostMessage",
+    "valid": false
+  },
+  {
+    "contract": "C-L",
+    "expected": {
+      "call": {
+        "callId": "33333333-3333-4333-8333-333333333333",
+        "op": "findChats",
+        "params": { "query": "Build", "scope": "allProjects", "type": "work" },
+        "v": 1
+      },
+      "kind": "workRead",
+      "v": 2
+    },
+    "input": {
+      "call": {
+        "callId": "33333333-3333-4333-8333-333333333333",
+        "op": "findChats",
+        "params": { "query": "Build", "scope": "allProjects", "type": "work" },
+        "v": 1
+      },
+      "kind": "workRead",
+      "v": 2
+    },
+    "name": "profile-work-search",
+    "schema": "VoiceProfileSidecarMessage",
+    "valid": true
+  },
+  {
+    "contract": "C-L",
+    "input": {
+      "call": {
+        "callId": "33333333-3333-4333-8333-333333333333",
+        "op": "findChats",
+        "params": { "query": "Build", "scope": "allProjects", "type": "voice" },
+        "v": 1
+      },
+      "kind": "workRead",
+      "v": 2
+    },
+    "name": "profile-work-search-rejects-voice-thread-scope",
+    "schema": "VoiceProfileSidecarMessage",
+    "valid": false
+  },
+  {
+    "contract": "C-L",
+    "input": {
+      "call": {
+        "callId": "33333333-3333-4333-8333-333333333333",
+        "op": "setCurrentChat",
+        "params": { "threadRef": { "instanceId": "11111111-1111-4111-8111-111111111111", "threadId": "work" } },
+        "v": 1
+      },
+      "kind": "workRead",
+      "v": 2
+    },
+    "name": "profile-work-read-rejects-select",
+    "schema": "VoiceProfileSidecarMessage",
+    "valid": false
+  },
+  {
+    "contract": "C-L",
+    "expected": {
+      "kind": "workReadReply",
+      "reply": {
+        "callId": "33333333-3333-4333-8333-333333333333",
+        "ok": true,
+        "result": { "items": [{ "instanceId": "11111111-1111-4111-8111-111111111111", "name": "Laptop" }] },
+        "v": 1
+      },
+      "v": 2
+    },
+    "input": {
+      "kind": "workReadReply",
+      "reply": {
+        "callId": "33333333-3333-4333-8333-333333333333",
+        "ok": true,
+        "result": { "items": [{ "instanceId": "11111111-1111-4111-8111-111111111111", "name": "Laptop" }] },
+        "v": 1
+      },
+      "v": 2
+    },
+    "name": "profile-work-read-reply",
+    "schema": "VoiceProfileHostMessage",
+    "valid": true
+  },
+  {
+    "contract": "C-L",
+    "input": {
+      "kind": "workReadReply",
+      "reply": {
+        "ok": true,
+        "result": { "items": [{ "instanceId": "11111111-1111-4111-8111-111111111111", "name": "Laptop" }] },
+        "v": 1
+      },
+      "v": 2
+    },
+    "name": "profile-work-read-reply-requires-correlation-id",
+    "schema": "VoiceProfileHostMessage",
+    "valid": false
+  },
+  {
+    "contract": "C-L",
+    "expected": {
+      "callId": "33333333-3333-4333-8333-333333333333",
+      "count": 10,
+      "kind": "readCurrentWorkHistory",
+      "v": 2
+    },
+    "input": {
+      "callId": "33333333-3333-4333-8333-333333333333",
+      "count": 10,
+      "kind": "readCurrentWorkHistory",
+      "v": 2
+    },
+    "name": "profile-selected-work-history",
+    "schema": "VoiceProfileSidecarMessage",
+    "valid": true
+  },
+  {
+    "contract": "C-L",
+    "input": {
+      "callId": "33333333-3333-4333-8333-333333333333",
+      "count": 10,
+      "kind": "readCurrentWorkHistory",
+      "threadId": "model-chosen",
+      "v": 2
+    },
+    "name": "profile-selected-work-history-rejects-model-target",
+    "schema": "VoiceProfileSidecarMessage",
+    "valid": false
+  },
+  {
+    "contract": "C-L",
+    "input": {
+      "callId": "33333333-3333-4333-8333-333333333333",
+      "count": 51,
+      "kind": "readCurrentWorkHistory",
+      "v": 2
+    },
+    "name": "profile-selected-work-history-page-limit",
+    "schema": "VoiceProfileSidecarMessage",
+    "valid": false
+  },
+  {
+    "contract": "C-L",
+    "expected": {
+      "callId": "33333333-3333-4333-8333-333333333333",
+      "op": "startSession",
+      "params": {
+        "startId": "66666666-6666-4666-8666-666666666666",
+        "surfaceId": "desktop-window",
+        "takeover": { "token": "fixture-token" },
+        "voiceChatRef": {
+          "instanceId": "11111111-1111-4111-8111-111111111111",
+          "voiceChatId": "22222222-2222-4222-8222-222222222222"
+        }
+      },
+      "v": 1
+    },
+    "input": {
+      "callId": "33333333-3333-4333-8333-333333333333",
+      "op": "startSession",
+      "params": {
+        "startId": "66666666-6666-4666-8666-666666666666",
+        "surfaceId": "desktop-window",
+        "takeover": { "token": "fixture-token" },
+        "voiceChatRef": {
+          "instanceId": "11111111-1111-4111-8111-111111111111",
+          "voiceChatId": "22222222-2222-4222-8222-222222222222"
+        }
+      },
+      "v": 1
+    },
+    "name": "start-confirms-observed-takeover",
+    "schema": "VoiceStartSessionCall",
+    "valid": true
+  },
+  {
+    "contract": "C-L",
+    "expected": {
+      "expiresAt": "2026-11-09T12:00:00.000Z",
+      "session": {
+        "generation": 2,
+        "sessionId": "55555555-5555-4555-8555-555555555555",
+        "voiceChatRef": {
+          "instanceId": "11111111-1111-4111-8111-111111111111",
+          "voiceChatId": "22222222-2222-4222-8222-222222222222"
+        }
+      },
+      "startId": "66666666-6666-4666-8666-666666666666",
+      "statusRevision": 3,
+      "surfaceId": "desktop-window"
+    },
+    "input": {
+      "expiresAt": "2026-11-09T12:00:00.000Z",
+      "session": {
+        "generation": 2,
+        "sessionId": "55555555-5555-4555-8555-555555555555",
+        "voiceChatRef": {
+          "instanceId": "11111111-1111-4111-8111-111111111111",
+          "voiceChatId": "22222222-2222-4222-8222-222222222222"
+        }
+      },
+      "startId": "66666666-6666-4666-8666-666666666666",
+      "statusRevision": 3,
+      "surfaceId": "desktop-window"
+    },
+    "name": "takeover-binding-pins-exact-status-revision",
+    "schema": "VoiceTakeoverBinding",
+    "valid": true
+  },
+  {
+    "contract": "C-L",
+    "input": {
+      "expiresAt": "2026-11-09T12:00:00.000Z",
+      "session": {
+        "generation": 2,
+        "sessionId": "55555555-5555-4555-8555-555555555555",
+        "voiceChatRef": {
+          "instanceId": "11111111-1111-4111-8111-111111111111",
+          "voiceChatId": "22222222-2222-4222-8222-222222222222"
+        }
+      },
+      "startId": "66666666-6666-4666-8666-666666666666",
+      "statusRevision": 3
+    },
+    "name": "takeover-binding-requires-requesting-surface",
+    "schema": "VoiceTakeoverBinding",
+    "valid": false
+  },
+  {
+    "contract": "C-L",
+    "expected": {
+      "callId": "33333333-3333-4333-8333-333333333333",
+      "error": {
+        "code": "SESSION_CONFLICT",
+        "context": {
+          "current": {
+            "session": {
+              "generation": 2,
+              "sessionId": "55555555-5555-4555-8555-555555555555",
+              "voiceChatRef": {
+                "instanceId": "11111111-1111-4111-8111-111111111111",
+                "voiceChatId": "22222222-2222-4222-8222-222222222222"
+              }
+            },
+            "state": "connected",
+            "statusRevision": 3
+          },
+          "kind": "sessionConflict",
+          "takeover": { "expiresAt": "2026-11-09T12:00:00.000Z", "token": "fixture-token" }
+        },
+        "message": "Confirm takeover.",
+        "recovery": "refreshSession"
+      },
+      "ok": false,
+      "v": 1
+    },
+    "input": {
+      "callId": "33333333-3333-4333-8333-333333333333",
+      "error": {
+        "code": "SESSION_CONFLICT",
+        "context": {
+          "current": {
+            "session": {
+              "generation": 2,
+              "sessionId": "55555555-5555-4555-8555-555555555555",
+              "voiceChatRef": {
+                "instanceId": "11111111-1111-4111-8111-111111111111",
+                "voiceChatId": "22222222-2222-4222-8222-222222222222"
+              }
+            },
+            "state": "connected",
+            "statusRevision": 3
+          },
+          "kind": "sessionConflict",
+          "takeover": { "expiresAt": "2026-11-09T12:00:00.000Z", "token": "fixture-token" }
+        },
+        "message": "Confirm takeover.",
+        "recovery": "refreshSession"
+      },
+      "ok": false,
+      "v": 1
+    },
+    "name": "start-conflict-carries-observed-current-and-challenge",
+    "schema": "VoiceStartSessionReply",
+    "valid": true
+  },
+  {
+    "contract": "C-L",
+    "input": {
+      "callId": "33333333-3333-4333-8333-333333333333",
+      "error": {
+        "code": "SESSION_CONFLICT",
+        "context": {
+          "kind": "sessionConflict",
+          "takeover": { "expiresAt": "2026-11-09T12:00:00.000Z", "token": "fixture-token" }
+        },
+        "message": "Confirm takeover.",
+        "recovery": "refreshSession"
+      },
+      "ok": false,
+      "v": 1
+    },
+    "name": "start-conflict-requires-observed-current",
+    "schema": "VoiceStartSessionReply",
+    "valid": false
+  },
+  {
+    "contract": "C-L",
+    "input": {
+      "callId": "33333333-3333-4333-8333-333333333333",
+      "error": {
+        "code": "SESSION_CONFLICT",
+        "context": {
+          "current": {
+            "session": {
+              "generation": 2,
+              "sessionId": "55555555-5555-4555-8555-555555555555",
+              "voiceChatRef": {
+                "instanceId": "11111111-1111-4111-8111-111111111111",
+                "voiceChatId": "22222222-2222-4222-8222-222222222222"
+              }
+            },
+            "state": "connected",
+            "statusRevision": 3
+          },
+          "kind": "sessionConflict",
+          "takeover": { "expiresAt": "2026-11-09T12:00:00.000Z", "token": "fixture-token" }
+        },
+        "message": "Confirm takeover.",
+        "recovery": "refreshSession"
+      },
+      "ok": false,
+      "v": 1
+    },
+    "name": "checkpoint-reply-rejects-takeover-challenge",
+    "schema": "VoiceSavePluginStateReply",
+    "valid": false
+  },
+  {
+    "contract": "C-L",
+    "input": {
+      "callId": "33333333-3333-4333-8333-333333333333",
+      "error": {
+        "code": "SESSION_CONFLICT",
+        "context": {
+          "current": {
+            "session": {
+              "generation": 2,
+              "sessionId": "55555555-5555-4555-8555-555555555555",
+              "voiceChatRef": {
+                "instanceId": "11111111-1111-4111-8111-111111111111",
+                "voiceChatId": "22222222-2222-4222-8222-222222222222"
+              }
+            },
+            "state": "connected",
+            "statusRevision": 3
+          },
+          "kind": "sessionConflict",
+          "takeover": { "expiresAt": "2026-11-09T12:00:00.000Z", "token": "fixture-token" }
+        },
+        "message": "Confirm takeover.",
+        "recovery": "refreshSession"
+      },
+      "ok": false,
+      "v": 1
+    },
+    "name": "submit-text-reply-rejects-takeover-challenge",
+    "schema": "VoiceSubmitTextReply",
+    "valid": false
+  },
+  {
+    "contract": "C-L",
+    "input": {
+      "callId": "33333333-3333-4333-8333-333333333333",
+      "error": {
+        "code": "SESSION_CONFLICT",
+        "context": {
+          "current": {
+            "session": {
+              "generation": 2,
+              "sessionId": "55555555-5555-4555-8555-555555555555",
+              "voiceChatRef": {
+                "instanceId": "11111111-1111-4111-8111-111111111111",
+                "voiceChatId": "22222222-2222-4222-8222-222222222222"
+              }
+            },
+            "state": "connected",
+            "statusRevision": 3
+          },
+          "kind": "sessionConflict",
+          "takeover": { "expiresAt": "2026-11-09T12:00:00.000Z", "token": "fixture-token" }
+        },
+        "message": "Confirm takeover.",
+        "recovery": "refreshSession"
+      },
+      "ok": false,
+      "v": 1
+    },
+    "name": "end-session-reply-rejects-takeover-challenge",
+    "schema": "VoiceEndSessionReply",
+    "valid": false
+  },
+  {
+    "contract": "C-L",
+    "input": {
+      "callId": "33333333-3333-4333-8333-333333333333",
+      "error": {
+        "code": "SESSION_CONFLICT",
+        "context": {
+          "current": {
+            "session": {
+              "generation": 2,
+              "sessionId": "55555555-5555-4555-8555-555555555555",
+              "voiceChatRef": {
+                "instanceId": "11111111-1111-4111-8111-111111111111",
+                "voiceChatId": "22222222-2222-4222-8222-222222222222"
+              }
+            },
+            "state": "connected",
+            "statusRevision": 3
+          },
+          "kind": "sessionConflict",
+          "takeover": { "expiresAt": "2026-11-09T12:00:00.000Z", "token": "fixture-token" }
+        },
+        "message": "Confirm takeover.",
+        "recovery": "refreshSession"
+      },
+      "ok": false,
+      "v": 1
+    },
+    "name": "finish-reply-rejects-takeover-challenge",
+    "schema": "VoiceFinishSessionReply",
+    "valid": false
+  },
+  {
+    "contract": "C-L",
+    "expected": {
+      "callId": "33333333-3333-4333-8333-333333333333",
+      "error": {
+        "code": "REVISION_CONFLICT",
+        "context": { "currentRevision": 1, "kind": "revisionConflict" },
+        "message": "Checkpoint changed.",
+        "recovery": "none"
+      },
+      "ok": false,
+      "v": 1
+    },
+    "input": {
+      "callId": "33333333-3333-4333-8333-333333333333",
+      "error": {
+        "code": "REVISION_CONFLICT",
+        "context": { "currentRevision": 1, "kind": "revisionConflict" },
+        "message": "Checkpoint changed.",
+        "recovery": "none"
+      },
+      "ok": false,
+      "v": 1
+    },
+    "name": "checkpoint-reply-carries-current-revision-on-conflict",
+    "schema": "VoiceSavePluginStateReply",
+    "valid": true
+  },
+  {
+    "contract": "C-L",
+    "input": {
+      "callId": "33333333-3333-4333-8333-333333333333",
+      "error": {
+        "code": "REVISION_CONFLICT",
+        "context": { "currentRevision": 1, "kind": "revisionConflict" },
+        "message": "Checkpoint changed.",
+        "recovery": "none"
+      },
+      "ok": false,
+      "v": 1
+    },
+    "name": "end-session-reply-rejects-checkpoint-conflict",
+    "schema": "VoiceEndSessionReply",
+    "valid": false
+  },
+  {
+    "contract": "C-L",
+    "expected": {
+      "callId": "33333333-3333-4333-8333-333333333333",
+      "ok": true,
+      "result": {
+        "kind": "reserved",
+        "startId": "66666666-6666-4666-8666-666666666666",
+        "status": {
+          "session": {
+            "generation": 2,
+            "sessionId": "55555555-5555-4555-8555-555555555555",
+            "voiceChatRef": {
+              "instanceId": "11111111-1111-4111-8111-111111111111",
+              "voiceChatId": "22222222-2222-4222-8222-222222222222"
+            }
+          },
+          "state": "ending",
+          "statusRevision": 4
+        }
+      },
+      "v": 1
+    },
+    "input": {
+      "callId": "33333333-3333-4333-8333-333333333333",
+      "ok": true,
+      "result": {
+        "kind": "reserved",
+        "startId": "66666666-6666-4666-8666-666666666666",
+        "status": {
+          "session": {
+            "generation": 2,
+            "sessionId": "55555555-5555-4555-8555-555555555555",
+            "voiceChatRef": {
+              "instanceId": "11111111-1111-4111-8111-111111111111",
+              "voiceChatId": "22222222-2222-4222-8222-222222222222"
+            }
+          },
+          "state": "ending",
+          "statusRevision": 4
+        }
+      },
+      "v": 1
+    },
+    "name": "takeover-reservation-returns-outgoing-owner",
+    "schema": "VoiceStartSessionReply",
+    "valid": true
+  },
+  {
+    "contract": "C-L",
+    "input": {
+      "callId": "33333333-3333-4333-8333-333333333333",
+      "ok": true,
+      "result": {
+        "kind": "reserved",
+        "startId": "66666666-6666-4666-8666-666666666666",
+        "status": {
+          "session": {
+            "generation": 2,
+            "sessionId": "55555555-5555-4555-8555-555555555555",
+            "voiceChatRef": {
+              "instanceId": "11111111-1111-4111-8111-111111111111",
+              "voiceChatId": "22222222-2222-4222-8222-222222222222"
+            }
+          },
+          "state": "connected",
+          "statusRevision": 3
+        }
+      },
+      "v": 1
+    },
+    "name": "takeover-reservation-is-not-connected",
+    "schema": "VoiceStartSessionReply",
+    "valid": false
+  },
+  {
+    "contract": "C-L",
+    "expected": {
+      "callId": "33333333-3333-4333-8333-333333333333",
+      "op": "submitText",
+      "params": { "inputId": "44444444-4444-4444-8444-444444444444", "text": "  Preserve the accepted text.\n" },
+      "v": 1
+    },
+    "input": {
+      "callId": "33333333-3333-4333-8333-333333333333",
+      "op": "submitText",
+      "params": { "inputId": "44444444-4444-4444-8444-444444444444", "text": "  Preserve the accepted text.\n" },
+      "v": 1
+    },
+    "name": "submit-text-keeps-exact-content",
+    "schema": "VoiceSubmitTextCall",
+    "valid": true
+  },
+  {
+    "contract": "C-L",
+    "input": {
+      "callId": "33333333-3333-4333-8333-333333333333",
+      "op": "submitText",
+      "params": { "inputId": "44444444-4444-4444-8444-444444444444", "text": "  \t\n" },
+      "v": 1
+    },
+    "name": "submit-text-rejects-blank-content",
+    "schema": "VoiceSubmitTextCall",
+    "valid": false
+  },
+  {
+    "contract": "C-L",
+    "input": {
+      "callId": "33333333-3333-4333-8333-333333333333",
+      "op": "submitText",
+      "params": {
+        "inputId": "44444444-4444-4444-8444-444444444444",
+        "session": {
+          "generation": 2,
+          "sessionId": "55555555-5555-4555-8555-555555555555",
+          "voiceChatRef": {
+            "instanceId": "11111111-1111-4111-8111-111111111111",
+            "voiceChatId": "22222222-2222-4222-8222-222222222222"
+          }
+        },
+        "text": "  Preserve the accepted text.\n"
+      },
+      "v": 1
+    },
+    "name": "submit-text-cannot-override-bound-session",
+    "schema": "VoiceSubmitTextCall",
+    "valid": false
+  },
+  {
+    "contract": "C-L",
+    "expected": {
+      "callId": "33333333-3333-4333-8333-333333333333",
+      "ok": true,
+      "result": {
+        "historySeq": 2,
+        "inputId": "44444444-4444-4444-8444-444444444444",
+        "inputStatus": "unknown",
+        "messageId": "stored-message"
+      },
+      "v": 1
+    },
+    "input": {
+      "callId": "33333333-3333-4333-8333-333333333333",
+      "ok": true,
+      "result": {
+        "historySeq": 2,
+        "inputId": "44444444-4444-4444-8444-444444444444",
+        "inputStatus": "unknown",
+        "messageId": "stored-message"
+      },
+      "v": 1
+    },
+    "name": "input-application-unknown-with-stored-message",
+    "schema": "VoiceSubmitTextReply",
+    "valid": true
+  },
+  {
+    "contract": "C-L",
+    "expected": {
+      "eventId": "44444444-4444-4444-8444-444444444444",
+      "payload": {
+        "inputId": "44444444-4444-4444-8444-444444444444",
+        "phase": "final",
+        "revision": 1,
+        "role": "user",
+        "text": "  Preserve the accepted text.\n",
+        "utteranceId": "66666666-6666-4666-8666-666666666666"
+      },
+      "seq": 2,
+      "session": {
+        "generation": 2,
+        "sessionId": "55555555-5555-4555-8555-555555555555",
+        "voiceChatRef": {
+          "instanceId": "11111111-1111-4111-8111-111111111111",
+          "voiceChatId": "22222222-2222-4222-8222-222222222222"
+        }
+      },
+      "type": "transcriptUpdated",
+      "v": 1
+    },
+    "input": {
+      "eventId": "44444444-4444-4444-8444-444444444444",
+      "payload": {
+        "inputId": "44444444-4444-4444-8444-444444444444",
+        "phase": "final",
+        "revision": 1,
+        "role": "user",
+        "text": "  Preserve the accepted text.\n",
+        "utteranceId": "66666666-6666-4666-8666-666666666666"
+      },
+      "seq": 2,
+      "session": {
+        "generation": 2,
+        "sessionId": "55555555-5555-4555-8555-555555555555",
+        "voiceChatRef": {
+          "instanceId": "11111111-1111-4111-8111-111111111111",
+          "voiceChatId": "22222222-2222-4222-8222-222222222222"
+        }
+      },
+      "type": "transcriptUpdated",
+      "v": 1
+    },
+    "name": "plugin-echo-correlates-user-input",
+    "schema": "VoicePluginSessionEvent",
+    "valid": true
+  },
+  {
+    "contract": "C-L",
+    "input": {
+      "eventId": "44444444-4444-4444-8444-444444444444",
+      "payload": {
+        "inputId": "44444444-4444-4444-8444-444444444444",
+        "phase": "final",
+        "revision": 1,
+        "role": "assistant",
+        "text": "  Preserve the accepted text.\n",
+        "utteranceId": "66666666-6666-4666-8666-666666666666"
+      },
+      "seq": 2,
+      "session": {
+        "generation": 2,
+        "sessionId": "55555555-5555-4555-8555-555555555555",
+        "voiceChatRef": {
+          "instanceId": "11111111-1111-4111-8111-111111111111",
+          "voiceChatId": "22222222-2222-4222-8222-222222222222"
+        }
+      },
+      "type": "transcriptUpdated",
+      "v": 1
+    },
+    "name": "assistant-transcript-cannot-claim-input-echo",
+    "schema": "VoicePluginSessionEvent",
+    "valid": false
+  },
+  {
+    "contract": "C-L",
+    "input": {
+      "eventId": "44444444-4444-4444-8444-444444444444",
+      "payload": {
+        "inputId": "44444444-4444-4444-8444-444444444444",
+        "phase": "final",
+        "revision": 1,
+        "role": "user",
+        "text": "  Preserve the accepted text.\n",
+        "utteranceId": "66666666-6666-4666-8666-666666666666"
+      },
+      "seq": 0,
+      "session": {
+        "generation": 2,
+        "sessionId": "55555555-5555-4555-8555-555555555555",
+        "voiceChatRef": {
+          "instanceId": "11111111-1111-4111-8111-111111111111",
+          "voiceChatId": "22222222-2222-4222-8222-222222222222"
+        }
+      },
+      "type": "transcriptUpdated",
+      "v": 1
+    },
+    "name": "transcript-event-sequence-is-positive",
+    "schema": "VoicePluginSessionEvent",
+    "valid": false
+  },
+  {
+    "contract": "C-L",
+    "input": {
+      "eventId": "44444444-4444-4444-8444-444444444444",
+      "payload": { "state": "connected", "statusRevision": 3 },
+      "seq": 2,
+      "session": {
+        "generation": 2,
+        "sessionId": "55555555-5555-4555-8555-555555555555",
+        "voiceChatRef": {
+          "instanceId": "11111111-1111-4111-8111-111111111111",
+          "voiceChatId": "22222222-2222-4222-8222-222222222222"
+        }
+      },
+      "type": "sessionStatus",
+      "v": 1
+    },
+    "name": "plugin-cannot-emit-host-session-status",
+    "schema": "VoicePluginSessionEvent",
+    "valid": false
+  },
+  {
+    "contract": "C-L",
+    "expected": {
+      "eventId": "44444444-4444-4444-8444-444444444444",
+      "payload": {
+        "historySeq": 2,
+        "inputId": "44444444-4444-4444-8444-444444444444",
+        "messageId": "stored-message",
+        "text": "  Preserve the accepted text.\n"
+      },
+      "seq": 2,
+      "session": {
+        "generation": 2,
+        "sessionId": "55555555-5555-4555-8555-555555555555",
+        "voiceChatRef": {
+          "instanceId": "11111111-1111-4111-8111-111111111111",
+          "voiceChatId": "22222222-2222-4222-8222-222222222222"
+        }
+      },
+      "type": "textAccepted",
+      "v": 1
+    },
+    "input": {
+      "eventId": "44444444-4444-4444-8444-444444444444",
+      "payload": {
+        "historySeq": 2,
+        "inputId": "44444444-4444-4444-8444-444444444444",
+        "messageId": "stored-message",
+        "text": "  Preserve the accepted text.\n"
+      },
+      "seq": 2,
+      "session": {
+        "generation": 2,
+        "sessionId": "55555555-5555-4555-8555-555555555555",
+        "voiceChatRef": {
+          "instanceId": "11111111-1111-4111-8111-111111111111",
+          "voiceChatId": "22222222-2222-4222-8222-222222222222"
+        }
+      },
+      "type": "textAccepted",
+      "v": 1
+    },
+    "name": "host-forwards-exact-text-after-storing-it",
+    "schema": "VoiceHostSessionEvent",
+    "valid": true
+  },
+  {
+    "contract": "C-L",
+    "input": {
+      "eventId": "44444444-4444-4444-8444-444444444444",
+      "payload": { "audioGrant": "private", "state": "connected", "statusRevision": 3 },
+      "seq": 2,
+      "session": {
+        "generation": 2,
+        "sessionId": "55555555-5555-4555-8555-555555555555",
+        "voiceChatRef": {
+          "instanceId": "11111111-1111-4111-8111-111111111111",
+          "voiceChatId": "22222222-2222-4222-8222-222222222222"
+        }
+      },
+      "type": "sessionStatus",
+      "v": 1
+    },
+    "name": "host-status-excludes-audio-grants",
+    "schema": "VoiceHostSessionEvent",
+    "valid": false
+  },
+  {
+    "contract": "C-L",
+    "input": {
+      "eventId": "44444444-4444-4444-8444-444444444444",
+      "payload": { "lastActivityAt": "2026-11-09T12:00:00.000Z" },
+      "seq": 2,
+      "session": {
+        "generation": 2,
+        "sessionId": "55555555-5555-4555-8555-555555555555",
+        "voiceChatRef": {
+          "instanceId": "11111111-1111-4111-8111-111111111111",
+          "voiceChatId": "22222222-2222-4222-8222-222222222222"
+        }
+      },
+      "type": "heartbeat",
+      "v": 1
+    },
+    "name": "heartbeat-does-not-carry-activity-or-status",
+    "schema": "VoiceSessionHeartbeatEvent",
+    "valid": false
+  },
+  {
+    "contract": "C-L",
+    "expected": {
+      "callId": "33333333-3333-4333-8333-333333333333",
+      "op": "savePluginState",
+      "params": {
+        "expectedRevision": 0,
+        "formatVersion": 3,
+        "state": { "includedMessageIds": ["stored-message"] },
+        "throughHistorySeq": 2,
+        "writeId": "44444444-4444-4444-8444-444444444444"
+      },
+      "v": 1
+    },
+    "input": {
+      "callId": "33333333-3333-4333-8333-333333333333",
+      "op": "savePluginState",
+      "params": {
+        "expectedRevision": 0,
+        "formatVersion": 3,
+        "state": { "includedMessageIds": ["stored-message"] },
+        "throughHistorySeq": 2,
+        "writeId": "44444444-4444-4444-8444-444444444444"
+      },
+      "v": 1
+    },
+    "name": "checkpoint-write-uses-expected-revision-and-format-version",
+    "schema": "VoiceSavePluginStateCall",
+    "valid": true
+  },
+  {
+    "contract": "C-L",
+    "input": {
+      "callId": "33333333-3333-4333-8333-333333333333",
+      "op": "savePluginState",
+      "params": {
+        "expectedRevision": 0,
+        "formatVersion": 3,
+        "state": [],
+        "throughHistorySeq": 2,
+        "writeId": "44444444-4444-4444-8444-444444444444"
+      },
+      "v": 1
+    },
+    "name": "checkpoint-state-must-be-a-json-object",
+    "schema": "VoiceSavePluginStateCall",
+    "valid": false
+  },
+  {
+    "contract": "C-L",
+    "input": {
+      "fixedConfigHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "formatVersion": 3,
+      "persistedAt": "2026-11-09T12:00:00.000Z",
+      "pluginId": "example-plugin",
+      "revision": 1,
+      "state": { "nested": { "__proto__": 42 } },
+      "throughHistorySeq": 2
+    },
+    "name": "checkpoint-state-rejects-reserved-json-keys",
+    "schema": "VoiceCheckpoint",
+    "valid": false
+  },
+  {
+    "contract": "C-L",
+    "input": {
+      "fixedConfigHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "formatVersion": 3,
+      "persistedAt": "2026-11-09T12:00:00.000Z",
+      "pluginId": "example-plugin",
+      "revision": 0,
+      "state": { "includedMessageIds": ["stored-message"] },
+      "throughHistorySeq": 2
+    },
+    "name": "empty-revision-is-not-a-committed-checkpoint",
+    "schema": "VoiceCheckpoint",
+    "valid": false
+  },
+  {
+    "contract": "C-L",
+    "expected": {
+      "callId": "33333333-3333-4333-8333-333333333333",
+      "ok": true,
+      "result": {
+        "persistedAt": "2026-11-09T12:00:00.000Z",
+        "revision": 1,
+        "throughHistorySeq": 2,
+        "writeId": "44444444-4444-4444-8444-444444444444"
+      },
+      "v": 1
+    },
+    "input": {
+      "callId": "33333333-3333-4333-8333-333333333333",
+      "ok": true,
+      "result": {
+        "persistedAt": "2026-11-09T12:00:00.000Z",
+        "revision": 1,
+        "throughHistorySeq": 2,
+        "writeId": "44444444-4444-4444-8444-444444444444"
+      },
+      "v": 1
+    },
+    "name": "checkpoint-receipt-reflects-commit",
+    "schema": "VoiceSavePluginStateReply",
+    "valid": true
+  },
+  {
+    "contract": "C-L",
+    "expected": {
+      "callId": "33333333-3333-4333-8333-333333333333",
+      "ok": true,
+      "result": {
+        "endId": "44444444-4444-4444-8444-444444444444",
+        "endingDeadline": "2026-11-09T12:00:00.000Z",
+        "status": {
+          "session": {
+            "generation": 2,
+            "sessionId": "55555555-5555-4555-8555-555555555555",
+            "voiceChatRef": {
+              "instanceId": "11111111-1111-4111-8111-111111111111",
+              "voiceChatId": "22222222-2222-4222-8222-222222222222"
+            }
+          },
+          "state": "ending",
+          "statusRevision": 4
+        }
+      },
+      "v": 1
+    },
+    "input": {
+      "callId": "33333333-3333-4333-8333-333333333333",
+      "ok": true,
+      "result": {
+        "endId": "44444444-4444-4444-8444-444444444444",
+        "endingDeadline": "2026-11-09T12:00:00.000Z",
+        "status": {
+          "session": {
+            "generation": 2,
+            "sessionId": "55555555-5555-4555-8555-555555555555",
+            "voiceChatRef": {
+              "instanceId": "11111111-1111-4111-8111-111111111111",
+              "voiceChatId": "22222222-2222-4222-8222-222222222222"
+            }
+          },
+          "state": "ending",
+          "statusRevision": 4
+        }
+      },
+      "v": 1
+    },
+    "name": "ending-reply-carries-original-deadline",
+    "schema": "VoiceEndSessionReply",
+    "valid": true
+  },
+  {
+    "contract": "C-L",
+    "expected": {
+      "callId": "33333333-3333-4333-8333-333333333333",
+      "op": "finishSession",
+      "params": {
+        "endId": "44444444-4444-4444-8444-444444444444",
+        "finalStateRevision": 1,
+        "lastEventSeq": 8,
+        "throughHistorySeq": 2
+      },
+      "v": 1
+    },
+    "input": {
+      "callId": "33333333-3333-4333-8333-333333333333",
+      "op": "finishSession",
+      "params": {
+        "endId": "44444444-4444-4444-8444-444444444444",
+        "finalStateRevision": 1,
+        "lastEventSeq": 8,
+        "throughHistorySeq": 2
+      },
+      "v": 1
+    },
+    "name": "finish-claims-last-processed-event",
+    "schema": "VoiceFinishSessionCall",
+    "valid": true
+  },
+  {
+    "contract": "C-L",
+    "expected": {
+      "callId": "33333333-3333-4333-8333-333333333333",
+      "ok": true,
+      "result": {
+        "endId": "44444444-4444-4444-8444-444444444444",
+        "outcome": "timedOut",
+        "persistedHistorySeq": 2,
+        "persistedStateRevision": 1
+      },
+      "v": 1
+    },
+    "input": {
+      "callId": "33333333-3333-4333-8333-333333333333",
+      "ok": true,
+      "result": {
+        "endId": "44444444-4444-4444-8444-444444444444",
+        "outcome": "timedOut",
+        "persistedHistorySeq": 2,
+        "persistedStateRevision": 1
+      },
+      "v": 1
+    },
+    "name": "timed-out-finish-reports-only-confirmed-storage",
+    "schema": "VoiceFinishSessionReply",
+    "valid": true
+  },
+  {
+    "contract": "C-L",
+    "input": {
+      "callId": "33333333-3333-4333-8333-333333333333",
+      "ok": true,
+      "result": {
+        "endId": "44444444-4444-4444-8444-444444444444",
+        "outcome": "partial",
+        "persistedHistorySeq": 2,
+        "persistedStateRevision": 1
+      },
+      "v": 1
+    },
+    "name": "finish-outcome-rejects-unconfirmed-claim",
+    "schema": "VoiceFinishSessionReply",
+    "valid": false
+  },
+  {
+    "contract": "C-L",
+    "expected": {
+      "configRevision": 1,
+      "effectiveConfig": { "fixedConfig": {}, "mutableConfig": {}, "profileId": "fixture-profile" },
+      "historyHeadSeq": 2,
+      "historySnapshot": {
+        "chatRef": {
+          "instanceId": "11111111-1111-4111-8111-111111111111",
+          "type": "voice",
+          "voiceChatId": "22222222-2222-4222-8222-222222222222"
+        },
+        "items": [],
+        "snapshotId": "voice-head"
+      },
+      "session": {
+        "generation": 2,
+        "sessionId": "55555555-5555-4555-8555-555555555555",
+        "voiceChatRef": {
+          "instanceId": "11111111-1111-4111-8111-111111111111",
+          "voiceChatId": "22222222-2222-4222-8222-222222222222"
+        }
+      },
+      "state": {
+        "fixedConfigHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "formatVersion": 3,
+        "persistedAt": "2026-11-09T12:00:00.000Z",
+        "pluginId": "example-plugin",
+        "revision": 1,
+        "state": { "includedMessageIds": ["stored-message"] },
+        "throughHistorySeq": 2
+      }
+    },
+    "input": {
+      "configRevision": 1,
+      "effectiveConfig": { "fixedConfig": {}, "mutableConfig": {}, "profileId": "fixture-profile" },
+      "historyHeadSeq": 2,
+      "historySnapshot": {
+        "chatRef": {
+          "instanceId": "11111111-1111-4111-8111-111111111111",
+          "type": "voice",
+          "voiceChatId": "22222222-2222-4222-8222-222222222222"
+        },
+        "items": [],
+        "snapshotId": "voice-head"
+      },
+      "session": {
+        "generation": 2,
+        "sessionId": "55555555-5555-4555-8555-555555555555",
+        "voiceChatRef": {
+          "instanceId": "11111111-1111-4111-8111-111111111111",
+          "voiceChatId": "22222222-2222-4222-8222-222222222222"
+        }
+      },
+      "state": {
+        "fixedConfigHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "formatVersion": 3,
+        "persistedAt": "2026-11-09T12:00:00.000Z",
+        "pluginId": "example-plugin",
+        "revision": 1,
+        "state": { "includedMessageIds": ["stored-message"] },
+        "throughHistorySeq": 2
+      }
+    },
+    "name": "session-owned-bootstrap",
+    "schema": "VoiceSessionBootstrap",
+    "valid": true
+  },
+  {
+    "contract": "C-L",
+    "input": {
+      "configRevision": 1,
+      "effectiveConfig": { "fixedConfig": {}, "mutableConfig": {}, "profileId": "fixture-profile" },
+      "historyHeadSeq": 1,
+      "historySnapshot": {
+        "chatRef": {
+          "instanceId": "11111111-1111-4111-8111-111111111111",
+          "type": "voice",
+          "voiceChatId": "22222222-2222-4222-8222-222222222222"
+        },
+        "items": [],
+        "snapshotId": "voice-head"
+      },
+      "session": {
+        "generation": 2,
+        "sessionId": "55555555-5555-4555-8555-555555555555",
+        "voiceChatRef": {
+          "instanceId": "11111111-1111-4111-8111-111111111111",
+          "voiceChatId": "22222222-2222-4222-8222-222222222222"
+        }
+      },
+      "state": {
+        "fixedConfigHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "formatVersion": 3,
+        "persistedAt": "2026-11-09T12:00:00.000Z",
+        "pluginId": "example-plugin",
+        "revision": 1,
+        "state": { "includedMessageIds": ["stored-message"] },
+        "throughHistorySeq": 2
+      }
+    },
+    "name": "bootstrap-checkpoint-cannot-exceed-history-head",
+    "schema": "VoiceSessionBootstrap",
+    "valid": false
+  },
+  {
+    "contract": "C-L",
+    "input": {
+      "configRevision": 1,
+      "effectiveConfig": { "fixedConfig": {}, "mutableConfig": {}, "profileId": "fixture-profile" },
+      "historyHeadSeq": 2,
+      "historySnapshot": {
+        "chatRef": { "instanceId": "11111111-1111-4111-8111-111111111111", "threadId": "work", "type": "work" },
+        "items": [],
+        "snapshotId": "voice-head"
+      },
+      "session": {
+        "generation": 2,
+        "sessionId": "55555555-5555-4555-8555-555555555555",
+        "voiceChatRef": {
+          "instanceId": "11111111-1111-4111-8111-111111111111",
+          "voiceChatId": "22222222-2222-4222-8222-222222222222"
+        }
+      },
+      "state": {
+        "fixedConfigHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "formatVersion": 3,
+        "persistedAt": "2026-11-09T12:00:00.000Z",
+        "pluginId": "example-plugin",
+        "revision": 1,
+        "state": { "includedMessageIds": ["stored-message"] },
+        "throughHistorySeq": 2
+      }
+    },
+    "name": "bootstrap-cannot-use-work-chat-history",
+    "schema": "VoiceSessionBootstrap",
+    "valid": false
+  },
+  {
+    "contract": "C-L",
+    "expected": {
+      "category": "checkpoint",
+      "fixedConfigHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "pluginId": "example-plugin",
+      "session": {
+        "generation": 2,
+        "sessionId": "55555555-5555-4555-8555-555555555555",
+        "voiceChatRef": {
+          "instanceId": "11111111-1111-4111-8111-111111111111",
+          "voiceChatId": "22222222-2222-4222-8222-222222222222"
+        }
+      },
+      "writeId": "44444444-4444-4444-8444-444444444444"
+    },
+    "input": {
+      "category": "checkpoint",
+      "fixedConfigHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "pluginId": "example-plugin",
+      "session": {
+        "generation": 2,
+        "sessionId": "55555555-5555-4555-8555-555555555555",
+        "voiceChatRef": {
+          "instanceId": "11111111-1111-4111-8111-111111111111",
+          "voiceChatId": "22222222-2222-4222-8222-222222222222"
+        }
+      },
+      "writeId": "44444444-4444-4444-8444-444444444444"
+    },
+    "name": "ending-guard-checkpoint-names-server-admitted-write",
+    "schema": "VoiceSessionWriteGuardRequest",
+    "valid": true
+  },
+  {
+    "contract": "C-L",
+    "input": {
+      "alreadyAdmitted": true,
+      "category": "checkpoint",
+      "fixedConfigHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "pluginId": "example-plugin",
+      "session": {
+        "generation": 2,
+        "sessionId": "55555555-5555-4555-8555-555555555555",
+        "voiceChatRef": {
+          "instanceId": "11111111-1111-4111-8111-111111111111",
+          "voiceChatId": "22222222-2222-4222-8222-222222222222"
+        }
+      }
+    },
+    "name": "guard-cannot-trust-a-caller-admission-flag",
+    "schema": "VoiceSessionWriteGuardRequest",
+    "valid": false
+  },
+  {
+    "contract": "C-L",
+    "input": {
+      "allowed": true,
+      "category": "newInput",
+      "endingDeadline": "2026-11-09T12:00:00.000Z",
+      "state": "ending"
+    },
+    "name": "guard-cannot-allow-new-input-during-ending",
+    "schema": "VoiceSessionWriteGuardResult",
+    "valid": false
+  },
+  {
+    "contract": "C-L",
+    "expected": {
+      "allowed": true,
+      "category": "finish",
+      "endingDeadline": "2026-11-09T12:00:00.000Z",
+      "state": "ending"
+    },
+    "input": { "allowed": true, "category": "finish", "endingDeadline": "2026-11-09T12:00:00.000Z", "state": "ending" },
+    "name": "ending-guard-result-carries-deadline",
+    "schema": "VoiceSessionWriteGuardResult",
+    "valid": true
+  },
+  {
+    "contract": "C-L",
+    "input": { "leaseUntil": "2026-11-09T12:00:00.000Z", "state": "starting" },
+    "name": "starting-timing-requires-deadline",
+    "schema": "VoiceSessionTiming",
+    "valid": false
+  },
+  {
+    "contract": "C-L",
+    "expected": {
+      "endId": "44444444-4444-4444-8444-444444444444",
+      "endingDeadline": "2026-11-09T12:00:00.000Z",
+      "replacementStartId": "66666666-6666-4666-8666-666666666666",
+      "state": "ending"
+    },
+    "input": {
+      "endId": "44444444-4444-4444-8444-444444444444",
+      "endingDeadline": "2026-11-09T12:00:00.000Z",
+      "replacementStartId": "66666666-6666-4666-8666-666666666666",
+      "state": "ending"
+    },
+    "name": "ending-timing-pins-replacement-start",
+    "schema": "VoiceSessionTiming",
+    "valid": true
+  },
+  {
+    "contract": "C-L",
+    "input": {
+      "audioHealth": { "lastFrameAt": "2026-11-09T12:00:00.000Z", "state": "healthy" },
+      "control": {},
+      "conversation": { "lastFrameAt": "2026-11-09T12:00:00.000Z" }
+    },
+    "name": "audio-frame-time-is-not-conversation-activity",
+    "schema": "VoiceSessionActivity",
     "valid": false
   }
 ]

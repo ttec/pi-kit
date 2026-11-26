@@ -46,7 +46,7 @@ export const VOICE_PROFILE_LIMITS = {
   historyCallBurst: 4,
 } as const;
 
-const v = z.literal(1);
+const v = z.literal(2);
 const id = z.uuid();
 const op = <Kind extends string, Shape extends z.ZodRawShape>(kind: Kind, fields: Shape) =>
   z.strictObject({ v, kind: z.literal(kind), ...fields });
@@ -211,10 +211,11 @@ export const VoiceProfilePendingWorkActionSchema = z.strictObject({
   }),
 });
 export const VoiceProfileWorkActionResultSchema = z.strictObject({
+  requestId: z.uuid().optional(),
   status: z.enum([
     'done',
     'queued',
-    'delivered',
+    'submitted',
     'placementPending',
     'instructionRequired',
     'unavailable',
@@ -236,7 +237,7 @@ export const VoiceProfileWorkActionResultSchema = z.strictObject({
       creation: z.literal('done'),
       placement: z.enum(['pending', 'ready']).optional(),
       activation: z.enum(['done', 'pending', 'conflict', 'unavailable']).optional(),
-      delivery: z.enum(['queued', 'delivered', 'unavailable', 'unknown']).optional(),
+      delivery: z.enum(['queued', 'submitted', 'unavailable', 'unknown']).optional(),
     })
     .optional(),
   clarification: z
@@ -259,7 +260,11 @@ export type VoiceProfileWorkActionResult = z.infer<typeof VoiceProfileWorkAction
 
 const start = VoiceSessionBootstrapSchema.shape;
 const checkpoint = VoiceSavePluginStateParamsSchema.shape;
-const workOrigin = { threadRef: VoiceThreadRefSchema, title: z.string().min(1).max(200) };
+const workOrigin = {
+  requestId: z.uuid().optional(),
+  threadRef: VoiceThreadRefSchema,
+  title: z.string().min(1).max(200),
+};
 const workQuestion = z.strictObject({
   questionId: id.optional(),
   pending: z.boolean().optional(),
@@ -282,6 +287,7 @@ const workDecision = z.strictObject({
   speech: z.string().min(1).max(1500).optional(),
 });
 export const VoiceProfileWorkEventSchema = z.strictObject({
+  requestId: z.uuid().optional(),
   eventId: id,
   sequence: z.number().int().positive(),
   feedback: VoiceProfileWorkFeedbackSchema,

@@ -222,4 +222,3 @@ it('serializes edits and incoming messages, rejects a stale target and keeps lat
   expect(await sessions.clearQueued(id)).toEqual({ steering: [], followUp: [] });
   expect(sessions.queue('closed-thread')).toEqual({ steering: [], followUp: [] });
 });
-

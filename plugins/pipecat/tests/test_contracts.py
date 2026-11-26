@@ -14,16 +14,16 @@ ARTIFACTS = Path(__file__).resolve().parents[3] / "doc" / "voice" / "contracts" 
 class ContractTests(unittest.TestCase):
     def test_active_target_lookup_round_trip(self):
         contracts = Contracts(ARTIFACTS)
-        call = {"v": 1, "kind": "workEvents", "callId": str(uuid4()), "request": {"op": "activeTarget"}}
+        call = {"v": 2, "kind": "workEvents", "callId": str(uuid4()), "request": {"op": "activeTarget"}}
         self.assertEqual(contracts.validate("C-L", "VoiceProfileSidecarMessage", call), call)
         ref = {"instanceId": str(uuid4()), "threadId": "work-thread"}
         for target in (ref, None):
-            reply = {"v": 1, "kind": "workEventsReply", "callId": call["callId"], "result": {"targetRef": target}}
+            reply = {"v": 2, "kind": "workEventsReply", "callId": call["callId"], "result": {"targetRef": target}}
             self.assertEqual(contracts.validate("C-L", "VoiceProfileHostMessage", reply), reply)
 
     def test_debug_observations_are_separate_from_dispatch_and_raw_provider_data(self):
         contracts = Contracts(ARTIFACTS)
-        message = {"v": 1, "kind": "debugStep", "session": {
+        message = {"v": 2, "kind": "debugStep", "session": {
             "sessionId": str(uuid4()), "generation": 1,
             "voiceChatRef": {"instanceId": str(uuid4()), "voiceChatId": str(uuid4())},
         }, "turn": {"source": "microphone", "id": str(uuid4())},
@@ -44,7 +44,7 @@ class ContractTests(unittest.TestCase):
     def test_caption_wire_cannot_submit_final_speech_or_typed_echoes(self):
         contracts = Contracts(ARTIFACTS)
         new_id = lambda: str(uuid4())
-        message = {"v": 1, "kind": "caption", "session": {
+        message = {"v": 2, "kind": "caption", "session": {
             "sessionId": new_id(), "generation": 1,
             "voiceChatRef": {"instanceId": new_id(), "voiceChatId": new_id()},
         }, "update": {"utteranceId": new_id(), "role": "user", "revision": 1,
@@ -74,7 +74,7 @@ class ContractTests(unittest.TestCase):
         contracts = Contracts(ARTIFACTS)
         turn = {"source": "microphone", "id": "4c4107a5-e37a-4825-ad80-223184787bec"}
         earlier = {"source": "microphone", "id": "7fc3f234-6a8f-4aac-8ea3-0d18e39e328c"}
-        call = {"v": 1, "kind": "workAction", "callId": turn["id"], "turn": turn, "action": {
+        call = {"v": 2, "kind": "workAction", "callId": turn["id"], "turn": turn, "action": {
             "name": "sendWorkMessage", "text": "Hallo", "evidence": "ich wollte Hallo sagen",
             "continuation": {"turn": earlier, "evidence": "in Sprachtest schreiben"}, "propose": True,
         }}
@@ -88,7 +88,7 @@ class ContractTests(unittest.TestCase):
         with self.assertRaises(ContractError):
             contracts.validate("C-L", "VoiceProfileSidecarMessage", {**resolution, "action": {**resolution["action"], "text": "Ja."}})
         contracts.validate("C-L", "VoiceProfileHostMessage", {
-            "v": 1, "kind": "workActionReply", "callId": turn["id"],
+            "v": 2, "kind": "workActionReply", "callId": turn["id"],
             "result": {"status": "confirmationRequired", "clarification": {"id": earlier["id"], "field": "send"},
                        "sendProposal": {"threadTitle": "Sprachtest", "projectName": "Projekt", "text": "Hallo"}},
         })
@@ -96,7 +96,7 @@ class ContractTests(unittest.TestCase):
     def test_native_work_action_requires_exact_turn_shape_and_bounded_assignment(self):
         contracts = Contracts(ARTIFACTS)
         message = {
-            "v": 1, "kind": "workAction", "callId": "4c4107a5-e37a-4825-ad80-223184787bec",
+            "v": 2, "kind": "workAction", "callId": "4c4107a5-e37a-4825-ad80-223184787bec",
             "turn": {"source": "microphone", "id": "c15c90eb-4c3d-42d1-9627-1871e234dd52"},
             "action": {"name": "sendWorkMessage", "evidence": "Send to Build:", "thread": "Build", "text": "Run the tests."},
         }
@@ -104,7 +104,7 @@ class ContractTests(unittest.TestCase):
         for changes in ({"text": "\ufeff"}, {"text": "é" * 32769}, {"requestId": message["callId"]}):
             with self.assertRaises(ContractError):
                 contracts.validate("C-L", "VoiceProfileSidecarMessage", {**message, "action": {**message["action"], **changes}})
-        reply = {"v": 1, "kind": "workActionReply", "callId": message["callId"], "result": {"status": "queued"}}
+        reply = {"v": 2, "kind": "workActionReply", "callId": message["callId"], "result": {"status": "queued"}}
         self.assertEqual(contracts.validate("C-L", "VoiceProfileHostMessage", reply), reply)
         unavailable = {**reply, "result": {"status": "unavailable", "error": {
             "code": "INSTANCE_UNAVAILABLE", "recovery": "none", "message": "Tracked work delivery is not configured.",

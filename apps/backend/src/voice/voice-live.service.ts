@@ -1103,10 +1103,13 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
         }
         const status =
           receipt.status === 'done' && delivery
-            ? ({ queued: 'queued', visible: 'delivered', unknown: 'unknown', failed: 'unavailable' } as const)[delivery]
+            ? ({ queued: 'queued', submitted: 'submitted', unknown: 'unknown', failed: 'unavailable' } as const)[
+                delivery
+              ]
             : receipt.status;
         const parsed = VoiceProfileWorkActionResultSchema.safeParse({
           status,
+          ...(receipt.delivery ? { requestId: receipt.delivery.requestId } : {}),
           ...(intent.op === 'focus' && status === 'done' && receipt.title && !this.hasSecret(runtime, receipt.title)
             ? { message: this.workDisplayText(runtime, `Current work thread: ${JSON.stringify(receipt.title)}.`, 1500) }
             : {}),
@@ -1136,7 +1139,7 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
                           ? (
                               {
                                 queued: 'queued',
-                                visible: 'delivered',
+                                submitted: 'submitted',
                                 unknown: 'unknown',
                                 failed: 'unavailable',
                               } as const
@@ -1583,6 +1586,7 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
       result.status === 'inputNeeded'
         ? {
             status: 'inputNeeded',
+            requestId: result.requestId,
             threadRef: result.threadRef,
             title,
             questions: result.questions.map((question, index) => ({
@@ -1597,11 +1601,13 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
           }
         : {
             status: result.status,
+            requestId: result.requestId,
             threadRef: result.threadRef,
             title,
             summary: this.workDisplayText(runtime, result.summary, 500),
           };
     return {
+      requestId: result.requestId,
       eventId: event.eventId,
       sequence: event.sequence,
       feedback,

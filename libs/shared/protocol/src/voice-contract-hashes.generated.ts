@@ -3,7 +3,7 @@ export const VOICE_CONTRACT_HASHES = [
   { name: 'C-0', version: 1, sha256: '9e2fbe42b5bdc6132852cd042cdd3beef1e59a2923b91bb01e80dd94347ab501' },
   { name: 'C-H', version: 1, sha256: 'dff6f7044b889e801aca885425b6043a04dda3d5c9c3b682954cc763dad1d686' },
   { name: 'C-P', version: 1, sha256: '482445349236d8158b38fa0c6a78a3971a36181fc114c6a4121030113ac9d90a' },
-  { name: 'C-L', version: 1, sha256: '19ba34af179c0e52f17f42ea53ae99cd84a7151d873f574f6a5c5992780b15e7' },
+  { name: 'C-L', version: 2, sha256: '6384e1c3d47db5c466a63434c9363e63715f0d0ba07042dce5867b5e697d28fe' },
   { name: 'C-D', version: 2, sha256: '366ed1e8f73b8cdbd6a761bc012e56624641d0195b2b9257879916518fc92498' },
   { name: 'C-A', version: 1, sha256: '704c05bc550acda9cb228c70c9d1a6ffc748f2eca63cf138da8ae0eac8c4c49a' },
   { name: 'C-W', version: 1, sha256: '2c3ec22a63095d827cfbcf7b2c1daf2c56e483ff61cd6e357fb07b2bead0f48f' },

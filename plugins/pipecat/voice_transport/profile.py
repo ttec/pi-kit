@@ -377,7 +377,7 @@ class ProfileSession:
     async def _send(self, message):
         if self.senders >= self.limit["pendingCalls"]:
             raise ContractError("Profile write queue exceeded.")
-        checked = self.contracts.validate("C-L", "VoiceProfileSidecarMessage", {"v": 1, **message})
+        checked = self.contracts.validate("C-L", "VoiceProfileSidecarMessage", {"v": 2, **message})
         self.senders += 1
         try:
             async with self.writer:

@@ -46,7 +46,7 @@ class ProfileAdmissionTests(unittest.IsolatedAsyncioTestCase):
 
         call = profile._send.await_args.args[0]["call"]
         socket.incoming = [{
-            "v": 1, "kind": "workReadReply",
+            "v": 2, "kind": "workReadReply",
             "reply": {"v": 1, "callId": call["callId"], "ok": True, "result": {"items": []}},
         }]
         await profile._read(None)
@@ -104,11 +104,11 @@ class ProfileAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     fixtures = json.loads((ARTIFACTS / "fixtures.json").read_bytes())
                     config = next(item["input"] for item in fixtures if item["name"] == "modular-canonical-v1")
                     await runtime.send(json.dumps({
-                        "v": 1, "kind": "historySnapshot",
+                        "v": 2, "kind": "historySnapshot",
                         "page": {"chatRef": {"type": "voice", **ref}, "snapshotId": new_id(), "items": []},
                     }))
                     await runtime.send(json.dumps({
-                        "v": 1, "kind": "start", "session": session, "effectiveConfig": config,
+                        "v": 2, "kind": "start", "session": session, "effectiveConfig": config,
                         "configRevision": 1, "historyHeadSeq": 0, "credential": "offline-placeholder",
                     }))
                     ready = json.loads(await runtime.recv())
@@ -116,7 +116,7 @@ class ProfileAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(ready["event"]["session"], session)
                     end = {"callId": new_id(), "endId": new_id(), "writeId": new_id()}
                     await runtime.send(json.dumps({
-                        "v": 1, "kind": "flush", **end, "expectedRevision": 0, "throughHistorySeq": 0,
+                        "v": 2, "kind": "flush", **end, "expectedRevision": 0, "throughHistorySeq": 0,
                     }))
                     reply = json.loads(await runtime.recv())
                     self.assertEqual(reply["kind"], "flushed")

@@ -62,17 +62,17 @@ const transcript = {
   inputId: input.inputId,
 };
 const workRead = {
-  v: 1,
+  v: 2,
   kind: 'workRead',
   call: { ...call, op: 'findChats', params: { query: 'Build', type: 'work', scope: 'allProjects' } },
 };
 const workReadReply = {
-  v: 1,
+  v: 2,
   kind: 'workReadReply',
   reply: { ...reply, result: { items: [{ instanceId, name: 'Laptop' }] } },
 };
 const microphoneFinal = {
-  v: 1,
+  v: 2,
   kind: 'microphoneFinal',
   event: {
     ...event,
@@ -81,7 +81,7 @@ const microphoneFinal = {
   },
 };
 const workEvent = {
-  v: 1,
+  v: 2,
   kind: 'workEvent',
   context: [{ role: 'user', text: 'Tell me which environment the build needs.' }],
   event: {
@@ -105,8 +105,8 @@ export const VOICE_SESSION_CONTRACT_FIXTURES = [
     name: 'profile-work-event-presented',
     schema: 'VoiceProfileSidecarMessage',
     valid: true,
-    input: { v: 1, kind: 'workEvents', callId: startId, request: { op: 'presented', eventId } },
-    expected: { v: 1, kind: 'workEvents', callId: startId, request: { op: 'presented', eventId } },
+    input: { v: 2, kind: 'workEvents', callId: startId, request: { op: 'presented', eventId } },
+    expected: { v: 2, kind: 'workEvents', callId: startId, request: { op: 'presented', eventId } },
   },
   {
     name: 'profile-microphone-final',
@@ -179,20 +179,20 @@ export const VOICE_SESSION_CONTRACT_FIXTURES = [
     name: 'profile-selected-work-history',
     schema: 'VoiceProfileSidecarMessage',
     valid: true,
-    input: { ...call, kind: 'readCurrentWorkHistory', count: 10 },
-    expected: { ...call, kind: 'readCurrentWorkHistory', count: 10 },
+    input: { ...call, v: 2, kind: 'readCurrentWorkHistory', count: 10 },
+    expected: { ...call, v: 2, kind: 'readCurrentWorkHistory', count: 10 },
   },
   {
     name: 'profile-selected-work-history-rejects-model-target',
     schema: 'VoiceProfileSidecarMessage',
     valid: false,
-    input: { ...call, kind: 'readCurrentWorkHistory', count: 10, threadId: 'model-chosen' },
+    input: { ...call, v: 2, kind: 'readCurrentWorkHistory', count: 10, threadId: 'model-chosen' },
   },
   {
     name: 'profile-selected-work-history-page-limit',
     schema: 'VoiceProfileSidecarMessage',
     valid: false,
-    input: { ...call, kind: 'readCurrentWorkHistory', count: 51 },
+    input: { ...call, v: 2, kind: 'readCurrentWorkHistory', count: 51 },
   },
   {
     name: 'start-confirms-observed-takeover',

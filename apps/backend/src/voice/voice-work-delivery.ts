@@ -66,22 +66,19 @@ export class VoiceWorkDelivery implements OnModuleDestroy {
     if (capability.state === 'ready') return undefined;
     return {
       code: 'INSTANCE_UNAVAILABLE',
-      message:
-        capability.state === 'unsupported' && capability.reason === 'notConfigured'
-          ? 'Tracked work delivery is not configured for this data directory. Complete local work-delivery setup before sending.'
-          : 'Tracked work delivery is currently unavailable for this data directory.',
+      message: 'Work delivery is currently unavailable for this data directory.',
       recovery: 'none',
     };
   }
 
-  selectedProposalTarget(source: VoiceChatRef): VoiceWorkProposal['target'] | undefined {
+  async selectedProposalTarget(source: VoiceChatRef): Promise<VoiceWorkProposal['target'] | undefined> {
     if (this.host.capability().state !== 'ready') return undefined;
     const selected = this.assignments.current(source)?.chat;
     if (!selected) return undefined;
     const { instanceId, threadId } = selected.chatRef;
     const threadRef = { instanceId, threadId };
     if (instanceId === source.instanceId) {
-      if (!this.host.ownsWorkTarget(threadRef)) return undefined;
+      if (!(await this.host.ownsWorkTarget(threadRef))) return undefined;
     } else {
       try {
         this.peers.pin(instanceId)();
@@ -101,12 +98,15 @@ export class VoiceWorkDelivery implements OnModuleDestroy {
     try {
       const unavailable = this.availabilityError();
       if (unavailable)
-        return SendChatMessageReplySchema.parse({ v: 1, callId: call.callId, ok: false, error: unavailable });
+        return SendChatMessageReplySchema.parse({ v: 2, callId: call.callId, ok: false, error: unavailable });
       this.host.assertAvailable();
       const access = this.authorize(lease, signal);
-      const { requestId, target: selectedTarget, text, delivery, retryConfirmation } = call.params;
-      if (retryConfirmation) return this.sendFailure(call, 'UNSUPPORTED_OPTION', 'Use a workbench-confirmed retry.');
-      const original = this.delivery.readOriginalSender(requestId, access.actor, this.retainedGuard(access, requestId));
+      const { requestId, target: selectedTarget, text, delivery } = call.params;
+      const original = await this.delivery.readOriginalSender(
+        requestId,
+        access.actor,
+        this.retainedGuard(access, requestId),
+      );
       if (original) {
         if (
           (approvedTarget && !sameWorkTarget(approvedTarget, original.intake.threadRef)) ||
@@ -117,7 +117,7 @@ export class VoiceWorkDelivery implements OnModuleDestroy {
           throw new ConflictException('Work request identity is already in use.');
         const status = await this.readStatus(access, requestId, original.intake.threadRef);
         if (!status.found) throw new ServiceUnavailableException('The original work receipt is unverified.');
-        return SendChatMessageReplySchema.parse({ v: 1, callId: call.callId, ok: true, result: status.delivery });
+        return SendChatMessageReplySchema.parse({ v: 2, callId: call.callId, ok: true, result: status.delivery });
       }
 
       const source = access.authority.session.voiceChatRef;
@@ -137,17 +137,17 @@ export class VoiceWorkDelivery implements OnModuleDestroy {
       const intake = { requestId, threadRef, text, options: { delivery }, images: [], fileRefs: [], chips: [] };
       let result: DeliveryResult;
       if (threadRef.instanceId === source.instanceId) {
-        const admitted = this.delivery.receiveAndQueue(intake, {
+        const admitted = await this.delivery.receiveAndQueue(intake, {
           actor: access.actor,
           sender,
           assertAccess: this.targetGuard(access, requestId, threadRef, assertSelected),
         });
-        if (admitted.kind === 'accepted') this.host.wake();
-        result = admitted.delivery;
+        if (admitted.kind === 'accepted') await this.delivery.dispatchAccepted(intake);
+        result = await this.delivery.senderStatus(requestId, threadRef);
       } else {
         result = await this.sendRemote(access, sender, intake, assertSelected);
       }
-      return SendChatMessageReplySchema.parse({ v: 1, callId: call.callId, ok: true, result });
+      return SendChatMessageReplySchema.parse({ v: 2, callId: call.callId, ok: true, result });
     } catch (error) {
       const { code, message } = this.failure(error);
       return this.sendFailure(call, code, message);
@@ -159,13 +159,17 @@ export class VoiceWorkDelivery implements OnModuleDestroy {
       this.host.assertAvailable();
       const access = this.authorize(lease, signal);
       const { requestId, threadRef } = call.params;
-      const original = this.delivery.readOriginalSender(requestId, access.actor, this.retainedGuard(access, requestId));
+      const original = await this.delivery.readOriginalSender(
+        requestId,
+        access.actor,
+        this.retainedGuard(access, requestId),
+      );
       if (!original || !sameWorkTarget(original.intake.threadRef, threadRef))
         throw new ServiceUnavailableException('The original work receipt is unverified.');
       const result = await this.readStatus(access, requestId, threadRef);
-      return GetDeliveryStatusReplySchema.parse({ v: 1, callId: call.callId, ok: true, result });
+      return GetDeliveryStatusReplySchema.parse({ v: 2, callId: call.callId, ok: true, result });
     } catch (error) {
-      return GetDeliveryStatusReplySchema.parse({ v: 1, callId: call.callId, ok: false, error: this.failure(error) });
+      return GetDeliveryStatusReplySchema.parse({ v: 2, callId: call.callId, ok: false, error: this.failure(error) });
     }
   }
 
@@ -184,7 +188,7 @@ export class VoiceWorkDelivery implements OnModuleDestroy {
       };
       assertCurrent();
       this.host.assertAvailable();
-      const actor = this.delivery.readVoiceSender(source, requestId, (scope) => {
+      const actor = await this.delivery.readVoiceSender(source, requestId, (scope) => {
         assertCurrent();
         if (scope.requestId !== requestId || !sameWorkTarget(scope.threadRef, threadRef))
           throw new ForbiddenException();
@@ -196,9 +200,9 @@ export class VoiceWorkDelivery implements OnModuleDestroy {
         requestId,
         threadRef,
       );
-      return GetDeliveryStatusReplySchema.parse({ v: 1, callId: call.callId, ok: true, result });
+      return GetDeliveryStatusReplySchema.parse({ v: 2, callId: call.callId, ok: true, result });
     } catch (error) {
-      return GetDeliveryStatusReplySchema.parse({ v: 1, callId: call.callId, ok: false, error: this.failure(error) });
+      return GetDeliveryStatusReplySchema.parse({ v: 2, callId: call.callId, ok: false, error: this.failure(error) });
     }
   }
 
@@ -220,15 +224,15 @@ export class VoiceWorkDelivery implements OnModuleDestroy {
     return { authority, sourceInstanceId: authority.session.voiceChatRef.instanceId, actor, signal, assertCurrent };
   }
 
-  private assertLocalTarget(target: ThreadRef): void {
-    if (!this.host.ownsWorkTarget(target)) throw new NotFoundException('The work chat is unavailable.');
+  private async assertLocalTarget(target: ThreadRef): Promise<void> {
+    if (!(await this.host.ownsWorkTarget(target))) throw new NotFoundException('The work chat is unavailable.');
   }
 
   private retainedGuard(access: ReceiptAccess, requestId: string): WorkGuard<ReceiverScope> {
-    return (scope) => {
+    return async (scope) => {
       access.assertCurrent();
       if (scope.actor !== access.actor || scope.requestId !== requestId) throw new ForbiddenException();
-      if (scope.threadRef.instanceId === access.sourceInstanceId) this.assertLocalTarget(scope.threadRef);
+      if (scope.threadRef.instanceId === access.sourceInstanceId) await this.assertLocalTarget(scope.threadRef);
       return true;
     };
   }
@@ -240,10 +244,11 @@ export class VoiceWorkDelivery implements OnModuleDestroy {
     extra?: () => void,
   ): WorkGuard<ReceiverScope> {
     const retained = this.retainedGuard(access, requestId);
-    return (scope) => {
-      retained(scope);
+    return async (scope) => {
+      await retained(scope);
       extra?.();
       if (!sameWorkTarget(threadRef, scope.threadRef)) throw new ForbiddenException();
+      access.assertCurrent();
       return true;
     };
   }
@@ -273,7 +278,7 @@ export class VoiceWorkDelivery implements OnModuleDestroy {
     if (target.op !== 'target' || !sameWorkTarget(target.threadRef, threadRef)) throw new ForbiddenException();
     preflight();
     this.host.assertAvailable();
-    const accepted = this.delivery.prepareSenderOnce(
+    const accepted = await this.delivery.prepareSenderOnce(
       intake,
       sender,
       this.targetGuard(access, requestId, threadRef, preflight),
@@ -360,12 +365,12 @@ export class VoiceWorkDelivery implements OnModuleDestroy {
       !sameWorkTarget(reply.status.delivery.threadRef, threadRef)
     )
       throw new ServiceUnavailableException('The original work receipt is unverified.');
-    return { found: true, delivery: this.delivery.observeSender(reply.status.delivery) };
+    return { found: true, delivery: await this.delivery.observeSender(reply.status.delivery) };
   }
 
   private sendFailure(call: Send, code: VoiceContextFreeError['code'], message: string): SendChatMessageReply {
     return SendChatMessageReplySchema.parse({
-      v: 1,
+      v: 2,
       callId: call.callId,
       ok: false,
       error: { code, message, recovery: 'none' },

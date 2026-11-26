@@ -25,7 +25,7 @@ const proofLifetime = 15_000;
 const proofCapacity = 4096;
 const deliveryContract = VOICE_CONTRACT_HASHES.find(({ name }) => name === 'C-D')!;
 const binding = (callId: string, deadline: number, command: WorkDeliveryPeerCommand) =>
-  PeerProofs.digest('pi-kit:work-delivery-peer:v1', callId, deadline, workJson(command));
+  PeerProofs.digest('pi-kit:work-delivery-peer:v2', callId, deadline, workJson(command));
 
 export const sameWorkTarget = (a: ThreadRef, b: ThreadRef) =>
   a.instanceId === b.instanceId && a.threadId === b.threadId;
@@ -84,7 +84,7 @@ export class WorkPeerDelivery {
       relay: false,
     });
     assertCurrent();
-    const request = WorkDeliveryPeerRequestSchema.parse({ v: 1, callId, deadline, command, proof });
+    const request = WorkDeliveryPeerRequestSchema.parse({ v: 2, callId, deadline, command, proof });
     const response = await this.proxy.workDelivery(peerId, request, assertCurrent, signal);
     if (response.status === 401 || response.status === 403)
       throw new ForbiddenException('The paired owner denied access.');
@@ -131,23 +131,24 @@ export class WorkPeerDelivery {
     };
     assertCurrent();
     this.consumeProof(peerSession.peerId, callId, deadline);
-    const base = { v: 1 as const, callId, owner: this.instances.instanceId };
+    const base = { v: 2 as const, callId, owner: this.instances.instanceId };
     if (command.op === 'capability')
       return { ...base, result: { op: 'capability', capability: this.host.capability() } };
 
     this.host.assertAvailable();
-    if (!this.host.ownsWorkTarget(command.threadRef)) throw new NotFoundException('The work chat is unavailable.');
+    if (!(await this.host.ownsWorkTarget(command.threadRef)))
+      throw new NotFoundException('The work chat is unavailable.');
     if (command.op === 'target') return { ...base, result: { op: 'target', threadRef: command.threadRef } };
 
-    const actor = workHash(workJson(['pi-kit:work-peer-actor:v1', peerSession.peerId, command.actor]));
+    const actor = workHash(workJson(['pi-kit:work-peer-actor:v2', peerSession.peerId, command.actor]));
     const { requestId, threadRef } = command;
-    const assertAccess: WorkGuard<ReceiverScope> = (scope) => {
+    const assertAccess: WorkGuard<ReceiverScope> = async (scope) => {
       assertCurrent();
       if (
         scope.actor !== actor ||
         scope.requestId !== requestId ||
         !sameWorkTarget(scope.threadRef, threadRef) ||
-        !this.host.ownsWorkTarget(threadRef)
+        !(await this.host.ownsWorkTarget(threadRef))
       )
         throw new ForbiddenException('The work target changed.');
       return true;
@@ -155,7 +156,10 @@ export class WorkPeerDelivery {
     if (command.op === 'status')
       return {
         ...base,
-        result: { op: 'status', status: this.delivery.statusForCaller({ actor, requestId, threadRef }, assertAccess) },
+        result: {
+          op: 'status',
+          status: await this.delivery.statusForCaller({ actor, requestId, threadRef }, assertAccess),
+        },
       };
 
     const input = SendChatMessageParamsSchema.parse({
@@ -164,7 +168,7 @@ export class WorkPeerDelivery {
       text: command.text,
       delivery: command.delivery,
     });
-    const admitted = this.delivery.receiveAndQueue(
+    const admitted = await this.delivery.receiveAndQueue(
       {
         requestId,
         threadRef,
@@ -174,10 +178,19 @@ export class WorkPeerDelivery {
         fileRefs: [],
         chips: [],
       },
-      { actor, assertAccess },
+      { actor, assertAccess, source: 'voice' },
     );
-    if (admitted.kind === 'accepted') this.host.wake();
-    return { ...base, result: { op: 'send', delivery: admitted.delivery } };
+    if (admitted.kind === 'accepted')
+      await this.delivery.dispatchAccepted({
+        requestId,
+        threadRef,
+        text: input.text,
+        options: { delivery: input.delivery },
+        images: [],
+        fileRefs: [],
+        chips: [],
+      });
+    return { ...base, result: { op: 'send', delivery: await this.delivery.senderStatus(requestId, threadRef) } };
   }
 
   private consumeProof(peerId: string, callId: string, deadline: number): void {

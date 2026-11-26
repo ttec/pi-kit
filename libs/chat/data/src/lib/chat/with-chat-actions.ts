@@ -168,7 +168,7 @@ export function withChatActions<_>() {
       // ---- sending
 
       function showDelivery(threadId: string, delivery: DeliveryResult | undefined): void {
-        if (delivery?.status === 'visible') return;
+        if (delivery?.status === 'submitted') return;
         if (delivery?.status === 'queued') {
           patchState(store, { runError: undefined });
           void loadQueueOf(threadId);
@@ -181,8 +181,7 @@ export function withChatActions<_>() {
               ? 'chat.withChatActions.deliveryPending'
               : 'chat.withChatActions.deliveryUnknown',
         );
-        const deliveryRetry =
-          delivery?.status === 'failed' && delivery.retry === 'sameIdAfterConfirmation' ? delivery : undefined;
+        const deliveryRetry = delivery?.status === 'failed' || delivery?.status === 'unknown' ? delivery : undefined;
         patchState(store, { runError: { message, deliveryRetry } });
       }
 
@@ -290,6 +289,7 @@ export function withChatActions<_>() {
           const attempt =
             mode === 'tracked' && owner
               ? new ComposerDeliveryAttempt(store._backend, {
+                  v: 2,
                   runId,
                   intake: {
                     requestId: message.id,

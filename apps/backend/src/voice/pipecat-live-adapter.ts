@@ -67,10 +67,10 @@ export class PipecatLiveAdapter implements VoiceLiveAdapter {
       this.receive(audioText(raw, binary, VOICE_PROFILE_LIMITS.frameBytes));
     });
     const { historySnapshot, state, ...metadata } = bootstrap;
-    await this.send({ v: 1, kind: 'historySnapshot', page: historySnapshot });
-    if (state) await this.send({ v: 1, kind: 'checkpointSnapshot', checkpoint: state });
+    await this.send({ v: 2, kind: 'historySnapshot', page: historySnapshot });
+    if (state) await this.send({ v: 2, kind: 'checkpointSnapshot', checkpoint: state });
     await this.send({
-      v: 1,
+      v: 2,
       kind: 'start',
       ...metadata,
       credential,
@@ -86,7 +86,7 @@ export class PipecatLiveAdapter implements VoiceLiveAdapter {
   }
 
   input(input: Parameters<VoiceLiveAdapter['input']>[0]): Promise<unknown> {
-    return this.request({ v: 1, kind: 'input', callId: randomUUID(), input }, 'applied');
+    return this.request({ v: 2, kind: 'input', callId: randomUUID(), input }, 'applied');
   }
 
   workEvent(
@@ -94,12 +94,12 @@ export class PipecatLiveAdapter implements VoiceLiveAdapter {
     context: VoiceProfileWorkContext,
   ): Promise<void> {
     if (this.ending) return Promise.resolve();
-    return this.send({ v: 1, kind: 'workEvent', event, context });
+    return this.send({ v: 2, kind: 'workEvent', event, context });
   }
 
   flush(input: Parameters<VoiceLiveAdapter['flush']>[0]): Promise<unknown> {
     this.ending = true;
-    return this.request({ v: 1, kind: 'flush', callId: randomUUID(), ...input }, 'flushed');
+    return this.request({ v: 2, kind: 'flush', callId: randomUUID(), ...input }, 'flushed');
   }
 
   async close(): Promise<void> {
@@ -149,7 +149,7 @@ export class PipecatLiveAdapter implements VoiceLiveAdapter {
     switch (message.kind) {
       case 'workEvents': {
         const result = this.host.workEvents?.(message.request) ?? { accepted: false };
-        void this.send({ v: 1, kind: 'workEventsReply', callId: message.callId, result });
+        void this.send({ v: 2, kind: 'workEventsReply', callId: message.callId, result });
         return;
       }
       case 'microphoneFinal':
@@ -183,12 +183,12 @@ export class PipecatLiveAdapter implements VoiceLiveAdapter {
         this.read(
           () => this.host.readWork(message.call),
           (publish) => ({
-            v: 1,
+            v: 2,
             kind: 'workReadReply',
             reply: publish(),
           }),
           {
-            v: 1,
+            v: 2,
             kind: 'workReadReply',
             reply: {
               v: 1,
@@ -207,8 +207,8 @@ export class PipecatLiveAdapter implements VoiceLiveAdapter {
         this.read(
           () =>
             this.host.workAction?.(message.turn, message.action) ?? Promise.resolve({ status: 'unavailable' } as const),
-          (result) => ({ v: 1, kind: 'workActionReply', callId: message.callId, result }),
-          { v: 1, kind: 'workActionReply', callId: message.callId, result: { status: 'unavailable' } },
+          (result) => ({ v: 2, kind: 'workActionReply', callId: message.callId, result }),
+          { v: 2, kind: 'workActionReply', callId: message.callId, result: { status: 'unavailable' } },
         );
         return;
       case 'workActionInterrupted':
@@ -232,7 +232,7 @@ export class PipecatLiveAdapter implements VoiceLiveAdapter {
 
   private readHistory(prepare: () => Promise<GetChatHistoryReply | (() => GetChatHistoryReply)>): void {
     this.read(prepare, (result) => ({
-      v: 1,
+      v: 2,
       kind: 'historyReply',
       reply: typeof result === 'function' ? result() : result,
     }));
