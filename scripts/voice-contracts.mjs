@@ -196,10 +196,35 @@ function installedProfileRegistrations() {
   return installedProfiles;
 }
 
+/** Publish an owned boundary without rewriting unrelated contracts during integration. */
+export async function selectVoiceContractArtifacts(artifacts, directory, names) {
+  if (!names.length) return artifacts;
+  const original = Object.fromEntries(
+    readdirSync(directory).map((name) => [name, readFileSync(join(directory, name), 'utf8')]),
+  );
+  const manifest = JSON.parse(original['manifest.json']);
+  const generated = JSON.parse(artifacts['manifest.json']);
+  for (const name of names) {
+    const entry = generated.contracts.find((item) => item.name === name);
+    if (!entry) throw new Error(`Unknown voice contract: ${name}`);
+    original[entry.file] = artifacts[entry.file];
+    manifest.contracts = manifest.contracts.map((item) => (item.name === name ? entry : item));
+    manifest.files[entry.file] = generated.files[entry.file];
+  }
+  const fixtures = JSON.parse(original['fixtures.json']).filter((item) => !names.includes(item.contract));
+  fixtures.push(...JSON.parse(artifacts['fixtures.json']).filter((item) => names.includes(item.contract)));
+  original['fixtures.json'] = await json(fixtures);
+  manifest.files['fixtures.json'] = hash(original['fixtures.json']);
+  original['manifest.json'] = await json(manifest);
+  return original;
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
-  if (args.some((arg) => arg !== '--check')) throw new Error('Usage: node scripts/voice-contracts.mjs [--check]');
-  const artifacts = await createVoiceContractArtifacts();
+  const selected = args.filter((arg) => arg.startsWith('--contract=')).map((arg) => arg.slice('--contract='.length));
+  if (args.some((arg) => arg !== '--check' && !arg.startsWith('--contract=')))
+    throw new Error('Usage: node scripts/voice-contracts.mjs [--check] [--contract=C-D]');
+  const artifacts = await selectVoiceContractArtifacts(await createVoiceContractArtifacts(), destination, selected);
   verifyOrWriteVoiceContracts(destination, artifacts, args.includes('--check'));
   await verifyOrWriteVoiceContractHashes(
     join(root, 'libs/shared/protocol/src/voice-contract-hashes.generated.ts'),

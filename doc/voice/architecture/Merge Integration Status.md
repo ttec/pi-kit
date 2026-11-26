@@ -297,3 +297,24 @@ No unresolved new product requirement was found in the storage inspection. The
 remaining issue is technical integration design and verification, not a reason to
 ask the user to repeat today's functional decisions. The application should keep
 using its existing installed build until the integrated build is actually verified.
+
+## MS1.1 — Simplified delivery contract publication
+
+MS1 resumed on the real unfinished merge basis `75997fb`. Published C-D version 2
+with strict queued/submitted/failed/unknown observations and v2 peer/capability
+schemas. Removed the old receipt, retry, attempt, artifact, visibility and tracked
+queue proof schemas/vectors from C-D. The shared C-0 v1 status enum is unchanged.
+The existing `contracts/v1/` directory is an artifact location; each bundle's
+manifest version governs negotiation (C-D is now version 2).
+
+Verification: targeted shared-protocol TypeScript compilation passed; five
+`work-delivery.spec.ts` boundary tests passed. The exporter and repeated scoped
+check (`node scripts/voice-contracts.mjs --contract=C-D [--check]`) passed, with an
+explicit C-D v2/retired-schema absence assertion. The exporter selection test
+verifies unrelated bytes, vectors and negotiation entries are retained. Full
+export reveals unrelated base source/artifact drift in C-H/C-P/C-L; those bytes
+remain unchanged here and belong to later owning integration. New valid vectors
+now include explicit normalized expectations.
+
+This is a partial contract commit. Backend SDK fences and old consumers remain
+until the following MS1 steps; no runnable application or full build is claimed.

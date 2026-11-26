@@ -23,15 +23,14 @@ import {
   SendChatMessageReplySchema,
   WORK_DELIVERY_LIMITS,
   WorkRequestIdSchema,
-  WorkRetryBindingSchema,
 } from './work-delivery';
 
-const workDeliveryOperation = z.enum(['run', 'status', 'peer', 'confirmation', 'voice', 'proposal']);
+const workDeliveryOperation = z.enum(['run', 'status', 'peer', 'resend', 'voice', 'proposal']);
 export const WorkDeliveryCapabilitySchema = z
   .discriminatedUnion('state', [
     z.strictObject({
       state: z.literal('ready'),
-      version: z.literal(1),
+      version: z.literal(2),
       sha256: z.string().regex(/^[0-9a-f]{64}$/),
       operations: z.array(workDeliveryOperation).min(1).max(6),
     }),
@@ -75,17 +74,6 @@ export const WorkDeliveryStreamEventSchema = z
   .looseObject({ type: z.string() })
   .meta({ id: 'WorkDeliveryStreamEvent' });
 
-/** Only an authenticated workbench action can request or redeem a confirmation. */
-export const WorkDeliveryConfirmRequestSchema = GetDeliveryStatusParamsSchema.extend({
-  expectedDeliveryRevision: VoiceRevisionSchema,
-}).meta({ id: 'WorkDeliveryConfirmRequest' });
-export const WorkDeliveryRetrySchema = WorkRetryBindingSchema.omit({ callerId: true }).meta({
-  id: 'WorkDeliveryRetry',
-});
-export const WorkDeliveryConfirmationSchema = WorkDeliveryRetrySchema.extend({
-  expiresAt: VoiceDateTimeOutputSchema,
-}).meta({ id: 'WorkDeliveryConfirmation' });
-
 const peerActor = z.string().regex(/^[0-9a-f]{64}$/);
 const peerTarget = { threadRef: VoiceThreadRefSchema };
 const peerDelivery = { actor: peerActor, requestId: WorkRequestIdSchema, ...peerTarget };
@@ -99,7 +87,7 @@ export type WorkDeliveryPeerCommand = z.output<typeof WorkDeliveryPeerCommandSch
 
 export const WorkDeliveryPeerRequestSchema = boundedVoiceJson(
   z.strictObject({
-    v: z.literal(1),
+    v: z.literal(2),
     callId: z.uuid(),
     deadline: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
     command: WorkDeliveryPeerCommandSchema,
@@ -111,7 +99,7 @@ export type WorkDeliveryPeerRequest = z.output<typeof WorkDeliveryPeerRequestSch
 
 export const WorkDeliveryPeerReplySchema = boundedVoiceJson(
   z.strictObject({
-    v: z.literal(1),
+    v: z.literal(2),
     callId: z.uuid(),
     owner: InstanceIdSchema,
     result: z.discriminatedUnion('op', [
