@@ -38,13 +38,13 @@ export class VoiceWorkDeliveryController {
   @ApiOperation({ summary: 'Send a work message explicitly authorized by the current desktop voice user' })
   @Responds(SendChatMessageReplySchema)
   @Fails({ 403: 'The owning voice surface is unavailable.', 503: 'The voice session is unavailable.' })
-  send(
+  async send(
     @Req() request: Request,
     @Body({ schema: VoiceWorkDeliverySendSchema }) body: z.output<typeof VoiceWorkDeliverySendSchema>,
   ) {
     const context = authenticatedRequest(request);
     const lease = this.live.leaseLocalRuntime(request, body.handle, body.session);
-    return this.delivery.send(lease, context.signal, body.call);
+    return await this.delivery.send(lease, context.signal, body.call);
   }
 
   @Post('proposal')
@@ -90,11 +90,11 @@ export class VoiceWorkDeliveryController {
     @Body({ schema: VoiceWorkDeliverySavedStatusSchema }) body: z.output<typeof VoiceWorkDeliverySavedStatusSchema>,
   ) {
     const context = authenticatedRequest(request);
-    const assertOwner = () => {
+    const assertOwner = async () => {
       context.assertCurrent();
       if (context.identity.kind !== 'owner') throw new ForbiddenException();
-      const chat = this.chats.get(body.source);
-      if (!chat || !this.projects.listWorkspaces().some(({ cwd }) => cwd === chat.projectRef.cwd))
+      const chat = await this.chats.get(body.source);
+      if (!chat || !(await this.projects.listWorkspaces()).some(({ cwd }) => cwd === chat.projectRef.cwd))
         throw new ForbiddenException();
     };
     return this.delivery.savedStatus(body.source, context.signal, assertOwner, body.call);
@@ -106,12 +106,12 @@ export class VoiceWorkDeliveryController {
   @ApiOperation({ summary: 'Read an explicit work request from the voice surface that authorized it' })
   @Responds(GetDeliveryStatusReplySchema)
   @Fails({ 403: 'The owning voice surface is unavailable.', 503: 'The voice session is unavailable.' })
-  status(
+  async status(
     @Req() request: Request,
     @Body({ schema: VoiceWorkDeliveryStatusSchema }) body: z.output<typeof VoiceWorkDeliveryStatusSchema>,
   ) {
     const context = authenticatedRequest(request);
     const lease = this.live.leaseLocalRuntime(request, body.handle, body.session);
-    return this.delivery.status(lease, context.signal, body.call);
+    return await this.delivery.status(lease, context.signal, body.call);
   }
 }

@@ -88,9 +88,9 @@ export interface WorkRoutingContext {
   readonly live?: VoicePluginAuthority;
   readonly allowRemote?: boolean;
   readonly includeArchivedWork?: boolean;
-  readonly selectionRecorded?: () => void;
+  readonly selectionRecorded?: () => void | Promise<void>;
   readonly deviceId?: string;
-  assertCurrent(): void;
+  assertCurrent(): void | Promise<void>;
   remote?(instanceId: string, call: RoutingCall): Promise<unknown>;
 }
 
@@ -149,11 +149,11 @@ export class WorkRoutingService {
     const envelope = parsedEnvelope.parse(value);
     const parser = replies[envelope.op];
     try {
-      this.assertAccess(context);
+      await this.assertAccess(context);
       const parsed = callSchema.safeParse(value);
       if (!parsed.success) throw new RoutingError('INVALID_ARGUMENT', 'Check the work routing arguments.');
       const result = await this.route(parsed.data, context);
-      this.assertAccess(context);
+      await this.assertAccess(context);
       const reply = { v: 1, callId: envelope.callId, ok: true, result };
       if (bytes(reply) > VOICE_ROUTING_LIMITS.controlBytes)
         throw new RoutingError('HISTORY_LIMIT_EXCEEDED', 'Narrow the search to fit the result limit.');
@@ -165,21 +165,21 @@ export class WorkRoutingService {
   }
 
   async recordRead(context: WorkRoutingContext, target: ThreadRef): Promise<void> {
-    const authority = this.selectionAuthority(context);
-    const current = this.targetAccess(target, context);
+    const authority = await this.selectionAuthority(context);
+    const current = await this.targetAccess(target, context);
     const chat = await this.resolveWorkChat(target, context);
-    this.assignments.record(authority, chat, 'read', current);
+    await this.assignments.record(authority, chat, 'read', current);
   }
 
-  currentTargetRevision(source: VoiceChatRef): string {
-    const current = this.assignments.current(source);
+  async currentTargetRevision(source: VoiceChatRef): Promise<string> {
+    const current = await this.assignments.current(source);
     return createHash('sha256')
-      .update(JSON.stringify(current ? [current.chat.chatRef, this.assignments.selectionRevision(source)] : null))
+      .update(JSON.stringify(current ? [current.chat.chatRef, await this.assignments.selectionRevision(source)] : null))
       .digest('hex');
   }
 
-  currentLocalTarget(source: VoiceChatRef): ThreadRef | undefined {
-    const ref = this.assignments.current(source)?.chat.chatRef;
+  async currentLocalTarget(source: VoiceChatRef): Promise<ThreadRef | undefined> {
+    const ref = (await this.assignments.current(source))?.chat.chatRef;
     if (ref?.instanceId !== source.instanceId) return undefined;
     return { instanceId: ref.instanceId, threadId: ref.threadId };
   }
@@ -190,52 +190,48 @@ export class WorkRoutingService {
       case 'listInstances':
       case 'findInstances': {
         const query = folded(call.op === 'findInstances' ? call.params.query : undefined);
-        const owners = [
-          this.instance.identity(),
-          ...this.peers
-            .list()
-            .filter((peer) => this.peerAllowed(peer.identity.instanceId, context))
-            .map((peer) => peer.identity),
-        ];
+        const owners = [await this.instance.identity()];
+        for (const peer of await this.peers.list()) {
+          if (await this.peerAllowed(peer.identity.instanceId, context)) owners.push(peer.identity);
+        }
         const items = owners
           .filter((owner) => matches(query, owner.name))
           .map(({ instanceId, name }) => ({ instanceId, name }));
-        return this.page(call, context, local, items, (item) => item.instanceId, query);
+        return await this.page(call, context, local, items, (item) => item.instanceId, query);
       }
       case 'findProjects': {
         const owner = call.params.instanceId ?? context.source?.instanceId ?? local;
         if (owner !== local) return this.remoteResult(owner, call, context);
         const query = folded(call.params.query);
-        const { name: instanceName } = this.instance.identity();
-        const items = this.meta
-          .listWorkspaces()
+        const { name: instanceName } = await this.instance.identity();
+        const items = (await this.meta.listWorkspaces())
           .filter((project) => matches(query, project.name))
           .map(({ cwd, name }) => ({ projectRef: { instanceId: local, cwd }, instanceName, name }));
-        return this.page(call, context, owner, items, (item) => item.projectRef.cwd, query);
+        return await this.page(call, context, owner, items, (item) => item.projectRef.cwd, query);
       }
       case 'findChats':
         return this.findChats(call, context);
       case 'listWorkingChats':
         return this.listAssignments(call, context);
       case 'setCurrentChat': {
-        const authority = this.selectionAuthority(context);
+        const authority = await this.selectionAuthority(context);
         const { threadRef } = call.params;
-        const current = this.targetAccess(threadRef, context);
+        const current = await this.targetAccess(threadRef, context);
         const chat = await this.resolveWorkChat(threadRef, context);
-        this.assignments.record(authority, chat, 'select', current, context.selectionRecorded);
+        await this.assignments.record(authority, chat, 'select', current, context.selectionRecorded);
         return { threadRef };
       }
       case 'getChatStatus': {
         const { chatRef } = call.params;
         if (chatRef.instanceId !== local) return this.remoteChatStatus(call, context);
         if (chatRef.type === 'work') {
-          const target = this.threads.voiceWorkChat(chatRef.threadId);
+          const target = await this.threads.voiceWorkChat(chatRef.threadId);
           if (target) {
-            this.requireProject({ instanceId: local, cwd: target.cwd });
+            await this.requireProject({ instanceId: local, cwd: target.cwd });
             return { chatRef, status: target.status };
           }
-        } else if (this.voiceChats.get(chatRef)) {
-          return { chatRef, status: this.voiceStatus(chatRef) };
+        } else if (await this.voiceChats.get(chatRef)) {
+          return { chatRef, status: await this.voiceStatus(chatRef) };
         }
         throw this.targetUnavailable();
       }
@@ -246,10 +242,10 @@ export class WorkRoutingService {
             throw new RoutingError('INSTANCE_UNAVAILABLE', 'The model catalog belongs to another project.');
           return result;
         }
-        this.requireProject(call.params.projectRef);
+        await this.requireProject(call.params.projectRef);
         return this.models(call.params.projectRef, call.params.query, context);
       case 'createWorkChat':
-        return this.creation.create(call.params, context);
+        return await this.creation.create(call.params, context);
     }
   }
 
@@ -260,7 +256,7 @@ export class WorkRoutingService {
     const { instanceId, projectRef, scope, type } = call.params;
     const local = this.instance.instanceId;
     const owner = projectRef?.instanceId ?? instanceId ?? context.source?.instanceId ?? local;
-    const project = scope === 'project' ? (projectRef ?? this.sourceChat(context).projectRef) : undefined;
+    const project = scope === 'project' ? (projectRef ?? (await this.sourceChat(context)).projectRef) : undefined;
     if (project && project.instanceId !== owner)
       throw new RoutingError('INVALID_ARGUMENT', 'Select a registered project on the requested instance.');
     if (owner !== local) {
@@ -277,13 +273,13 @@ export class WorkRoutingService {
         throw new RoutingError('INSTANCE_UNAVAILABLE', 'The instance returned chats outside the requested scope.');
       return result;
     }
-    if (project) this.requireProject(project);
-    const projects = new Map(this.meta.listWorkspaces().map(({ cwd, name }) => [cwd, name]));
-    const instanceName = this.instance.identity().name;
+    if (project) await this.requireProject(project);
+    const projects = new Map((await this.meta.listWorkspaces()).map(({ cwd, name }) => [cwd, name]));
+    const instanceName = (await this.instance.identity()).name;
     const query = folded(call.params.query);
     const hits: ChatHit[] = [];
     if (type !== 'voice') {
-      for (const thread of this.threads.voiceWorkChats(project?.cwd, context.includeArchivedWork)) {
+      for (const thread of await this.threads.voiceWorkChats(project?.cwd, context.includeArchivedWork)) {
         const projectName = projects.get(thread.cwd);
         if (projectName === undefined || !matches(query, thread.title, thread.summary ?? undefined)) continue;
         hits.push({
@@ -298,12 +294,12 @@ export class WorkRoutingService {
       }
     }
     if (type !== 'work') {
-      for (const chat of this.voiceChats.list(project?.cwd)) {
+      for (const chat of await this.voiceChats.list(project?.cwd)) {
         const projectName = projects.get(chat.projectRef.cwd);
         if (projectName === undefined || !matches(query, chat.title)) continue;
         hits.push({
           chatRef: { type: 'voice', ...chat.voiceChatRef },
-          status: this.voiceStatus(chat.voiceChatRef),
+          status: await this.voiceStatus(chat.voiceChatRef),
           projectRef: chat.projectRef,
           instanceName,
           projectName,
@@ -311,11 +307,11 @@ export class WorkRoutingService {
         });
       }
     }
-    return this.page(call, context, owner, hits, (item) => item.chatRef, query, project);
+    return await this.page(call, context, owner, hits, (item) => item.chatRef, query, project);
   }
 
-  private voiceStatus(ref: VoiceChatRef) {
-    const state = this.sessions.status(ref)?.state;
+  private async voiceStatus(ref: VoiceChatRef) {
+    const state = (await this.sessions.status(ref))?.state;
     return {
       type: 'voice',
       state: state === 'starting' || state === 'connected' || state === 'ending' ? state : 'inactive',
@@ -327,7 +323,7 @@ export class WorkRoutingService {
     context: WorkRoutingContext,
   ): Promise<Extract<z.output<typeof ListWorkingChatsReplySchema>, { ok: true }>['result']> {
     const { filter, sourceVoiceChatRef } = call.params;
-    const source = this.sourceChat(context).voiceChatRef;
+    const source = (await this.sourceChat(context)).voiceChatRef;
     if (sourceVoiceChatRef && !sameSource(source, sourceVoiceChatRef))
       throw new RoutingError('ACCESS_DENIED', 'Open the saved voice chat to read its work assignments.');
     const current = Date.now();
@@ -336,8 +332,8 @@ export class WorkRoutingService {
       const { chatRef } = saved.chat;
       let status: WorkChat['status'] | undefined;
       if (chatRef.instanceId === this.instance.instanceId) {
-        const target = this.threads.voiceWorkChat(chatRef.threadId);
-        if (target && this.meta.listWorkspaces().some(({ cwd }) => cwd === target.cwd)) status = target.status;
+        const target = await this.threads.voiceWorkChat(chatRef.threadId);
+        if (target && (await this.meta.listWorkspaces()).some(({ cwd }) => cwd === target.cwd)) status = target.status;
       } else {
         try {
           const result = await this.remoteChatStatus(
@@ -367,24 +363,29 @@ export class WorkRoutingService {
         items.push({ ...saved, chat: { ...saved.chat, status } });
       }
     }
-    const visible = items.filter(({ isCurrent, chat: { chatRef } }) => {
-      if (chatRef.instanceId === this.instance.instanceId || this.peerAllowed(chatRef.instanceId, context)) return true;
-      if (isCurrent) throw new RoutingError('ACCESS_DENIED', 'The selected instance is no longer available.');
-      return false;
-    });
-    return this.page(call, context, source.instanceId, visible, (item) => item.chat.chatRef, undefined, source);
+    const visible: typeof items = [];
+    for (const item of items) {
+      const {
+        isCurrent,
+        chat: { chatRef },
+      } = item;
+      if (chatRef.instanceId === this.instance.instanceId || (await this.peerAllowed(chatRef.instanceId, context)))
+        visible.push(item);
+      else if (isCurrent) throw new RoutingError('ACCESS_DENIED', 'The selected instance is no longer available.');
+    }
+    return await this.page(call, context, source.instanceId, visible, (item) => item.chat.chatRef, undefined, source);
   }
 
   private async assignmentActivity(source: VoiceChatRef, context: WorkRoutingContext): Promise<VoiceWorkAssignment[]> {
-    const saved = this.assignments.list(source);
+    const saved = await this.assignments.list(source);
     const capability = this.deliveryHost?.capability();
     if (!this.history || !this.redaction || !this.delivery || capability?.state !== 'ready') return saved;
 
     const key = ({ instanceId, threadId }: ThreadRef) => JSON.stringify([instanceId, threadId]);
     const activity = new Map(saved.map((assignment) => [key(assignment.chat.chatRef), assignment]));
     const delegated = new Set<string>();
-    for (const item of this.history.handoffs(source)) {
-      this.assertAccess(context);
+    for (const item of await this.history.handoffs(source)) {
+      await this.assertAccess(context);
       if (!item.handoff || !item.timestamp) continue;
       const { threadRef, requestId } = item.handoff;
       const target = key(threadRef);
@@ -421,16 +422,16 @@ export class WorkRoutingService {
   }
 
   private async resolveWorkChat(target: ThreadRef, context: WorkRoutingContext): Promise<WorkChat> {
-    this.assertAccess(context, target.instanceId);
+    await this.assertAccess(context, target.instanceId);
     if (target.instanceId === this.instance.instanceId) {
-      const thread = this.threads.voiceWorkChat(target.threadId);
+      const thread = await this.threads.voiceWorkChat(target.threadId);
       if (!thread) throw this.targetUnavailable();
       const projectRef = { instanceId: target.instanceId, cwd: thread.cwd };
-      const project = this.requireProject(projectRef);
+      const project = await this.requireProject(projectRef);
       return {
         chatRef: { type: 'work', ...target },
         projectRef,
-        instanceName: this.instance.identity().name,
+        instanceName: (await this.instance.identity()).name,
         projectName: project.name,
         title: thread.title,
         status: thread.status,
@@ -468,69 +469,72 @@ export class WorkRoutingService {
     );
   }
 
-  private selectionAuthority(context: WorkRoutingContext): VoicePluginAuthority {
-    const source = this.sourceChat(context).voiceChatRef;
+  private async selectionAuthority(context: WorkRoutingContext): Promise<VoicePluginAuthority> {
+    const source = (await this.sourceChat(context)).voiceChatRef;
     if (!context.live || !sameSource(context.live.session.voiceChatRef, source))
       throw new RoutingError('SESSION_STALE', 'Start or resume this voice chat before selecting a work target.');
     return context.live;
   }
 
-  private sourceChat(context: WorkRoutingContext) {
-    const chat = context.source && this.voiceChats.get(context.source);
+  private async sourceChat(context: WorkRoutingContext) {
+    const chat = context.source && (await this.voiceChats.get(context.source));
     if (!chat) throw new RoutingError('NOT_FOUND', 'Open a saved voice chat to use its project or assignments.');
     return chat;
   }
 
-  private requireProject(ref: ProjectRef) {
+  private async requireProject(ref: ProjectRef) {
     const project =
-      ref.instanceId === this.instance.instanceId && this.meta.listWorkspaces().find(({ cwd }) => cwd === ref.cwd);
+      ref.instanceId === this.instance.instanceId &&
+      (await this.meta.listWorkspaces()).find(({ cwd }) => cwd === ref.cwd);
     if (!project) throw new RoutingError('NOT_FOUND', 'The project is no longer registered on the owner.');
     return project;
   }
 
   private async models(projectRef: ProjectRef, query: string | undefined, context: WorkRoutingContext) {
     const catalog = await this.threads.voiceWorkModels(projectRef.cwd);
-    this.assertAccess(context);
-    this.requireProject(projectRef);
+    await this.assertAccess(context);
+    await this.requireProject(projectRef);
     const search = folded(query);
     return {
       projectRef,
-      models: catalog.filter(({ model, name }) => matches(search, model.provider, model.id, name)),
+      models: catalog.filter(({ model, name }: { model: { provider: string; id: string }; name: string }) =>
+        matches(search, model.provider, model.id, name),
+      ),
     };
   }
 
-  private peerAllowed(owner: string, context: WorkRoutingContext): boolean {
+  private async peerAllowed(owner: string, context: WorkRoutingContext): Promise<boolean> {
     if (!context.allowRemote) return false;
-    const peer = this.peers.get(owner);
+    const peer = await this.peers.get(owner);
     return (
       peer?.state === 'active' &&
       (context.deviceId === undefined ||
-        (peer.remoteAllowRelay && peer.shareDevices && this.peers.deviceAllowed(context.deviceId, owner)))
+        (peer.remoteAllowRelay && peer.shareDevices && (await this.peers.deviceAllowed(context.deviceId, owner))))
     );
   }
 
-  private assertAccess(context: WorkRoutingContext, owner = this.instance.instanceId): void {
+  private async assertAccess(context: WorkRoutingContext, owner = this.instance.instanceId): Promise<void> {
     try {
-      context.assertCurrent();
+      await context.assertCurrent();
     } catch {
       throw new RoutingError('ACCESS_DENIED', 'Work routing access is unavailable.');
     }
-    if (owner !== this.instance.instanceId && !this.peerAllowed(owner, context))
+    if (owner !== this.instance.instanceId && !(await this.peerAllowed(owner, context)))
       throw new RoutingError('ACCESS_DENIED', 'This instance is no longer available to the caller.');
   }
 
-  private targetAccess(target: ThreadRef, context: WorkRoutingContext): () => void {
+  private async targetAccess(target: ThreadRef, context: WorkRoutingContext): Promise<() => Promise<void>> {
     const { instanceId, threadId } = target;
-    this.assertAccess(context, instanceId);
-    const peer = this.peers.get(instanceId);
-    return () => {
-      this.assertAccess(context, instanceId);
+    await this.assertAccess(context, instanceId);
+    const peer = await this.peers.get(instanceId);
+    return async () => {
+      await this.assertAccess(context, instanceId);
       if (instanceId === this.instance.instanceId) {
-        const thread = this.threads.voiceWorkChat(threadId);
+        const thread = await this.threads.voiceWorkChat(threadId);
         if (!thread) throw this.targetUnavailable();
-        this.requireProject({ instanceId, cwd: thread.cwd });
+        await this.requireProject({ instanceId, cwd: thread.cwd });
       } else {
-        const current = this.peers.get(instanceId);
+        const current = await this.peers.get(instanceId);
         if (current?.pairId !== peer?.pairId || current?.revision !== peer?.revision)
           throw new RoutingError('ACCESS_DENIED', 'The instance connection changed.');
       }
@@ -554,8 +558,8 @@ export class WorkRoutingService {
     call: Call,
     context: WorkRoutingContext,
   ): Promise<Extract<z.output<(typeof replies)[Call['op']]>, { ok: true }>['result']> {
-    this.assertAccess(context, owner);
-    const verified = this.peers.get(owner);
+    await this.assertAccess(context, owner);
+    const verified = await this.peers.get(owner);
     if (!context.remote)
       throw new RoutingError('INSTANCE_UNAVAILABLE', 'The instance has no verified work routing connection.');
     const parser = replies[call.op as Call['op']];
@@ -563,14 +567,14 @@ export class WorkRoutingService {
     try {
       reply = await context.remote(owner, call);
     } catch (error) {
-      this.assertAccess(context, owner);
+      await this.assertAccess(context, owner);
       if (error instanceof ForbiddenException || error instanceof UnauthorizedException)
         throw new RoutingError('ACCESS_DENIED', 'The owner denied the work routing request.');
       throw new RoutingError('INSTANCE_UNAVAILABLE', 'The owner work routing connection is unavailable.');
     }
     const result = parser.safeParse(reply);
-    this.assertAccess(context, owner);
-    const current = this.peers.get(owner);
+    await this.assertAccess(context, owner);
+    const current = await this.peers.get(owner);
     if (current?.pairId !== verified?.pairId || current?.revision !== verified?.revision)
       throw new RoutingError('ACCESS_DENIED', 'The instance connection changed.');
     if (!result.success || result.data.callId !== call.callId)
@@ -599,7 +603,7 @@ export class WorkRoutingService {
     return payload as Extract<z.output<(typeof replies)[Call['op']]>, { ok: true }>['result'];
   }
 
-  private page<Item>(
+  private async page<Item>(
     call: RoutingCall & { params: { cursor?: string } },
     context: WorkRoutingContext,
     owner: string,
@@ -607,13 +611,13 @@ export class WorkRoutingService {
     key: (item: Item) => unknown,
     query?: string,
     scope?: unknown,
-  ): { items: Item[]; nextCursor?: string } {
-    this.assertAccess(context, owner);
+  ): Promise<{ items: Item[]; nextCursor?: string }> {
+    await this.assertAccess(context, owner);
     const { cursor, ...params } = call.params as { cursor?: string; query?: string };
     if (params.query !== undefined) params.query = query;
     const binding = hash([context.principalId, context.connectionId, call.op, context.source, owner, params, scope]);
     const digest = hash(items.map(key));
-    this.cursors ??= new HistoryCursorStore(this.cursorMetadata.cursorSigningKey());
+    this.cursors ??= new HistoryCursorStore(await this.cursorMetadata.cursorSigningKey());
     const previous = cursor ? this.cursors.resolve(cursor, binding) : undefined;
     if (previous && previous.snapshot.digest !== digest)
       throw new RoutingError('CURSOR_MISMATCH', 'The work catalog changed. Start a new search.');

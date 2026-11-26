@@ -59,38 +59,41 @@ export class VoiceLiveController {
   @ApiOperation({ summary: 'Store exact text and apply it to this live conversation once' })
   @Responds(VoiceSubmitTextReplySchema)
   @Fails({ 503: 'Live voice is unavailable.' })
-  text(@Req() request: Request, @Body({ schema: VoiceLiveTextSchema }) body: z.infer<typeof VoiceLiveTextSchema>) {
-    return this.live.text(request, body);
+  async text(
+    @Req() request: Request,
+    @Body({ schema: VoiceLiveTextSchema }) body: z.infer<typeof VoiceLiveTextSchema>,
+  ) {
+    return await this.live.text(request, body);
   }
   @Post('end')
   @HttpCode(200)
   @ApiOperation({ summary: 'Explicitly end a local voice session' })
   @Responds(VoiceEndSessionReplySchema)
   @Fails({ 503: 'Live voice is unavailable.' })
-  end(@Req() request: Request, @Body({ schema: VoiceLiveEndSchema }) body: z.infer<typeof VoiceLiveEndSchema>) {
-    return this.live.end(request, body);
+  async end(@Req() request: Request, @Body({ schema: VoiceLiveEndSchema }) body: z.infer<typeof VoiceLiveEndSchema>) {
+    return await this.live.end(request, body);
   }
   @Post('heartbeat')
   @HttpCode(200)
   @ApiOperation({ summary: 'Renew the bound local control connection' })
   @Responds(VoiceLiveStatusSchema)
   @Fails({ 409: 'The voice session is no longer active.', 503: 'Live voice is unavailable.' })
-  heartbeat(
+  async heartbeat(
     @Req() request: Request,
     @Body({ schema: VoiceLiveHeartbeatSchema }) body: z.infer<typeof VoiceLiveHeartbeatSchema>,
   ) {
-    return this.live.heartbeat(request, body);
+    return await this.live.heartbeat(request, body);
   }
   @Post('status')
   @HttpCode(200)
   @ApiOperation({ summary: 'Inspect local voice ownership without changing it' })
   @Responds(VoiceLiveStatusSchema)
   @Fails({ 403: 'The voice chat is unavailable.', 503: 'Live voice is unavailable.' })
-  status(
+  async status(
     @Req() request: Request,
     @Body({ schema: VoiceLiveStatusRequestSchema }) body: z.infer<typeof VoiceLiveStatusRequestSchema>,
   ) {
-    return this.live.status(request, body);
+    return await this.live.status(request, body);
   }
 
   @Post('captions')
@@ -122,11 +125,11 @@ export class VoiceLiveController {
   @ApiOperation({ summary: 'Read presentation metadata for loaded local voice history rows' })
   @Responds(VoiceCaptionHistorySchema)
   @Fails({ 403: 'The voice chat is unavailable.', 503: 'Live voice is unavailable.' })
-  captionHistory(
+  async captionHistory(
     @Req() request: Request,
     @Body({ schema: VoiceCaptionHistoryRequestSchema }) body: z.infer<typeof VoiceCaptionHistoryRequestSchema>,
   ) {
-    return this.live.captionHistory(request, body);
+    return await this.live.captionHistory(request, body);
   }
 
   @Post('debug-history')
@@ -135,10 +138,10 @@ export class VoiceLiveController {
   @ApiOperation({ summary: 'Read ephemeral voice diagnostics for an opted-in desktop launch' })
   @Responds(VoiceDebugHistorySchema)
   @Fails({ 403: 'Voice diagnostics or this voice chat are unavailable.', 503: 'Live voice is unavailable.' })
-  debugHistory(
+  async debugHistory(
     @Req() request: Request,
     @Body({ schema: VoiceDebugHistoryRequestSchema }) body: z.infer<typeof VoiceDebugHistoryRequestSchema>,
   ) {
-    return this.live.debugHistory(request, body);
+    return await this.live.debugHistory(request, body);
   }
 }

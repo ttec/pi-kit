@@ -14,33 +14,33 @@ import { VoiceSessionRepository, type VoicePluginAuthority } from '../db/voice-s
 export class VoiceSessionService {
   constructor(private readonly sessions: VoiceSessionRepository) {}
 
-  start(input: z.infer<typeof VoiceStartSessionParamsSchema>, host: { surfaceId: string }) {
+  async start(input: z.infer<typeof VoiceStartSessionParamsSchema>, host: { surfaceId: string }) {
     const request = VoiceStartSessionParamsSchema.parse(input);
     if (request.surfaceId !== host.surfaceId) throw new Error('The start belongs to another surface.');
-    return this.sessions.start(request);
+    return await this.sessions.start(request);
   }
-  status(ref: VoiceChatRef) {
-    return this.sessions.status(ref);
+  async status(ref: VoiceChatRef) {
+    return await this.sessions.status(ref);
   }
-  ready(host: VoicePluginAuthority) {
-    return this.sessions.ready(host);
+  async ready(host: VoicePluginAuthority) {
+    return await this.sessions.ready(host);
   }
-  heartbeat(host: VoicePluginAuthority) {
-    return this.sessions.heartbeat(host);
+  async heartbeat(host: VoicePluginAuthority) {
+    return await this.sessions.heartbeat(host);
   }
-  fail(host: VoicePluginAuthority) {
-    return this.sessions.fail(host);
+  async fail(host: VoicePluginAuthority) {
+    return await this.sessions.fail(host);
   }
-  end(session: SessionRef, input: z.infer<typeof VoiceEndSessionParamsSchema>, host: { surfaceId: string }) {
-    return this.sessions.end(session, host.surfaceId, VoiceEndSessionParamsSchema.parse(input));
+  async end(session: SessionRef, input: z.infer<typeof VoiceEndSessionParamsSchema>, host: { surfaceId: string }) {
+    return await this.sessions.end(session, host.surfaceId, VoiceEndSessionParamsSchema.parse(input));
   }
-  finish(input: z.infer<typeof VoiceFinishSessionParamsSchema>, host: VoicePluginAuthority) {
-    return this.sessions.finish(host, VoiceFinishSessionParamsSchema.parse(input));
+  async finish(input: z.infer<typeof VoiceFinishSessionParamsSchema>, host: VoicePluginAuthority) {
+    return await this.sessions.finish(host, VoiceFinishSessionParamsSchema.parse(input));
   }
-  maintain() {
-    this.sessions.maintain();
+  async maintain() {
+    await this.sessions.maintain();
   }
-  recover() {
-    this.sessions.recover();
+  async recover() {
+    await this.sessions.recover();
   }
 }

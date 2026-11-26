@@ -211,22 +211,23 @@ export class VoiceConfirmedActions {
     let slot: Slot | undefined;
     let claimed = false;
     try {
-      const binding = this.sessions.binding(lease.session);
+      const binding = await this.sessions.binding(lease.session);
       if (binding.surfaceId !== lease.surfaceId || lease.session.voiceChatRef.instanceId !== this.instance.instanceId)
         throw unavailable();
       const db = this.database.db;
-      const assertCurrent = () => {
+      const assertCurrent = async () => {
         signal.throwIfAborted();
         lease.assertCurrent();
         const { session, pluginId, fixedConfigHash, surfaceId } = binding;
-        db.transaction(() =>
-          this.guard.assertAllowed(db, {
-            request: { category: 'newWork', session, pluginId, fixedConfigHash },
-            surfaceId,
-          }),
+        await db.transaction(
+          async () =>
+            await this.guard.assertAllowed(db, {
+              request: { category: 'newWork', session, pluginId, fixedConfigHash },
+              surfaceId,
+            }),
         )();
       };
-      assertCurrent();
+      await assertCurrent();
       slot = this.slot(lease);
       if (slot.seen.has(turn.id) || slot.seen.size >= maxTurnsPerSession) throw stale();
       slot.seen.add(turn.id);
@@ -242,15 +243,15 @@ export class VoiceConfirmedActions {
       if (cancel) return { status: 'cancelled', message: 'The pending action was cancelled.' };
       const action = pending && confirming ? pending.intent : intent;
       if (!action) throw stale();
-      const target = this.resolve(lease, action);
+      const target = await this.resolve(lease, action);
       if (pending && confirming && !this.sameTarget(target, pending.target)) throw stale();
-      const assertTarget = () => {
-        assertCurrent();
-        const current = this.resolve(lease, action);
+      const assertTarget = async () => {
+        await assertCurrent();
+        const current = await this.resolve(lease, action);
         if (!this.sameTarget(current, target)) throw stale();
       };
       const snapshot = await this.snapshot(action, target.row);
-      assertTarget();
+      await assertTarget();
       if (!confirming) {
         const summary = `${snapshot.description} for ${this.where(target, exactLabel)}`;
         const message = input.requireRestatement
@@ -280,33 +281,37 @@ export class VoiceConfirmedActions {
 
       const beforeMutation = async () => {
         if ((await this.snapshot(action, target.row)).key !== snapshot.key) throw stale();
-        assertTarget();
+        await assertTarget();
         if (pending.expires <= Date.now()) throw stale();
         if (commandId) return; // Fetch and the subsequent Git mutation share the same durable attempt.
         const id = randomUUID();
-        const inserted = this.database.durable(() =>
-          db
-            .transaction(() => {
-              assertCurrent();
-              return db
-                .prepare(
-                  `INSERT OR IGNORE INTO voice_confirmed_actions
+        const inserted = await this.database.durable(
+          async () =>
+            await db
+              .transaction(async () => {
+                await assertCurrent();
+                return (
+                  await db
+                    .prepare(
+                      `INSERT OR IGNORE INTO voice_confirmed_actions
              (session_id, instruction_turn_id, confirmation_turn_id, command_id, thread_id, operation)
              VALUES (?, ?, ?, ?, ?, ?)`,
-                )
-                .run(sessionId, pending.instructionId, turn.id, id, target.row.id, action.op).changes;
-            })
-            .immediate(),
+                    )
+                    .run(sessionId, pending.instructionId, turn.id, id, target.row.id, action.op)
+                ).changes;
+              })
+              .immediate(),
         );
         if (inserted !== 1) throw stale();
         commandId = id;
       };
       const outcome = await this.mutate(action, target, beforeMutation, snapshot);
       if (commandId)
-        this.database.durable(() =>
-          db
-            .prepare('UPDATE voice_confirmed_actions SET outcome = ? WHERE command_id = ?')
-            .run(outcome.status, commandId),
+        await this.database.durable(
+          async () =>
+            await db
+              .prepare('UPDATE voice_confirmed_actions SET outcome = ? WHERE command_id = ?')
+              .run(outcome.status, commandId),
         );
       return outcome;
     } catch (error) {
@@ -372,21 +377,21 @@ export class VoiceConfirmedActions {
     return slot;
   }
 
-  private resolve(lease: VoiceRuntimeLease, intent: Action): Target {
+  private async resolve(lease: VoiceRuntimeLease, intent: Action): Promise<Target> {
     const source = lease.session.voiceChatRef;
-    const current = this.assignments.current(source)?.chat.chatRef;
+    const current = (await this.assignments.current(source))?.chat.chatRef;
     const selected = current && JSON.stringify(current);
-    const projects = new Map(this.projects.listWorkspaces().map((project) => [project.cwd, project.name]));
+    const projects = new Map((await this.projects.listWorkspaces()).map((project) => [project.cwd, project.name]));
     if (intent.threadRef.instanceId !== this.instance.instanceId) throw unavailable();
-    const row = this.rows.get(intent.threadRef.threadId);
+    const row = await this.rows.get(intent.threadRef.threadId);
     if (!row || !projects.has(row.cwd) || (intent.op !== 'delete' && row.archived)) throw unavailable();
     const { id, cwd } = row;
     const title = row.title;
     if (
       title &&
-      this.rows
-        .list({ cwd: row.cwd, includeArchived: true })
-        .some((other) => other.id !== id && other.cwd === cwd && other.title && fold(other.title) === fold(title))
+      (await this.rows.list({ cwd: row.cwd, includeArchived: true })).some(
+        (other) => other.id !== id && other.cwd === cwd && other.title && fold(other.title) === fold(title),
+      )
     )
       throw new Rejected(
         'ambiguous',
@@ -398,7 +403,7 @@ export class VoiceConfirmedActions {
       row: { ...row },
       revision: rowKey(row),
       project: sameName ? `${project} at ${row.cwd}` : project,
-      computer: this.instance.identity().name,
+      computer: (await this.instance.identity()).name,
       selected,
     };
   }
@@ -431,7 +436,7 @@ export class VoiceConfirmedActions {
     if (action.op === 'move') {
       if (path) throw unavailable();
       const project = await this.worktrees.projectGit(row.cwd);
-      const settings = this.worktrees.settingsOf(row.cwd);
+      const settings = await this.worktrees.settingsOf(row.cwd);
       const base = resolveBase({ setting: settings.base, current: project.branch });
       if (
         !project.git ||
@@ -441,7 +446,7 @@ export class VoiceConfirmedActions {
       )
         throw unavailable();
       const refs = await this.gitState(row.cwd, base);
-      const root = this.worktrees.rootOf(row.cwd);
+      const root = await this.worktrees.rootOf(row.cwd);
       return {
         key: JSON.stringify([refs, root, base, settings.carryChanges]),
         description: `moving into a new worktree under “${exactLabel(root)}” on branch “${exactLabel(action.branch)}” from “${exactLabel(base)}”, keeping local changes in the project folder,`,

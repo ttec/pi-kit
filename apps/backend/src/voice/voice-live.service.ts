@@ -272,12 +272,16 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
     private readonly workEvents?: VoiceWorkEventsRepository,
   ) {}
 
-  onModuleInit(): void {
-    this.sessions.recover();
-    this.historyRecords.discardTerminalReservations();
+  async onModuleInit(): Promise<void> {
+    await this.sessions.recover();
+    await this.historyRecords.discardTerminalReservations();
     this.ready = true;
-    this.workResults = this.agui?.trackedWorkResults$.subscribe((result) => this.routeWorkResult(result));
-    this.timer = setInterval(() => this.maintain(), 250);
+    this.workResults = this.agui?.trackedWorkResults$.subscribe((result) => {
+      void this.routeWorkResult(result).catch(() => undefined);
+    });
+    this.timer = setInterval(() => {
+      void this.maintain().catch(() => undefined);
+    }, 250);
     this.timer.unref();
   }
 
@@ -325,20 +329,20 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
       this.surfaces.assertCurrent(surface);
       if (call.params.surfaceId !== surface.surfaceId) throw new VoiceWriteRejected('stale');
       const pending = this.reservations.get(surface.surfaceId);
-      const replay = this.sessions.replayStart(call.params);
+      const replay = await this.sessions.replayStart(call.params);
       if (replay) {
         const result =
           pending?.start.call.params.startId === call.params.startId && replay.kind !== 'idConflict'
-            ? this.advanceAdmission(pending)
+            ? await this.advanceAdmission(pending)
             : replay;
         return this.startReply(call.callId, result);
       }
       if (pending) return this.failure(VoiceStartSessionReplySchema, call.callId, 'SESSION_STALE');
       // Prove B is available before changing A's live session.
-      const config = this.localConfig(call.params.voiceChatRef);
+      const config = await this.localConfig(call.params.voiceChatRef);
       const plugin = this.plugins.get(config);
       if (!plugin) throw new LiveRuntimeError('PLUGIN_UNAVAILABLE');
-      this.states.load(
+      await this.states.load(
         call.params.voiceChatRef,
         { pluginId: config.pluginId, fixedConfigHash: fixedVoiceConfigHash(config) },
         plugin.stateFormats,
@@ -349,12 +353,12 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
           !runtime.fenced &&
           runtime.authority.session.voiceChatRef.voiceChatId !== call.params.voiceChatRef.voiceChatId,
       );
-      const prepared = this.sessions.prepareSurfaceStart(call.params, prior?.authority);
+      const prepared = await this.sessions.prepareSurfaceStart(call.params, prior?.authority);
       if (prepared.kind === 'replay') return this.startReply(call.callId, prepared.result);
       reservation = { surface, start: input, admission: prepared.admission, predecessor: prior, debugRun };
       this.reservations.set(surface.surfaceId, reservation);
       if (prior) {
-        this.endRuntime(prior, 'chatSwitch');
+        await this.endRuntime(prior, 'chatSwitch');
         while (!prior.fenced) {
           await delay(20);
           this.requireReady();
@@ -363,17 +367,18 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
       }
       const result =
         this.reservations.get(surface.surfaceId) === reservation
-          ? this.advanceAdmission(reservation)
-          : this.sessions.replayStart(call.params)!;
-      this.reconcile();
+          ? await this.advanceAdmission(reservation)
+          : (await this.sessions.replayStart(call.params))!;
+      await this.reconcile();
       return this.startReply(call.callId, result);
     } catch (error) {
-      if (reservation && this.reservations.get(surface.surfaceId) === reservation) this.abandonAdmission(reservation);
+      if (reservation && this.reservations.get(surface.surfaceId) === reservation)
+        await this.abandonAdmission(reservation);
       return this.caught(VoiceStartSessionReplySchema, call.callId, error);
     }
   }
 
-  private startReply(callId: string, result: ReturnType<VoiceSessionRepository['start']>) {
+  private startReply(callId: string, result: Awaited<ReturnType<VoiceSessionRepository['start']>>) {
     if (result.kind === 'pending') return this.failure(VoiceStartSessionReplySchema, callId, 'SESSION_STALE');
     if (result.kind === 'idConflict') return this.failure(VoiceStartSessionReplySchema, callId, 'ID_CONFLICT');
     if (result.kind === 'conflict')
@@ -395,22 +400,24 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
     return VoiceStartSessionReplySchema.parse({ v: 1, callId, ok: true, result });
   }
 
-  private advanceAdmission(reservation: SurfaceReservation): ReturnType<VoiceSessionRepository['start']> {
+  private async advanceAdmission(
+    reservation: SurfaceReservation,
+  ): Promise<ReturnType<VoiceSessionRepository['start']>> {
     this.requireReady();
     this.surfaces.assertCurrent(reservation.surface);
     if (reservation.predecessor && !reservation.predecessor.fenced) return { kind: 'pending' };
-    const result = this.sessions.releaseSurfaceStart(reservation.admission);
+    const result = await this.sessions.releaseSurfaceStart(reservation.admission);
     if (result.kind === 'assigned') {
-      this.launch(reservation.surface, result.status.session, reservation.debugRun);
-      this.sessions.completeSurfaceStart(reservation.admission);
+      await this.launch(reservation.surface, result.status.session, reservation.debugRun);
+      await this.sessions.completeSurfaceStart(reservation.admission);
       this.reservations.delete(reservation.surface.surfaceId);
-    } else if (result.kind !== 'reserved') this.abandonAdmission(reservation);
+    } else if (result.kind !== 'reserved') await this.abandonAdmission(reservation);
     return result;
   }
 
-  private abandonAdmission(reservation: SurfaceReservation): void {
-    this.sessions.abandonSurfaceStart(reservation.admission);
-    this.sessions.completeSurfaceStart(reservation.admission);
+  private async abandonAdmission(reservation: SurfaceReservation): Promise<void> {
+    await this.sessions.abandonSurfaceStart(reservation.admission);
+    await this.sessions.completeSurfaceStart(reservation.admission);
     this.reservations.delete(reservation.surface.surfaceId);
   }
 
@@ -420,12 +427,12 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
     this.requireReady();
     try {
       const runtime = this.runtime(surface, input.session);
-      const stored = this.records.submitText(runtime.authority, input.call.params);
+      const stored = await this.records.submitText(runtime.authority, input.call.params);
       runtime.debug?.link({ source: 'typed', id: stored.inputId }, stored.messageId);
-      const claim = this.records.claimApplication(runtime.authority, stored.inputId);
+      const claim = await this.records.claimApplication(runtime.authority, stored.inputId);
       if (claim.claimed) {
         this.rememberWorkContext(runtime, 'user', input.call.params.text);
-        this.acceptWorkTurn(runtime, { source: 'typed', id: stored.inputId }, input.call.params.text);
+        await this.acceptWorkTurn(runtime, { source: 'typed', id: stored.inputId }, input.call.params.text);
         this.notify(runtime, 'textAccepted', {
           inputId: stored.inputId,
           messageId: stored.messageId,
@@ -443,24 +450,24 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
             });
           } catch {
             // A lost connected reply remains unknown. Actual ending failure must precede producer settlement.
-            if (!runtime.fenced) this.latchEndingFailure(runtime);
+            if (!runtime.fenced) await this.latchEndingFailure(runtime);
             return;
           }
           const reply = VoicePluginSessionEventSchema.parse(output);
           this.assertRuntime(runtime);
-          this.receipts.observe(runtime.authority, reply);
+          await this.receipts.observe(runtime.authority, reply);
           if (
             reply.type !== 'inputApplied' ||
             reply.payload.inputId !== stored.inputId ||
             reply.payload.messageId !== stored.messageId
           )
             throw new VoiceRecordConflict('ID_CONFLICT');
-          this.event(runtime, reply);
+          await this.event(runtime, reply);
         });
         this.track(runtime, operation);
       }
       this.assertRuntime(runtime, true);
-      const result = this.inputs.forResume(input.session.voiceChatRef, stored.historySeq - 1, 1)[0];
+      const result = (await this.inputs.forResume(input.session.voiceChatRef, stored.historySeq - 1, 1))[0];
       return VoiceSubmitTextReplySchema.parse({
         v: 1,
         callId: input.call.callId,
@@ -477,13 +484,13 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  end(request: Request, value: z.infer<typeof VoiceLiveEndSchema>) {
+  async end(request: Request, value: z.infer<typeof VoiceLiveEndSchema>) {
     const input = VoiceLiveEndSchema.parse(value);
     const surface = this.surfaces.resolve(request, input.handle);
     this.requireReady();
     try {
-      const result = this.sessions.end(input.session, surface.surfaceId, input.call.params);
-      this.reconcile();
+      const result = await this.sessions.end(input.session, surface.surfaceId, input.call.params);
+      await this.reconcile();
       if ('kind' in result) return this.failure(VoiceEndSessionReplySchema, input.call.callId, 'ID_CONFLICT');
       return VoiceEndSessionReplySchema.parse({ v: 1, callId: input.call.callId, ok: true, result });
     } catch (error) {
@@ -491,7 +498,7 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  heartbeat(request: Request, value: z.infer<typeof VoiceLiveHeartbeatSchema>) {
+  async heartbeat(request: Request, value: z.infer<typeof VoiceLiveHeartbeatSchema>) {
     const input = VoiceLiveHeartbeatSchema.parse(value);
     const surface = this.surfaces.resolve(request, input.handle);
     this.requireReady();
@@ -503,30 +510,33 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
       if (prior && input.event.seq <= prior.seq) {
         if (input.event.seq !== prior.seq || input.event.eventId !== prior.eventId)
           throw new VoiceWriteRejected('stale');
-        status = this.sessions.status(source);
+        status = await this.sessions.status(source);
       } else {
         runtime.heartbeat = { seq: input.event.seq, eventId: input.event.eventId };
-        status = this.sessions.heartbeat(runtime.authority);
-        this.reconcile();
+        status = await this.sessions.heartbeat(runtime.authority);
+        await this.reconcile();
       }
-      return VoiceLiveStatusSchema.parse({ status, workTargetRevision: this.routing.currentTargetRevision(source) });
+      return VoiceLiveStatusSchema.parse({
+        status,
+        workTargetRevision: await this.routing.currentTargetRevision(source),
+      });
     } catch (error) {
       if (error instanceof VoiceWriteRejected) throw new ConflictException('The voice session is no longer active.');
       throw error;
     }
   }
 
-  status(request: Request, value: z.infer<typeof VoiceLiveStatusRequestSchema>) {
+  async status(request: Request, value: z.infer<typeof VoiceLiveStatusRequestSchema>) {
     const input = VoiceLiveStatusRequestSchema.parse(value);
     this.surfaces.resolve(request, input.handle);
     this.requireReady();
     try {
-      this.localConfig(input.voiceChatRef);
+      await this.localConfig(input.voiceChatRef);
     } catch (error) {
       if (error instanceof HistoryError) throw new ForbiddenException('This voice chat is unavailable.');
       throw error;
     }
-    return VoiceLiveStatusSchema.parse({ status: this.sessions.status(input.voiceChatRef) });
+    return VoiceLiveStatusSchema.parse({ status: await this.sessions.status(input.voiceChatRef) });
   }
 
   captions(request: Request, input: z.infer<typeof VoiceCaptionStreamSchema>) {
@@ -556,13 +566,13 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
       );
   }
 
-  captionHistory(request: Request, input: z.infer<typeof VoiceCaptionHistoryRequestSchema>) {
+  async captionHistory(request: Request, input: z.infer<typeof VoiceCaptionHistoryRequestSchema>) {
     this.surfaces.resolve(request, input.handle);
     this.requireReady();
     try {
-      this.localConfig(input.voiceChatRef);
+      await this.localConfig(input.voiceChatRef);
       return VoiceCaptionHistorySchema.parse({
-        items: this.historyRecords.captionPresentation(input.voiceChatRef, input.messageIds),
+        items: await this.historyRecords.captionPresentation(input.voiceChatRef, input.messageIds),
       });
     } catch (error) {
       if (error instanceof HistoryError) throw new ForbiddenException('This voice chat is unavailable.');
@@ -570,13 +580,13 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  debugHistory(request: Request, input: z.infer<typeof VoiceDebugHistoryRequestSchema>) {
+  async debugHistory(request: Request, input: z.infer<typeof VoiceDebugHistoryRequestSchema>) {
     const runId = voiceDebugRunForRequest(request, VOICE_DEBUG_ROUTES.history);
     if (!runId) throw new ForbiddenException('Voice diagnostics require an opted-in desktop launch.');
     const surface = this.surfaces.resolve(request, input.handle);
     this.requireReady();
     try {
-      this.localConfig(input.voiceChatRef);
+      await this.localConfig(input.voiceChatRef);
       return VoiceDebugHistorySchema.parse({
         entries: input.keepSurface
           ? []
@@ -592,11 +602,14 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  private launch(surface: VoiceSurface, session: SessionRef, debugRun?: string): void {
+  private async launch(surface: VoiceSurface, session: SessionRef, debugRun?: string): Promise<void> {
     if (this.runtimes.has(session.sessionId)) return;
-    const snapshot = this.sessions.snapshot(session);
+    const snapshot = await this.sessions.snapshot(session);
+    this.surfaces.assertCurrent(surface);
+    await this.localConfig(session.voiceChatRef);
+    this.surfaces.assertCurrent(surface);
     const runtime: Runtime = {
-      authority: this.sessions.binding(session),
+      authority: await this.sessions.binding(session),
       surface,
       config: snapshot.config,
       fenced: false,
@@ -627,8 +640,8 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
       this.assertRuntime(runtime);
       const plugin = this.plugins.get(runtime.config);
       if (!plugin) throw new LiveRuntimeError('PLUGIN_UNAVAILABLE');
-      const state = this.states.load(session.voiceChatRef, runtime.authority, plugin.stateFormats);
-      const historyAnchor = this.historyRecords.resumeAnchor(session.voiceChatRef);
+      const state = await this.states.load(session.voiceChatRef, runtime.authority, plugin.stateFormats);
+      const historyAnchor = await this.historyRecords.resumeAnchor(session.voiceChatRef);
       const page = await this.readHistory(
         runtime,
         GetChatHistoryCallSchema.parse({
@@ -643,7 +656,7 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
       );
       this.assertRuntime(runtime);
       if (!page.ok) throw new LiveRuntimeError(page.error.code);
-      const currentAnchor = this.historyRecords.resumeAnchor(session.voiceChatRef);
+      const currentAnchor = await this.historyRecords.resumeAnchor(session.voiceChatRef);
       if (currentAnchor.head !== historyAnchor.head || currentAnchor.revision !== historyAnchor.revision)
         throw new LiveRuntimeError('HISTORY_CHANGED');
       runtime.expectedReadyHistorySeq = historyAnchor.head;
@@ -657,20 +670,22 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
         configRevision: runtime.config.configRevision,
         ...(state ? { state } : {}),
         historyHeadSeq: runtime.expectedReadyHistorySeq,
-        historySnapshot: plugin.resumeHistory ? this.confirmedHistory(session.voiceChatRef, page.result) : page.result,
+        historySnapshot: plugin.resumeHistory
+          ? await this.confirmedHistory(session.voiceChatRef, page.result)
+          : page.result,
       });
       runtime.adapter = plugin.create(this.host(runtime, plugin.resumeHistory !== undefined));
       try {
         await runtime.adapter.start(bootstrap);
       } catch {
-        if (!runtime.fenced) this.endRuntime(runtime, 'failure');
+        if (!runtime.fenced) await this.endRuntime(runtime, 'failure');
       }
     });
     this.track(
       runtime,
-      boot.catch(() => {
+      boot.catch(async () => {
         if (!runtime.fenced && !runtime.ending) {
-          this.endRuntime(runtime, 'failure');
+          await this.endRuntime(runtime, 'failure');
         }
       }),
     );
@@ -680,12 +695,12 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
     return Object.freeze({
       ...(runtime.debug ? { voiceDebug: true as const } : {}),
       assertCurrent: (ending?: boolean) => this.assertRuntime(runtime, ending),
-      failed: () => {
+      failed: async () => {
         if (runtime.fenced) return;
-        this.latchEndingFailure(runtime);
-        this.endRuntime(runtime, 'failure');
+        await this.latchEndingFailure(runtime);
+        await this.endRuntime(runtime, 'failure');
       },
-      event: (value: unknown) => this.event(runtime, value),
+      event: async (value: unknown) => await this.event(runtime, value),
       caption: (session: SessionRef, update: Parameters<NonNullable<VoiceLiveHost['caption']>>[1]) => {
         if (!sameVoiceSession(runtime.authority.session, session)) throw new VoiceWriteRejected('stale');
         if (runtime.ending || runtime.fenced) return;
@@ -712,30 +727,31 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
           projectVoiceDebugPluginStep(step, { secrets: runtime.secrets, patterns: this.redaction?.extraPatterns() }),
         );
       },
-      microphoneFinal: (value: unknown) => this.event(runtime, VoiceMicrophoneFinalEventSchema.parse(value), true),
+      microphoneFinal: async (value: unknown) =>
+        await this.event(runtime, VoiceMicrophoneFinalEventSchema.parse(value), true),
       workAction: (turn: VoiceProfileWorkActionTurn, action: VoiceProfileWorkAction) =>
         this.debugWorkAction(runtime, turn, action),
-      workEvents: (request: VoiceProfileWorkEventsRequest) => this.workEventRequest(runtime, request),
+      workEvents: async (request: VoiceProfileWorkEventsRequest) => await this.workEventRequest(runtime, request),
       interruptWorkTurn: (turn: VoiceProfileWorkActionTurn) => {
         const active = runtime.workTurn?.identity;
         if (active?.source === turn.source && active.id === turn.id) runtime.workTurn = undefined;
       },
-      beginCheckpoint: (writeId: string) => this.beginCheckpoint(runtime, writeId),
+      beginCheckpoint: async (writeId: string) => await this.beginCheckpoint(runtime, writeId),
       history: async (call: Parameters<VoiceLiveHost['history']>[0]) => {
         const reply = await this.readHistory(runtime, call);
         return reply.ok && confirmedOnly
           ? GetChatHistoryReplySchema.parse({
               ...reply,
-              result: this.confirmedHistory(runtime.authority.session.voiceChatRef, reply.result),
+              result: await this.confirmedHistory(runtime.authority.session.voiceChatRef, reply.result),
             })
           : reply;
       },
       currentWorkHistory: (request: Parameters<VoiceLiveHost['currentWorkHistory']>[0]) =>
         this.prepareCurrentWorkHistory(runtime, request),
       readWork: (call: Parameters<VoiceLiveHost['readWork']>[0]) => this.readWork(runtime, call),
-      inputs: (after = 0) => {
+      inputs: async (after = 0) => {
         this.assertRuntime(runtime);
-        return this.inputs.forResume(runtime.authority.session.voiceChatRef, after);
+        return await this.inputs.forResume(runtime.authority.session.voiceChatRef, after);
       },
       credential: (slot: string) => this.credential(runtime, slot),
       onRevoke: (callback: () => void) => {
@@ -764,26 +780,30 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  private event(runtime: Runtime, value: unknown, microphone = false) {
+  private async event(runtime: Runtime, value: unknown, microphone = false) {
     this.assertRuntime(runtime, true);
     const event = VoicePluginSessionEventSchema.parse(value);
     if (!sameVoiceSession(event.session, runtime.authority.session)) throw new VoiceWriteRejected('stale');
-    if (event.type === 'pluginFailed') this.latchEndingFailure(runtime);
+    if (event.type === 'pluginFailed') await this.latchEndingFailure(runtime);
     if (event.type === 'pluginReady' || event.type === 'pluginFailed') {
-      this.receipts.observe(runtime.authority, event);
+      await this.receipts.observe(runtime.authority, event);
       if (event.type === 'pluginReady' && event.payload.throughHistorySeq !== runtime.expectedReadyHistorySeq)
         throw new VoiceRecordConflict('HISTORY_INCOMPLETE');
-      const result = this.sessions.lifecycle(runtime.authority, event);
+      const result = await this.sessions.lifecycle(runtime.authority, event);
       if (event.type === 'pluginReady' && !runtime.flushWriteId) {
         runtime.flushWriteId = randomUUID();
-        this.records.admitCheckpoint(runtime.authority, runtime.flushWriteId);
+        await this.records.admitCheckpoint(runtime.authority, runtime.flushWriteId);
       }
-      this.reconcile();
+      await this.reconcile();
       this.notify(runtime, 'sessionStatus', { state: result.state, statusRevision: result.statusRevision });
-      if (event.type === 'pluginReady') queueMicrotask(() => this.replayWorkEvents(runtime));
+      if (event.type === 'pluginReady')
+        queueMicrotask(() => {
+          void this.replayWorkEvents(runtime).catch(() => undefined);
+        });
       return result;
     }
-    const result = this.records.acceptRecordEvent(runtime.authority, event);
+    const result = await this.records.acceptRecordEvent(runtime.authority, event);
+    this.assertRuntime(runtime, true);
     const historyOnlyUserSpeech =
       !microphone &&
       event.type === 'transcriptUpdated' &&
@@ -794,7 +814,7 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
       if (event.payload.role === 'user' && !event.payload.inputId && !historyOnlyUserSpeech)
         runtime.debug?.link({ source: 'microphone', id: event.payload.utteranceId }, result.messageId);
       if (microphone) {
-        this.acceptWorkTurn(
+        await this.acceptWorkTurn(
           runtime,
           { source: 'microphone', id: event.payload.utteranceId },
           event.payload.text,
@@ -841,12 +861,12 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
     if (runtime.lastUserWorkTurn) runtime.lastUserWorkTurn.speech = undefined;
   }
 
-  private acceptWorkTurn(
+  private async acceptWorkTurn(
     runtime: Runtime,
     identity: VoiceProfileWorkActionTurn,
     text: string,
     speech?: WorkSpeechPosition,
-  ): void {
+  ): Promise<void> {
     if (!runtime.nativeWorkActions) return;
     const pending = runtime.workClarification;
     if (pending) {
@@ -865,7 +885,7 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
     }
     const previous = runtime.lastUserWorkTurn;
     const acceptedAt = Date.now();
-    const targetRevision = this.routing.currentTargetRevision(runtime.authority.session.voiceChatRef);
+    const targetRevision = await this.routing.currentTargetRevision(runtime.authority.session.voiceChatRef);
     const precursor =
       identity.source === 'microphone' &&
       speech &&
@@ -949,13 +969,16 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
       turn.text.includes(action.text)
         ? turn.precursor
         : undefined;
-    if (precursor && turn.targetRevision !== this.routing.currentTargetRevision(runtime.authority.session.voiceChatRef))
+    if (
+      precursor &&
+      turn.targetRevision !== (await this.routing.currentTargetRevision(runtime.authority.session.voiceChatRef))
+    )
       return { status: 'conflict' };
     const priorExpires =
       action.name === 'sendWorkMessage' && action.continuation ? turn.previousRequest?.expiresAt : undefined;
     const grounded = precursor ? { ...turn, text: `${precursor}\n${turn.text}` } : turn;
     if (precursor && this.hasSecret(runtime, precursor)) return { status: 'unavailable' };
-    const decision = this.groundWorkAction(runtime, grounded, action, actions.pinWorkTarget.bind(actions));
+    const decision = await this.groundWorkAction(runtime, grounded, action, actions.pinWorkTarget.bind(actions));
     if ('status' in decision) {
       if (decision.clarification || decision.status === 'cancelled')
         turn.action = { key, result: Promise.resolve(decision) };
@@ -978,7 +1001,7 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
     const unlisten = runtimeLease.onRevoke(() => controller.abort());
     const lease: VoiceRuntimeLease = {
       ...runtimeLease,
-      assertCurrent: () => {
+      assertCurrent: async () => {
         runtimeLease.assertCurrent();
         if (runtime.workTurn !== turn || turn.expiresAt <= Date.now()) throw new VoiceWriteRejected('stale');
         if (
@@ -990,7 +1013,7 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
           throw new VoiceWriteRejected('stale');
         if (
           defaultRevision !== undefined &&
-          defaultRevision !== this.routing.currentTargetRevision(runtime.authority.session.voiceChatRef)
+          defaultRevision !== (await this.routing.currentTargetRevision(runtime.authority.session.voiceChatRef))
         ) {
           targetConflict = true;
           throw new VoiceWriteRejected('stale');
@@ -1003,7 +1026,7 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
       .then(async (): Promise<VoiceWorkActionResult | VoiceConfirmedActionResult> => {
         const accepted = { id: turnId, text: turn.text };
         if (intent.op === 'answer') {
-          const question = this.workEvents?.question(this.workEventAccess(runtime), intent.questionId);
+          const question = await this.workEvents?.question(this.workEventAccess(runtime), intent.questionId);
           if (!question || !this.agui)
             return { status: 'unavailable', message: 'This work question is no longer available.' };
           const assertAccess = () => {
@@ -1052,7 +1075,7 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
           );
         return actions.executeAuthorized!(lease, controller.signal, turnId, intent);
       })
-      .then((receipt): VoiceProfileWorkActionResult => {
+      .then(async (receipt): Promise<VoiceProfileWorkActionResult> => {
         if (targetConflict && receipt.status !== 'done') return { status: 'conflict' };
         if ('message' in receipt) {
           const pending = receipt.pending;
@@ -1081,7 +1104,7 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
           receipt.target &&
           receipt.project &&
           receipt.commandId &&
-          turn.targetRevision === this.routing.currentTargetRevision(runtime.authority.session.voiceChatRef)
+          turn.targetRevision === (await this.routing.currentTargetRevision(runtime.authority.session.voiceChatRef))
             ? { id: randomUUID(), field: 'activation' as const }
             : undefined;
         if (clarification && receipt.target && receipt.project && receipt.commandId) {
@@ -1165,13 +1188,13 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
     return result;
   }
 
-  private groundWorkAction(
+  private async groundWorkAction(
     runtime: Runtime,
     turn: NonNullable<Runtime['workTurn']>,
     action: VoiceProfileWorkAction,
     pinTarget: VoiceWorkActions['pinWorkTarget'],
     continuation?: { source: string; pinned?: ThreadRef; remaining: number; targetRevision?: string },
-  ): NativeWorkDecision | VoiceProfileWorkActionResult {
+  ): Promise<NativeWorkDecision | VoiceProfileWorkActionResult> {
     const realtime = usesRealtimeWorkActions(runtime);
     const evidence = action.evidence ?? '';
     if (!realtime && (!evidence.trim() || !turn.text.includes(evidence))) return { status: 'instructionRequired' };
@@ -1194,7 +1217,7 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
       }
       if (
         pending.targetRevision !== undefined &&
-        pending.targetRevision !== this.routing.currentTargetRevision(runtime.authority.session.voiceChatRef)
+        pending.targetRevision !== (await this.routing.currentTargetRevision(runtime.authority.session.voiceChatRef))
       )
         return { status: 'conflict' };
       return {
@@ -1213,7 +1236,7 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
         pending.expiresAt <= Date.now()
       )
         return { status: 'stale' };
-      if (pending.revision !== this.routing.currentTargetRevision(runtime.authority.session.voiceChatRef))
+      if (pending.revision !== (await this.routing.currentTargetRevision(runtime.authority.session.voiceChatRef)))
         return { status: 'conflict' };
       return {
         op: 'resolveActivation',
@@ -1246,7 +1269,7 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
       }
       if (
         draft.targetRevision !== undefined &&
-        draft.targetRevision !== this.routing.currentTargetRevision(runtime.authority.session.voiceChatRef)
+        draft.targetRevision !== (await this.routing.currentTargetRevision(runtime.authority.session.voiceChatRef))
       )
         return { status: 'conflict' };
       if (draft.field !== 'thread' && action.targetRef && !draft.action.targetRef)
@@ -1264,7 +1287,7 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
       };
       delete merged.clarificationId;
       delete merged.targetUnresolved;
-      return this.groundWorkAction(runtime, { ...turn, text: source }, merged, pinTarget, {
+      return await this.groundWorkAction(runtime, { ...turn, text: source }, merged, pinTarget, {
         source,
         pinned: draft.pinned,
         remaining: draft.remaining - 1,
@@ -1272,9 +1295,9 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
       });
     }
     if (action.name === 'answerWorkQuestion') {
-      const question = this.workEvents?.question(this.workEventAccess(runtime), action.questionId);
+      const question = await this.workEvents?.question(this.workEventAccess(runtime), action.questionId);
       if (!question || !this.agui) return { status: 'unavailable' };
-      const snapshot = this.workQuestionCandidates(runtime);
+      const snapshot = await this.workQuestionCandidates(runtime);
       if (!snapshot.complete) return { status: 'ambiguous' };
       const candidates = snapshot.questions;
       const selected = candidates.find((candidate) => candidate.questionId === action.questionId);
@@ -1377,7 +1400,7 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
     if (action.name !== 'sendWorkMessage') {
       if (
         this.usesActiveDefault(action) &&
-        turn.targetRevision !== this.routing.currentTargetRevision(runtime.authority.session.voiceChatRef)
+        turn.targetRevision !== (await this.routing.currentTargetRevision(runtime.authority.session.voiceChatRef))
       )
         return { status: 'conflict' };
       if (action.name === 'renameWorkThread' && !literalName(action.title)) return { status: 'instructionRequired' };
@@ -1400,7 +1423,7 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
       };
       if (action.targetUnresolved || (action.name === 'focusWorkThread' && target.kind === 'current'))
         return stage('thread');
-      const pinned = pinTarget(
+      const pinned = await pinTarget(
         this.runtimeLease(runtime),
         continuation?.pinned ? { kind: 'pinned', ref: continuation.pinned, project: action.project } : target,
         action.name === 'restoreWorkThread' || action.name === 'deleteWorkThread',
@@ -1441,9 +1464,13 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
       }
       return { status: 'unavailable' };
     }
-    const stageProposal = (ref: ThreadRef, text: string, targetRevision?: string): VoiceProfileWorkActionResult => {
-      const row = this.threads?.get(ref.threadId);
-      const workspace = row && this.projects.listWorkspaces().find(({ cwd }) => cwd === row.cwd);
+    const stageProposal = async (
+      ref: ThreadRef,
+      text: string,
+      targetRevision?: string,
+    ): Promise<VoiceProfileWorkActionResult> => {
+      const row = await this.threads?.get(ref.threadId);
+      const workspace = row && (await this.projects.listWorkspaces()).find(({ cwd }) => cwd === row.cwd);
       if (
         !row ||
         !workspace ||
@@ -1480,7 +1507,7 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
         return { status: 'unavailable' };
       if (
         pending.targetRevision !== undefined &&
-        pending.targetRevision !== this.routing.currentTargetRevision(runtime.authority.session.voiceChatRef)
+        pending.targetRevision !== (await this.routing.currentTargetRevision(runtime.authority.session.voiceChatRef))
       )
         return { status: 'conflict' };
       if (
@@ -1490,7 +1517,7 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
         action.text &&
         (realtime || turn.text.includes(action.text))
       ) {
-        if (action.propose) return stageProposal(pending.target, action.text, pending.targetRevision);
+        if (action.propose) return await stageProposal(pending.target, action.text, pending.targetRevision);
         return {
           op: 'send',
           target: { kind: 'pinned', ref: pending.target, project: pending.project },
@@ -1498,7 +1525,8 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
         };
       }
       if (pending.field === 'thread' && proven && (action.text === undefined || action.text === pending.text)) {
-        if (action.propose || pending.propose) return stageProposal(proven.ref, pending.text, pending.targetRevision);
+        if (action.propose || pending.propose)
+          return await stageProposal(proven.ref, pending.text, pending.targetRevision);
         return { op: 'send', target: { ...target, project: pending.project }, text: pending.text };
       }
       return { status: 'instructionRequired' };
@@ -1517,14 +1545,18 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
       return { status: 'instructionRequired' };
     if (
       this.usesActiveDefault(action) &&
-      turn.targetRevision !== this.routing.currentTargetRevision(runtime.authority.session.voiceChatRef)
+      turn.targetRevision !== (await this.routing.currentTargetRevision(runtime.authority.session.voiceChatRef))
     )
       return { status: 'conflict' };
-    const pinned = action.targetUnresolved ? 'unavailable' : pinTarget(this.runtimeLease(runtime), target);
+    const pinned = action.targetUnresolved ? 'unavailable' : await pinTarget(this.runtimeLease(runtime), target);
     if (typeof pinned !== 'string') {
       if (action.text) {
         if (action.propose)
-          return stageProposal(pinned, action.text, this.usesActiveDefault(action) ? turn.targetRevision : undefined);
+          return await stageProposal(
+            pinned,
+            action.text,
+            this.usesActiveDefault(action) ? turn.targetRevision : undefined,
+          );
         return { op: 'send', target: { kind: 'pinned', ref: pinned, project: action.project }, text: action.text };
       }
       runtime.workClarification = {
@@ -1555,31 +1587,34 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
   }
 
   private workEventAccess(runtime: Runtime): VoiceWorkEventAccess {
-    const assertCurrent = () => {
+    const assertCurrent = async () => {
       this.assertRuntime(runtime);
+      await this.sessions.assertCurrent(runtime.authority);
       this.assertAudioRuntime(runtime);
     };
-    const canReadTarget = (ref: ThreadRef) =>
-      !!this.deliveryHost?.ownsWorkTarget(ref) &&
-      !!this.threads?.get(ref.threadId) &&
-      !this.threads.get(ref.threadId)?.archived;
+    const canReadTarget = async (ref: ThreadRef) => {
+      if (!(await this.deliveryHost?.ownsWorkTarget(ref))) return false;
+      const row = await this.threads?.get(ref.threadId);
+      this.assertRuntime(runtime);
+      return !!row && !row.archived;
+    };
     return {
       source: runtime.authority.session.voiceChatRef,
       assertCurrent,
       canReadTarget,
-      assertAccess: ({ threadRef }) => {
-        assertCurrent();
-        if (!canReadTarget(threadRef)) throw new VoiceWriteRejected('stale');
-        return true;
+      assertAccess: async ({ threadRef }) => {
+        await assertCurrent();
+        if (!(await canReadTarget(threadRef))) throw new VoiceWriteRejected('stale');
+        return true as const;
       },
     };
   }
 
-  private workEventView(runtime: Runtime, event: VoiceWorkEvent): VoiceProfileWorkEvent {
+  private async workEventView(runtime: Runtime, event: VoiceWorkEvent): Promise<VoiceProfileWorkEvent> {
     const result = event.result;
     const title = this.workDisplayText(
       runtime,
-      this.threads?.get(result.threadRef.threadId)?.title || 'Work thread',
+      (await this.threads?.get(result.threadRef.threadId))?.title || 'Work thread',
       200,
     );
     const feedback: VoiceProfileWorkFeedback =
@@ -1617,53 +1652,63 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
-  private workQuestionCandidates(runtime: Runtime) {
-    const questions =
-      this.workEvents
-        ?.activeQuestions(
+  private async workQuestionCandidates(runtime: Runtime) {
+    const questions = await Promise.all(
+      (
+        (await this.workEvents?.activeQuestions(
           this.workEventAccess(runtime),
           (ref, interruptId) => this.agui?.isTrackedWorkQuestionPending(ref, interruptId) ?? false,
-        )
-        .map((question) => ({
-          questionId: question.questionId,
-          title: this.workDisplayText(
-            runtime,
-            this.threads?.get(question.threadRef.threadId)?.title || 'Work thread',
-            200,
-          ),
-          text: this.workDisplayText(runtime, question.text, 500),
-          ...(question.answer.type === 'select'
-            ? { options: question.answer.options.map((option) => this.workDisplayText(runtime, option, 120)) }
-            : {}),
-        })) ?? [];
+        )) ?? []
+      ).map(async (question) => ({
+        questionId: question.questionId,
+        title: this.workDisplayText(
+          runtime,
+          (await this.threads?.get(question.threadRef.threadId))?.title || 'Work thread',
+          200,
+        ),
+        text: this.workDisplayText(runtime, question.text, 500),
+        ...(question.answer.type === 'select'
+          ? { options: question.answer.options.map((option) => this.workDisplayText(runtime, option, 120)) }
+          : {}),
+      })),
+    );
     return questions.length <= 12 ? { questions, complete: true } : { questions: [], complete: false };
   }
 
-  private workEventRequest(runtime: Runtime, request: VoiceProfileWorkEventsRequest): VoiceProfileWorkEventsResult {
+  private async workEventRequest(
+    runtime: Runtime,
+    request: VoiceProfileWorkEventsRequest,
+  ): Promise<VoiceProfileWorkEventsResult> {
     if (request.op === 'activeTarget') {
       this.assertRuntime(runtime);
       this.assertAudioRuntime(runtime);
-      const ref = this.routing.currentLocalTarget(runtime.authority.session.voiceChatRef);
+      const ref = await this.routing.currentLocalTarget(runtime.authority.session.voiceChatRef);
       if (!ref || this.hasSecret(runtime, ref)) return { targetRef: null };
       this.rememberWorkTarget(runtime, ref);
       return { targetRef: ref };
     }
     if (!this.workEvents) return { accepted: false };
     const access = this.workEventAccess(runtime);
-    if (request.op === 'questions') return this.workQuestionCandidates(runtime);
+    if (request.op === 'questions') return await this.workQuestionCandidates(runtime);
     if (request.op === 'list')
-      return { events: this.workEvents.list(access, request).map((event) => this.workEventView(runtime, event)) };
+      return {
+        events: await Promise.all(
+          (await this.workEvents.list(access, request)).map((event) => this.workEventView(runtime, event)),
+        ),
+      };
     if (request.op === 'accept') {
-      const accepted = this.workEvents.accept(access, request.eventId);
+      const accepted = await this.workEvents.accept(access, request.eventId);
       const flight = this.workEventInFlight.get(runtime);
       if (accepted && flight?.eventId === request.eventId) {
         this.workEventCursor.set(runtime, flight.sequence);
         this.workEventInFlight.delete(runtime);
-        queueMicrotask(() => this.replayWorkEvents(runtime));
+        queueMicrotask(() => {
+          void this.replayWorkEvents(runtime).catch(() => undefined);
+        });
       }
       return { accepted };
     }
-    if (request.op === 'presented') return { accepted: this.workEvents.presented(access, request.eventId) };
+    if (request.op === 'presented') return { accepted: await this.workEvents.presented(access, request.eventId) };
     if (
       request.speech &&
       (this.hasSecret(runtime, request.speech) ||
@@ -1671,28 +1716,28 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
     )
       return { accepted: false };
     return {
-      accepted: this.workEvents.decide(access, request.eventId, {
+      accepted: await this.workEvents.decide(access, request.eventId, {
         relevance: request.relevance,
         ...(request.speech ? { speech: request.speech } : {}),
       }),
     };
   }
 
-  private replayWorkEvents(runtime: Runtime): void {
+  private async replayWorkEvents(runtime: Runtime): Promise<void> {
     if (!this.workEvents || !runtime.adapter?.workEvent || this.workEventInFlight.has(runtime)) return;
     try {
       const context = runtime.workContext.map(({ role, text }) => ({
         role,
         text: this.workDisplayText(runtime, text, 1000),
       }));
-      for (const event of this.workEvents.list(this.workEventAccess(runtime), {
+      for (const event of await this.workEvents.list(this.workEventAccess(runtime), {
         pendingOnly: true,
         afterSequence: this.workEventCursor.get(runtime),
         limit: 1,
       })) {
         const flight = { eventId: event.eventId, sequence: event.sequence };
         this.workEventInFlight.set(runtime, flight);
-        void runtime.adapter.workEvent(this.workEventView(runtime, event), context).catch(() => {
+        void runtime.adapter.workEvent(await this.workEventView(runtime, event), context).catch(() => {
           if (this.workEventInFlight.get(runtime) === flight) this.workEventInFlight.delete(runtime);
         });
       }
@@ -1701,8 +1746,8 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  private routeWorkResult(_result: TrackedWorkResult): void {
-    for (const runtime of this.runtimes.values()) this.replayWorkEvents(runtime);
+  private async routeWorkResult(_result: TrackedWorkResult): Promise<void> {
+    for (const runtime of this.runtimes.values()) await this.replayWorkEvents(runtime);
   }
 
   private rememberWorkContext(runtime: Runtime, role: 'user' | 'assistant', text: string): void {
@@ -1722,22 +1767,29 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
     return redact(text, this.redaction?.extraPatterns()).slice(0, maxLength);
   }
 
-  private beginCheckpoint(runtime: Runtime, writeId: string) {
+  private async beginCheckpoint(runtime: Runtime, writeId: string) {
     this.assertRuntime(runtime);
     if (runtime.checkpoint) throw new VoiceRecordConflict('ID_CONFLICT');
-    this.records.admitCheckpoint(runtime.authority, writeId);
     let release!: () => void;
     const settled = new Promise<void>((resolve) => {
       release = resolve;
     });
     const operation = { writeId, settled, release };
     runtime.checkpoint = operation;
-    return (value: unknown) => {
+    try {
+      await this.records.admitCheckpoint(runtime.authority, writeId);
+      this.assertRuntime(runtime);
+    } catch (error) {
+      if (runtime.checkpoint === operation) runtime.checkpoint = undefined;
+      release();
+      throw error;
+    }
+    return async (value: unknown) => {
       try {
         this.assertRuntime(runtime, true);
         const input = VoiceSavePluginStateParamsSchema.parse(value);
         if (input.writeId !== writeId) throw new VoiceRecordConflict('ID_CONFLICT');
-        return this.saveState(runtime, input);
+        return await this.saveState(runtime, input);
       } finally {
         if (runtime.checkpoint === operation) runtime.checkpoint = undefined;
         release();
@@ -1745,13 +1797,13 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
-  private saveState(runtime: Runtime, input: z.infer<typeof VoiceSavePluginStateParamsSchema>) {
+  private async saveState(runtime: Runtime, input: z.infer<typeof VoiceSavePluginStateParamsSchema>) {
     this.assertRuntime(runtime, true);
     const plugin = this.plugins.get(runtime.config);
     if (!plugin?.stateFormats.includes(input.formatVersion)) throw new VoiceRecordConflict('STATE_INCOMPATIBLE');
     for (const secret of runtime.secrets)
       if (containsSecret(input.state, secret)) throw new VoiceRecordConflict('STATE_INCOMPATIBLE');
-    return VoiceSavePluginStateResultSchema.parse(this.records.saveCheckpoint(runtime.authority, input));
+    return VoiceSavePluginStateResultSchema.parse(await this.records.saveCheckpoint(runtime.authority, input));
   }
 
   private async readHistory(runtime: Runtime, value: Parameters<VoiceLiveHost['history']>[0]) {
@@ -1769,8 +1821,8 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
     return GetChatHistoryReplySchema.parse(reply);
   }
 
-  private confirmedHistory(ref: VoiceChatRef, page: HistoryPage): HistoryPage {
-    const pending = this.inputs.unconfirmedMessages(
+  private async confirmedHistory(ref: VoiceChatRef, page: HistoryPage): Promise<HistoryPage> {
+    const pending = await this.inputs.unconfirmedMessages(
       ref,
       page.items.map(({ sourceEntryId }) => sourceEntryId),
     );
@@ -1868,7 +1920,7 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
       this.assertAudioRuntime(runtime);
     };
     const hasSecret = (candidate: unknown) => [...runtime.secrets].some((secret) => containsSecret(candidate, secret));
-    assertCurrent();
+    await assertCurrent();
     if (hasSecret(call)) return () => failure('INVALID_ARGUMENT');
     const stop = new AbortController();
     const unlisten = this.subscribeRevocation(runtime, () => stop.abort());
@@ -1895,8 +1947,8 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
           return this.routingPeer.read(
             owner,
             VoiceRoutingPeerCallSchema.parse(request),
-            () => {
-              assertCurrent();
+            async () => {
+              await assertCurrent();
               assertPeer?.();
             },
             stop.signal,
@@ -1904,9 +1956,9 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
           );
         },
       });
-      assertCurrent();
-      return () => {
-        assertCurrent();
+      await assertCurrent();
+      return async () => {
+        await assertCurrent();
         try {
           assertPeer?.();
         } catch {
@@ -1919,23 +1971,25 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
                 ...reply,
                 result: {
                   ...reply.result,
-                  items: reply.result.items.map((item) => {
-                    if (
-                      !('chatRef' in item) ||
-                      item.chatRef.type !== 'work' ||
-                      item.chatRef.instanceId !== session.voiceChatRef.instanceId
-                    )
-                      return item;
-                    const row = this.threads?.get(item.chatRef.threadId);
-                    const lastUsed = row && Math.max(row.updatedAt, row.lastOpenedAt ?? 0);
-                    return row
-                      ? {
-                          ...item,
-                          ...(lastUsed ? { lastUsedAt: new Date(lastUsed).toISOString() } : {}),
-                          ...(includeArchived ? { archived: row.archived } : {}),
-                        }
-                      : item;
-                  }),
+                  items: await Promise.all(
+                    reply.result.items.map(async (item) => {
+                      if (
+                        !('chatRef' in item) ||
+                        item.chatRef.type !== 'work' ||
+                        item.chatRef.instanceId !== session.voiceChatRef.instanceId
+                      )
+                        return item;
+                      const row = await this.threads?.get(item.chatRef.threadId);
+                      const lastUsed = row && Math.max(row.updatedAt, row.lastOpenedAt ?? 0);
+                      return row
+                        ? {
+                            ...item,
+                            ...(lastUsed ? { lastUsedAt: new Date(lastUsed).toISOString() } : {}),
+                            ...(includeArchived ? { archived: row.archived } : {}),
+                          }
+                        : item;
+                    }),
+                  ),
                 },
               }
             : reply;
@@ -1968,15 +2022,15 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
       runtime.config.configSchemaVersion,
     );
     if (!registered?.profile.secretSlots.includes(slot)) throw new VoiceWriteRejected('stale');
-    const owner = this.references.getChatOwner(runtime.authority.session.voiceChatRef.voiceChatId);
-    const account = owner && this.references.getReferences(owner)[slot];
+    const owner = await this.references.getChatOwner(runtime.authority.session.voiceChatRef.voiceChatId);
+    const account = owner && (await this.references.getReferences(owner))[slot];
     if (!owner || !account) throw new LiveRuntimeError('PLUGIN_UNAVAILABLE');
     if (runtime.secrets.size >= 64) throw new LiveRuntimeError('PLUGIN_UNAVAILABLE');
     const value = await this.secrets.readVoiceCredentialVersion(account);
     this.assertRuntime(runtime);
     if (
-      this.references.getChatOwner(runtime.authority.session.voiceChatRef.voiceChatId) !== owner ||
-      this.references.getReferences(owner)[slot] !== account
+      (await this.references.getChatOwner(runtime.authority.session.voiceChatRef.voiceChatId)) !== owner ||
+      (await this.references.getReferences(owner))[slot] !== account
     )
       throw new VoiceWriteRejected('stale');
     runtime.secrets.add(value);
@@ -1993,17 +2047,11 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
 
   private assertRuntime(runtime: Runtime, ending = false): void {
     this.assertRuntimeSurface(runtime, ending);
-    const config = this.localConfig(runtime.authority.session.voiceChatRef);
-    if (fixedVoiceConfigHash(config) !== runtime.authority.fixedConfigHash) throw new VoiceWriteRejected('stale');
-    this.sessions.assertCurrent(runtime.authority, ending);
   }
 
   private assertAudioRuntime(runtime: Runtime): void {
     this.assertRuntimeSurface(runtime, false);
-    if (
-      runtime.authority.session.voiceChatRef.instanceId !== this.projects.instanceId ||
-      !this.sessions.assertCurrentAudio(runtime.authority)
-    )
+    if (runtime.authority.session.voiceChatRef.instanceId !== this.projects.instanceId)
       throw new HistoryError('ACCESS_DENIED');
   }
 
@@ -2018,10 +2066,10 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
     if (!ending) this.surfaces.assertCurrent(runtime.surface);
   }
 
-  private localConfig(ref: VoiceChatRef) {
-    const chat = this.chats.get(ref);
-    const config = this.chats.getConfig(ref);
-    if (!chat || !config || !this.projects.listWorkspaces().some(({ cwd }) => cwd === chat.projectRef.cwd))
+  private async localConfig(ref: VoiceChatRef) {
+    const chat = await this.chats.get(ref);
+    const config = await this.chats.getConfig(ref);
+    if (!chat || !config || !(await this.projects.listWorkspaces()).some(({ cwd }) => cwd === chat.projectRef.cwd))
       throw new HistoryError('ACCESS_DENIED');
     return config;
   }
@@ -2029,24 +2077,33 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
     if (!this.ready) throw new ServiceUnavailableException('Live voice is unavailable.');
   }
 
-  private maintain(): void {
+  private async maintain(): Promise<void> {
     if (!this.ready) return;
-    this.sessions.maintain();
-    this.reconcile();
+    await this.sessions.maintain();
+    for (const runtime of this.runtimes.values()) {
+      if (runtime.fenced || runtime.ending) continue;
+      try {
+        if (!(await this.sessions.assertCurrentAudio(runtime.authority)))
+          await this.endRuntime(runtime, 'connectionLost');
+      } catch {
+        await this.endRuntime(runtime, 'connectionLost');
+      }
+    }
+    await this.reconcile();
     for (const reservation of this.reservations.values()) {
       try {
-        this.advanceAdmission(reservation);
+        await this.advanceAdmission(reservation);
       } catch {
-        this.abandonAdmission(reservation);
+        await this.abandonAdmission(reservation);
       }
     }
   }
 
-  private reconcile(): void {
+  private async reconcile(): Promise<void> {
     for (const runtime of this.runtimes.values()) {
       if (runtime.fenced) continue;
-      const row = this.sessions.snapshot(runtime.authority.session);
-      if (row.status.state === 'ended' || row.status.state === 'failed') this.fence(runtime);
+      const row = await this.sessions.snapshot(runtime.authority.session);
+      if (row.status.state === 'ended' || row.status.state === 'failed') await this.fence(runtime);
       else if (row.status.state === 'ending' && !runtime.ending) {
         runtime.ending = true;
         this.revoke(runtime);
@@ -2058,22 +2115,22 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
           });
         this.track(
           runtime,
-          this.flush(runtime).catch(() => {
-            if (!runtime.fenced) this.endRuntime(runtime, 'failure');
+          this.flush(runtime).catch(async () => {
+            if (!runtime.fenced) await this.endRuntime(runtime, 'failure');
           }),
         );
       }
     }
   }
-  private endRuntime(runtime: Runtime, reason: 'chatSwitch' | 'connectionLost' | 'failure') {
-    if (reason === 'failure') this.latchEndingFailure(runtime);
-    const row = this.sessions.snapshot(runtime.authority.session);
+  private async endRuntime(runtime: Runtime, reason: 'chatSwitch' | 'connectionLost' | 'failure') {
+    if (reason === 'failure') await this.latchEndingFailure(runtime);
+    const row = await this.sessions.snapshot(runtime.authority.session);
     if (!row.end)
-      this.sessions.end(runtime.authority.session, runtime.surface.surfaceId, { endId: randomUUID(), reason });
-    this.reconcile();
+      await this.sessions.end(runtime.authority.session, runtime.surface.surfaceId, { endId: randomUUID(), reason });
+    await this.reconcile();
   }
-  private latchEndingFailure(runtime: Runtime): void {
-    const end = this.sessions.snapshot(runtime.authority.session).end;
+  private async latchEndingFailure(runtime: Runtime): Promise<void> {
+    const end = (await this.sessions.snapshot(runtime.authority.session)).end;
     if (end && end.reason !== 'failure' && end.reason !== 'connectionLost') runtime.endingProducerFailed = true;
   }
   private async flush(runtime: Runtime): Promise<void> {
@@ -2082,14 +2139,14 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
     if (runtime.checkpoint) await runtime.checkpoint.settled;
     this.assertRuntime(runtime, true);
     if (!runtime.adapter || !runtime.flushWriteId) return;
-    const row = this.sessions.snapshot(runtime.authority.session);
+    const row = await this.sessions.snapshot(runtime.authority.session);
     if (!row.end) return;
-    const previous = this.states.load(
+    const previous = await this.states.load(
       runtime.authority.session.voiceChatRef,
       runtime.authority,
       this.plugins.get(runtime.config)!.stateFormats,
     );
-    const historyHead = this.historyRecords.head(runtime.authority.session.voiceChatRef);
+    const historyHead = await this.historyRecords.head(runtime.authority.session.voiceChatRef);
     const result = flushSchema.parse(
       await runtime.adapter.flush({
         endId: row.end.endId,
@@ -2101,14 +2158,14 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
     this.assertRuntime(runtime, true);
     if (result.checkpoint.writeId !== runtime.flushWriteId || result.finish.endId !== row.end.endId)
       throw new VoiceRecordConflict('ID_CONFLICT');
-    const receipt = this.saveState(runtime, result.checkpoint);
+    const receipt = await this.saveState(runtime, result.checkpoint);
     if (
       result.finish.finalStateRevision !== receipt.revision ||
       result.finish.throughHistorySeq !== receipt.throughHistorySeq
     )
       throw new VoiceRecordConflict('ID_CONFLICT');
-    if (!runtime.endingProducerFailed) this.sessions.finish(runtime.authority, result.finish);
-    this.reconcile();
+    if (!runtime.endingProducerFailed) await this.sessions.finish(runtime.authority, result.finish);
+    await this.reconcile();
   }
   private subscribeRevocation(runtime: Runtime, callback: () => void): () => void {
     this.assertRuntime(runtime);
@@ -2142,7 +2199,7 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
       /* Notification failure cannot undo a durable transition. */
     }
   }
-  private fence(runtime: Runtime): void {
+  private async fence(runtime: Runtime): Promise<void> {
     if (runtime.fenced) return;
     runtime.fenced = true;
     runtime.debug?.finish();
@@ -2150,7 +2207,8 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
     this.revoke(runtime);
     runtime.secrets.clear();
     runtime.checkpoint?.release();
-    this.records.sessionClosed(runtime.authority);
+    this.runtimes.delete(runtime.authority.session.sessionId);
+    await this.records.sessionClosed(runtime.authority);
     const close = Promise.resolve()
       .then(() => runtime.adapter?.close())
       .catch(() => undefined);
@@ -2167,21 +2225,25 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
     this.workResults?.unsubscribe();
     this.surfaces.stop();
     if (this.timer) clearInterval(this.timer);
-    for (const reservation of this.reservations.values()) this.abandonAdmission(reservation);
+    for (const reservation of this.reservations.values()) await this.abandonAdmission(reservation);
     const runtimes = [...this.runtimes.values()];
-    for (const runtime of runtimes) this.endRuntime(runtime, 'connectionLost');
+    for (const runtime of runtimes) await this.endRuntime(runtime, 'connectionLost');
     const deadline = Math.max(
       Date.now(),
-      ...runtimes.map((runtime) => this.sessions.snapshot(runtime.authority.session).end?.deadline ?? Date.now()),
+      ...(await Promise.all(
+        runtimes.map(
+          async (runtime) => (await this.sessions.snapshot(runtime.authority.session)).end?.deadline ?? Date.now(),
+        ),
+      )),
     );
     while (Date.now() < deadline && runtimes.some((runtime) => !runtime.fenced)) {
-      this.sessions.maintain();
-      this.reconcile();
+      await this.sessions.maintain();
+      await this.reconcile();
       await delay(Math.min(20, Math.max(1, deadline - Date.now())));
     }
-    this.sessions.maintain();
-    this.reconcile();
-    for (const runtime of runtimes) if (!runtime.fenced) this.fence(runtime);
+    await this.sessions.maintain();
+    await this.reconcile();
+    for (const runtime of runtimes) if (!runtime.fenced) await this.fence(runtime);
     await Promise.race([Promise.allSettled(runtimes.flatMap((runtime) => [...runtime.pending])), delay(50)]);
   }
 

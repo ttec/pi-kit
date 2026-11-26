@@ -62,7 +62,7 @@ export class VoiceRoutingController {
     @Req() request: Request,
     @Body({ schema: VoiceRoutingReadSchema }) body: z.infer<typeof VoiceRoutingReadSchema>,
   ) {
-    const context = this.localContext(request, body.source);
+    const context = await this.localContext(request, body.source);
     return VoiceRoutingReadReplySchema.parse(await this.routing.execute(body.call, context));
   }
 
@@ -76,8 +76,8 @@ export class VoiceRoutingController {
     @Req() request: Request,
     @Body({ schema: VoiceRoutingCreateSchema }) body: z.infer<typeof VoiceRoutingCreateSchema>,
   ) {
-    const context = this.localContext(request, body.source);
-    const projectRef = body.params.projectRef ?? this.chats.get(body.source)?.projectRef;
+    const context = await this.localContext(request, body.source);
+    const projectRef = body.params.projectRef ?? (await this.chats.get(body.source))?.projectRef;
     if (!projectRef) throw new ForbiddenException('The source chat is unavailable.');
     return CreateWorkChatReplySchema.parse(
       await this.routing.execute(
@@ -102,11 +102,11 @@ export class VoiceRoutingController {
     @Body({ schema: VoiceRoutingSelectSchema }) body: z.infer<typeof VoiceRoutingSelectSchema>,
   ) {
     const { call, handle, session } = body;
-    const context = this.localContext(request, session.voiceChatRef);
+    const context = await this.localContext(request, session.voiceChatRef);
     try {
       const lease = this.live.leaseLocalRuntime(request, handle, session);
       lease.assertCurrent();
-      const live = this.sessions.binding(session);
+      const live = await this.sessions.binding(session);
       return SetCurrentChatReplySchema.parse(
         await this.routing.execute(call, {
           ...context,
@@ -168,20 +168,20 @@ export class VoiceRoutingController {
     return VoiceRoutingPeerReplySchema.parse(await this.routing.execute(call, context));
   }
 
-  private localContext(request: Request, source: VoiceChatRef): WorkRoutingContext {
+  private async localContext(request: Request, source: VoiceChatRef): Promise<WorkRoutingContext> {
     const authority = authenticatedRequest(request);
     if (authority.identity.kind !== 'owner') throw new UnauthorizedException();
     const principal = this.access.forRequest(request);
     const actor = principal.authorize();
-    const assertCurrent = () => {
+    const assertCurrent = async () => {
       const current = principal.authorize();
       if (current.principalId !== actor.principalId || current.connectionId !== actor.connectionId)
         throw new ForbiddenException('The owner connection changed.');
-      const chat = this.chats.get(source);
-      if (!chat || !this.projects.listWorkspaces().some(({ cwd }) => cwd === chat.projectRef.cwd))
+      const chat = await this.chats.get(source);
+      if (!chat || !(await this.projects.listWorkspaces()).some(({ cwd }) => cwd === chat.projectRef.cwd))
         throw new ForbiddenException('The source chat is unavailable.');
     };
-    assertCurrent();
+    await assertCurrent();
     return {
       ...actor,
       source,

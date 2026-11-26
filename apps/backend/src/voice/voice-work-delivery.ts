@@ -73,7 +73,7 @@ export class VoiceWorkDelivery implements OnModuleDestroy {
 
   async selectedProposalTarget(source: VoiceChatRef): Promise<VoiceWorkProposal['target'] | undefined> {
     if (this.host.capability().state !== 'ready') return undefined;
-    const selected = this.assignments.current(source)?.chat;
+    const selected = (await this.assignments.current(source))?.chat;
     if (!selected) return undefined;
     const { instanceId, threadId } = selected.chatRef;
     const threadRef = { instanceId, threadId };
@@ -100,7 +100,7 @@ export class VoiceWorkDelivery implements OnModuleDestroy {
       if (unavailable)
         return SendChatMessageReplySchema.parse({ v: 2, callId: call.callId, ok: false, error: unavailable });
       this.host.assertAvailable();
-      const access = this.authorize(lease, signal);
+      const access = await this.authorize(lease, signal);
       const { requestId, target: selectedTarget, text, delivery } = call.params;
       const original = await this.delivery.readOriginalSender(
         requestId,
@@ -121,14 +121,15 @@ export class VoiceWorkDelivery implements OnModuleDestroy {
       }
 
       const source = access.authority.session.voiceChatRef;
-      const target = selectedTarget === 'current' ? this.assignments.current(source)?.chat.chatRef : selectedTarget;
+      const target =
+        selectedTarget === 'current' ? (await this.assignments.current(source))?.chat.chatRef : selectedTarget;
       if (!target) throw new NotFoundException('Select a work chat first.');
       const threadRef = { instanceId: target.instanceId, threadId: target.threadId };
       if (approvedTarget && (selectedTarget !== 'current' || !sameWorkTarget(approvedTarget, threadRef)))
         throw new ForbiddenException('The approved work target changed.');
-      const assertSelected = () => {
+      const assertSelected = async () => {
         if (selectedTarget === 'current') {
-          const current = this.assignments.current(source)?.chat.chatRef;
+          const current = (await this.assignments.current(source))?.chat.chatRef;
           if (!current || !sameWorkTarget(threadRef, current))
             throw new ForbiddenException('The current work target changed.');
         }
@@ -157,7 +158,7 @@ export class VoiceWorkDelivery implements OnModuleDestroy {
   async status(lease: VoiceRuntimeLease, signal: AbortSignal, call: Status): Promise<GetDeliveryStatusReply> {
     try {
       this.host.assertAvailable();
-      const access = this.authorize(lease, signal);
+      const access = await this.authorize(lease, signal);
       const { requestId, threadRef } = call.params;
       const original = await this.delivery.readOriginalSender(
         requestId,
@@ -192,7 +193,7 @@ export class VoiceWorkDelivery implements OnModuleDestroy {
         assertCurrent();
         if (scope.requestId !== requestId || !sameWorkTarget(scope.threadRef, threadRef))
           throw new ForbiddenException();
-        return true;
+        return true as const;
       });
       if (!actor) throw new ServiceUnavailableException('The original work receipt is unverified.');
       const result = await this.readStatus(
@@ -211,14 +212,14 @@ export class VoiceWorkDelivery implements OnModuleDestroy {
     await Promise.allSettled([...this.outbound]);
   }
 
-  private authorize(lease: VoiceRuntimeLease, signal: AbortSignal): VoiceDeliveryAccess {
+  private async authorize(lease: VoiceRuntimeLease, signal: AbortSignal): Promise<VoiceDeliveryAccess> {
     const assertCurrent = () => {
       signal.throwIfAborted();
       this.shutdown.signal.throwIfAborted();
       lease.assertCurrent();
     };
     assertCurrent();
-    const authority = this.sessions.binding(lease.session);
+    const authority = await this.sessions.binding(lease.session);
     if (authority.surfaceId !== lease.surfaceId) throw new VoiceWriteRejected('stale');
     const actor = workHash(workJson(['pi-kit:voice-work-actor:v1', lease.principalId, authority]));
     return { authority, sourceInstanceId: authority.session.voiceChatRef.instanceId, actor, signal, assertCurrent };
@@ -233,7 +234,7 @@ export class VoiceWorkDelivery implements OnModuleDestroy {
       access.assertCurrent();
       if (scope.actor !== access.actor || scope.requestId !== requestId) throw new ForbiddenException();
       if (scope.threadRef.instanceId === access.sourceInstanceId) await this.assertLocalTarget(scope.threadRef);
-      return true;
+      return true as const;
     };
   }
 
@@ -249,7 +250,7 @@ export class VoiceWorkDelivery implements OnModuleDestroy {
       extra?.();
       if (!sameWorkTarget(threadRef, scope.threadRef)) throw new ForbiddenException();
       access.assertCurrent();
-      return true;
+      return true as const;
     };
   }
 
@@ -267,16 +268,16 @@ export class VoiceWorkDelivery implements OnModuleDestroy {
     } = intake;
     const owner = threadRef.instanceId;
     const pinned = this.peers.pin(owner);
-    const preflight = () => {
+    const preflight = async () => {
       access.assertCurrent();
-      assertSelected();
+      await assertSelected();
       pinned();
     };
     const signal = AbortSignal.any([access.signal, this.shutdown.signal, AbortSignal.timeout(6000)]);
     await this.peers.requireCapability(owner, preflight, signal);
     const target = await this.peers.call(owner, { op: 'target', threadRef }, preflight, signal);
     if (target.op !== 'target' || !sameWorkTarget(target.threadRef, threadRef)) throw new ForbiddenException();
-    preflight();
+    await preflight();
     this.host.assertAvailable();
     const accepted = await this.delivery.prepareSenderOnce(
       intake,

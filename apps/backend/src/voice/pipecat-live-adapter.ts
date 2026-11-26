@@ -28,6 +28,7 @@ export class PipecatLiveAdapter implements VoiceLiveAdapter {
   );
   private readonly receiveBudget = new AudioCredit(40, 20);
   private writes = Promise.resolve();
+  private receives = Promise.resolve();
   private queued = 0;
   private readCalls = 0;
   private socket?: AudioSocket;
@@ -58,13 +59,14 @@ export class PipecatLiveAdapter implements VoiceLiveAdapter {
       'abort',
       () => {
         for (const call of this.pending.values()) call.refuse();
-        if (!this.lifetime.signal.aborted) this.host.failed();
+        if (!this.lifetime.signal.aborted) void Promise.resolve(this.host.failed()).catch(() => undefined);
       },
       { once: true },
     );
     socket.listen((raw, binary) => {
       if (!this.receiveBudget.spend(1)) throw new Error('Profile receive limit exceeded.');
-      this.receive(audioText(raw, binary, VOICE_PROFILE_LIMITS.frameBytes));
+      const message = audioText(raw, binary, VOICE_PROFILE_LIMITS.frameBytes);
+      this.receives = this.receives.then(() => this.receive(message)).catch(() => socket.close());
     });
     const { historySnapshot, state, ...metadata } = bootstrap;
     await this.send({ v: 2, kind: 'historySnapshot', page: historySnapshot });
@@ -106,7 +108,7 @@ export class PipecatLiveAdapter implements VoiceLiveAdapter {
     clearTimeout(this.checkpointTimer);
     this.lifetime.abort();
     this.socket?.close();
-    await Promise.all([this.socket?.closed, this.writes]);
+    await Promise.all([this.socket?.closed, this.writes, this.receives]);
   }
 
   private request(message: Extract<VoiceProfileHostMessage, { callId: string }>, kind: Pending['kind']) {
@@ -135,7 +137,8 @@ export class PipecatLiveAdapter implements VoiceLiveAdapter {
     });
   }
 
-  private receive(value: unknown): void {
+  private async receive(value: unknown): Promise<void> {
+    this.lifetime.signal.throwIfAborted();
     const message = VoiceProfileSidecarMessageSchema.parse(value);
     if (message.kind === 'caption') {
       this.host.caption?.(message.session, message.update);
@@ -148,8 +151,8 @@ export class PipecatLiveAdapter implements VoiceLiveAdapter {
     this.host.assertCurrent(true);
     switch (message.kind) {
       case 'workEvents': {
-        const result = this.host.workEvents?.(message.request) ?? { accepted: false };
-        void this.send({ v: 2, kind: 'workEventsReply', callId: message.callId, result });
+        const result = (await this.host.workEvents?.(message.request)) ?? { accepted: false };
+        await this.send({ v: 2, kind: 'workEventsReply', callId: message.callId, result });
         return;
       }
       case 'microphoneFinal':
@@ -157,8 +160,8 @@ export class PipecatLiveAdapter implements VoiceLiveAdapter {
         if (message.event.type === 'inputApplied') throw new Error('Unsolicited profile input receipt.');
         const receipt =
           message.kind === 'microphoneFinal' && this.host.microphoneFinal
-            ? this.host.microphoneFinal(message.event)
-            : this.host.event(message.event);
+            ? await this.host.microphoneFinal(message.event)
+            : await this.host.event(message.event);
         if (
           message.event.type === 'transcriptUpdated' &&
           message.event.payload.phase === 'final' &&
@@ -182,10 +185,10 @@ export class PipecatLiveAdapter implements VoiceLiveAdapter {
       case 'workRead':
         this.read(
           () => this.host.readWork(message.call),
-          (publish) => ({
+          async (publish) => ({
             v: 2,
             kind: 'workReadReply',
-            reply: publish(),
+            reply: await publish(),
           }),
           {
             v: 2,
@@ -230,17 +233,19 @@ export class PipecatLiveAdapter implements VoiceLiveAdapter {
     }
   }
 
-  private readHistory(prepare: () => Promise<GetChatHistoryReply | (() => GetChatHistoryReply)>): void {
-    this.read(prepare, (result) => ({
+  private readHistory(
+    prepare: () => Promise<GetChatHistoryReply | (() => GetChatHistoryReply | Promise<GetChatHistoryReply>)>,
+  ): void {
+    this.read(prepare, async (result) => ({
       v: 2,
       kind: 'historyReply',
-      reply: typeof result === 'function' ? result() : result,
+      reply: typeof result === 'function' ? await result() : result,
     }));
   }
 
   private read<Result>(
     prepare: () => Promise<Result>,
-    reply: (result: Result) => VoiceProfileHostMessage,
+    reply: (result: Result) => VoiceProfileHostMessage | Promise<VoiceProfileHostMessage>,
     busyReply?: VoiceProfileHostMessage,
   ): void {
     if (this.ending || this.lifetime.signal.aborted) return;
@@ -268,15 +273,15 @@ export class PipecatLiveAdapter implements VoiceLiveAdapter {
     if (this.ending) return;
     this.confirmedHistorySeq = Math.max(this.confirmedHistorySeq, position);
     if (this.checkpointTimer || this.confirmedHistorySeq <= this.checkpointHistorySeq) return;
-    this.checkpointTimer = setTimeout(() => {
+    this.checkpointTimer = setTimeout(async () => {
       this.checkpointTimer = undefined;
       const profileId = this.bootstrap?.effectiveConfig.profileId;
       if (this.ending || this.lifetime.signal.aborted || !profileId) return;
       const writeId = randomUUID();
       const throughHistorySeq = this.confirmedHistorySeq;
       try {
-        const save = this.host.beginCheckpoint(writeId);
-        const receipt = save({
+        const save = await this.host.beginCheckpoint(writeId);
+        const receipt = await save({
           writeId,
           expectedRevision: this.checkpointRevision,
           throughHistorySeq,
@@ -294,14 +299,18 @@ export class PipecatLiveAdapter implements VoiceLiveAdapter {
     this.checkpointTimer.unref();
   }
 
-  private async send(value: VoiceProfileHostMessage | (() => VoiceProfileHostMessage)): Promise<void> {
+  private async send(
+    value: VoiceProfileHostMessage | (() => VoiceProfileHostMessage | Promise<VoiceProfileHostMessage>),
+  ): Promise<void> {
     const socket = this.socket;
     if (!socket || this.queued >= VOICE_PROFILE_LIMITS.pendingCalls) throw new Error('Profile write limit exceeded.');
     this.queued++;
-    const write = this.writes.then(() => {
+    const write = this.writes.then(async () => {
       this.lifetime.signal.throwIfAborted();
       this.host.assertCurrent(typeof value !== 'function' && value.kind === 'flush');
-      const message = typeof value === 'function' ? value() : value;
+      const message = typeof value === 'function' ? await value() : value;
+      this.lifetime.signal.throwIfAborted();
+      this.host.assertCurrent(message.kind === 'flush');
       const text = JSON.stringify(VoiceProfileHostMessageSchema.parse(message));
       if (Buffer.byteLength(text) > VOICE_PROFILE_LIMITS.frameBytes)
         throw new Error('Profile message exceeds its limit.');

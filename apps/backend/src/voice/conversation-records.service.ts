@@ -20,26 +20,26 @@ export class ConversationRecordsService {
     private readonly receipts: VoiceConversationReceiptRepository,
   ) {}
 
-  submitText(authority: VoicePluginAuthority, input: unknown) {
-    return this.inputs.submit(authority, input);
+  async submitText(authority: VoicePluginAuthority, input: unknown) {
+    return await this.inputs.submit(authority, input);
   }
-  claimApplication(authority: VoicePluginAuthority, inputId: string) {
-    return this.inputs.claimApplication(authority, inputId);
+  async claimApplication(authority: VoicePluginAuthority, inputId: string) {
+    return await this.inputs.claimApplication(authority, inputId);
   }
-  admitCheckpoint(authority: VoicePluginAuthority, writeId: string) {
-    this.state.admit(authority, writeId);
+  async admitCheckpoint(authority: VoicePluginAuthority, writeId: string) {
+    await this.state.admit(authority, writeId);
   }
-  saveCheckpoint(authority: VoicePluginAuthority, input: unknown) {
-    return this.state.save(authority, input);
+  async saveCheckpoint(authority: VoicePluginAuthority, input: unknown) {
+    return await this.state.save(authority, input);
   }
 
-  acceptRecordEvent(authority: VoicePluginAuthority, input: unknown) {
+  async acceptRecordEvent(authority: VoicePluginAuthority, input: unknown) {
     const event = VoicePluginSessionEventSchema.parse(input);
     if (event.type !== 'transcriptUpdated' && event.type !== 'inputApplied')
       throw new Error('Lifecycle events belong to the runtime owner.');
-    this.receipts.observe(authority, event);
-    if (event.type === 'inputApplied') return this.inputs.applied(authority, event.payload, event);
-    const receipt = this.history.transcript(authority, event.payload, event);
+    await this.receipts.observe(authority, event);
+    if (event.type === 'inputApplied') return await this.inputs.applied(authority, event.payload, event);
+    const receipt = await this.history.transcript(authority, event.payload, event);
     const key = `${event.session.sessionId}:${event.payload.utteranceId}`;
     if (event.payload.phase === 'final') this.partials.delete(key);
     else if (event.payload.revision > (this.partials.get(key)?.revision ?? 0)) this.partials.set(key, event.payload);
@@ -52,8 +52,8 @@ export class ConversationRecordsService {
   }
 
   /** Invoke only after T12 closure/recovery; pending received finals remain incomplete evidence. */
-  sessionClosed(authority: VoicePluginAuthority) {
-    const discarded = this.history.discardClosedReservations(authority.session);
+  async sessionClosed(authority: VoicePluginAuthority) {
+    const discarded = await this.history.discardClosedReservations(authority.session);
     for (const key of this.partials.keys())
       if (key.startsWith(`${authority.session.sessionId}:`)) this.partials.delete(key);
     return discarded;

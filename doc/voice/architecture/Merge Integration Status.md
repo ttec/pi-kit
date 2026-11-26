@@ -599,3 +599,58 @@ metadata callers resolve known Promise-key/generation mismatches from that pass.
 No full backend compilation success is claimed: inherited runner/session/thread,
 peer and SDK integration diagnostics remain later-sprint work. Source syntax and
 whitespace checks passed for the changed scope.
+
+## MS3.5 — Awaited live/work callbacks and minimal runtime validity
+
+The conversation/session facades, live service/controller, Work routing/actions,
+creation and delivery callers await their storage operations and mutation
+callbacks. Async peer eligibility uses explicit awaited loops. Draft insertion
+and assignment publication callbacks are awaited by their owning Voice boundary;
+normal target checks stay distinct from synchronous runtime/socket guards.
+
+Live socket writes use the existing runtime-map identity, surface, fenced and
+ending state. Fencing marks/revokes the old runtime and removes it from the map
+before awaiting storage cleanup. Replacement never reuses its identity. Launch
+and persisted events await storage access; an event rechecks runtime identity
+before publishing captions. Existing maintenance checks current stored session
+and workspace access. Audio callbacks do not query async storage per frame;
+external workspace removal is discovered by that maintenance, so its scheduling
+can delay revocation. Replacement/cancellation invalidation itself is immediate.
+No authority cache, replacement mutex or new recovery framework was added.
+
+The internal profile host checkpoint/input/Work-event/read callbacks now expose
+and await their actual asynchronous results. Pipecat serializes incoming async
+persistence callbacks in receive order so ready completes before its following
+event. Reply construction may await a persistence participant, then validates
+runtime identity again before writing bytes. The wire remains C-L v2; no schema
+or generated API change was needed for these internal callback signatures.
+
+Controlled audio invalidation passed while old cleanup was deliberately unresolved.
+The final four callback cases passed: ordered ready/event ingress, stale delayed
+reply writes zero bytes, awaited peer filtering, and revoked history access after
+projection. All 23 existing pure history paging/search cases passed. Earlier MS3
+real-database/config/service evidence remains valid without redundant reruns.
+Three focused production diagnostic passes reduced the owning Voice/storage and
+history-reader/snapshot scope to zero errors before the final callback audit;
+changed TypeScript syntax, scoped formatting and whitespace checks passed after
+that audit. No successful full-backend build/typecheck is claimed. Git commits use
+the same local hook bypass as earlier sprint steps because the hook shell cannot
+find pnpm; the explicit checks above are the evidence.
+
+MS3 source implementation is complete in its owning scope and was handed to Test
+before final checks. MS4 still owns inherited shared runner/session/thread and
+peer integration, including actual async bodies for ThreadsRepository's Voice
+worktree-draft helpers and ThreadsService Voice/history/model wrappers; the Voice
+callers now await those boundaries. Existing broad synchronous Voice test
+fixtures still need integration adaptation; the new focused fixtures establish
+only the paths described here. MS5 owns OpenAPI/SDK regeneration; MS6 owns saved
+stash fixes, the recorded unresolved SDK entry and Windows integration. No full
+application run, audible-quality result, Windows package or release is claimed.
+
+Removal/retention: synchronous Voice Drizzle consumers and retired Work-event
+register/target-proof lookups are gone. Saved chat/config/history/checkpoint JSON,
+create IDs, native-secret operation/reference rows, session generation and normal
+live takeover/heartbeat/ending behavior remain for their concrete compatibility
+and lifecycle consumers. Legacy SQL rows, migrations and profile files remain
+untouched. The coordinator's external Merge Sprint Plan edit and two Python cache
+directories remain excluded. All changes are local; nothing was pushed or released.

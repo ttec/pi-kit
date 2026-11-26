@@ -94,8 +94,11 @@ export class VoiceWorkActions {
     let command: Command | undefined;
     let target: ThreadRef | undefined;
     let activation: VoiceWorkActionResult['activation'];
-    const result = (status: VoiceWorkActionResult['status'], delivery?: DeliveryResult): VoiceWorkActionResult => {
-      const row = target && this.rows.get(target.threadId);
+    const result = async (
+      status: VoiceWorkActionResult['status'],
+      delivery?: DeliveryResult,
+    ): Promise<VoiceWorkActionResult> => {
+      const row = target && (await this.rows.get(target.threadId));
       return {
         status,
         op: intent.op,
@@ -106,7 +109,7 @@ export class VoiceWorkActions {
         ...(activation ? { activation } : {}),
         ...(intent.op === 'create' && intent.worktree && target
           ? {
-              placement: this.rows.draftWorktree(target.threadId)?.actual_path
+              placement: (await this.rows.draftWorktree(target.threadId))?.actual_path
                 ? ('ready' as const)
                 : ('pending' as const),
             }
@@ -115,41 +118,44 @@ export class VoiceWorkActions {
     };
     try {
       assertCurrent();
-      const chat = this.chats.get(source);
-      if (!chat || source.instanceId !== this.instance.instanceId) return result('unavailable');
-      const binding = this.sessions.binding(lease.session);
-      if (binding.surfaceId !== lease.surfaceId) return result('unavailable');
+      const chat = await this.chats.get(source);
+      if (!chat || source.instanceId !== this.instance.instanceId) return await result('unavailable');
+      const binding = await this.sessions.binding(lease.session);
+      if (binding.surfaceId !== lease.surfaceId) return await result('unavailable');
       const db = this.database.db;
       const key = [lease.session.sessionId, turnId] as const;
-      const read = () =>
-        db.prepare('SELECT * FROM voice_work_commands WHERE session_id = ? AND turn_id = ?').get(...key) as
+      const read = async () =>
+        (await db.prepare('SELECT * FROM voice_work_commands WHERE session_id = ? AND turn_id = ?').get(...key)) as
           Command | undefined;
-      const assertWrite = () => {
+      const assertWrite = async () => {
         assertCurrent();
         const { session, pluginId, fixedConfigHash, surfaceId } = binding;
-        this.guard.assertAllowed(db, {
+        await this.guard.assertAllowed(db, {
           request: { category: 'newWork', session, pluginId, fixedConfigHash },
           surfaceId,
         });
       };
-      const transaction = <T>(run: () => T) =>
-        this.database.durable(() =>
-          db
-            .transaction(() => {
-              assertWrite();
-              return run();
-            })
-            .immediate(),
+      const transaction = async <T>(run: () => Promise<T>) =>
+        await this.database.durable(
+          async () =>
+            await db
+              .transaction(async () => {
+                await assertWrite();
+                return await run();
+              })
+              .immediate(),
         );
-      const start = (stage: 'mutation' | 'delivery') =>
-        transaction(
-          () =>
-            db
-              .prepare(
-                `UPDATE voice_work_commands SET ${stage}_started = 1
+      const start = async (stage: 'mutation' | 'delivery') =>
+        await transaction(
+          async () =>
+            (
+              await db
+                .prepare(
+                  `UPDATE voice_work_commands SET ${stage}_started = 1
                  WHERE session_id = ? AND turn_id = ? AND ${stage}_started = 0`,
-              )
-              .run(...key).changes === 1,
+                )
+                .run(...key)
+            ).changes === 1,
         );
       const intentHash = hash(intent);
       const request = (record: Command) => {
@@ -164,76 +170,87 @@ export class VoiceWorkActions {
         });
       };
       const sendText = intent.op === 'send' || intent.op === 'create' ? intent.text : undefined;
-      command = transaction(() => {
-        const previous = read();
+      command = await transaction(async () => {
+        const previous = await read();
         if (previous) {
           if (previous.intent_hash !== intentHash) throw new Unresolved('unavailable');
           return previous;
         }
         const selected =
-          intent.op === 'create' ? undefined : this.resolve(intent.target, source, intent.op === 'restore');
-        const cwd = intent.op === 'create' ? this.project(intent.project, chat.projectRef.cwd) : selected!.cwd;
-        db.prepare(
-          `INSERT INTO voice_work_commands
+          intent.op === 'create' ? undefined : await this.resolve(intent.target, source, intent.op === 'restore');
+        const cwd = intent.op === 'create' ? await this.project(intent.project, chat.projectRef.cwd) : selected!.cwd;
+        await db
+          .prepare(
+            `INSERT INTO voice_work_commands
            (session_id, turn_id, intent_hash, command_id, creation_id, delivery_id, project_cwd, thread_id)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-        ).run(...key, intentHash, randomUUID(), randomUUID(), randomUUID(), cwd, selected?.id ?? null);
-        return read()!;
+          )
+          .run(...key, intentHash, randomUUID(), randomUUID(), randomUUID(), cwd, selected?.id ?? null);
+        return (await read())!;
       });
-      if (!this.projects.listWorkspaces().some(({ cwd }) => cwd === command?.project_cwd)) return result('unavailable');
+      if (!(await this.projects.listWorkspaces()).some(({ cwd }) => cwd === command?.project_cwd))
+        return await result('unavailable');
 
-      const publishMutation = (id: string) => {
-        assertWrite();
-        db.prepare(
-          'UPDATE voice_work_commands SET thread_id = ?, mutation_done = 1 WHERE session_id = ? AND turn_id = ?',
-        ).run(id, ...key);
+      const publishMutation = async (id: string) => {
+        await assertWrite();
+        await db
+          .prepare(
+            'UPDATE voice_work_commands SET thread_id = ?, mutation_done = 1 WHERE session_id = ? AND turn_id = ?',
+          )
+          .run(id, ...key);
       };
       const ref = (threadId: string): ThreadRef => ({ instanceId: source.instanceId, threadId });
       if (command.thread_id) target = ref(command.thread_id);
       if (intent.op === 'focus') {
-        if (!target) return result('unavailable');
-        if (command.mutation_done) return result('done');
+        if (!target) return await result('unavailable');
+        if (command.mutation_done) return await result('done');
         const focused = target;
         const project = command.project_cwd;
-        const assertSelection = () => {
+        const assertSelection = async () => {
           assertCurrent();
-          this.assertTarget(focused, project);
+          await this.assertTarget(focused, project);
         };
-        assertSelection();
-        if (!start('mutation')) return result(read()?.mutation_done ? 'done' : 'unknown');
+        await assertSelection();
+        if (!(await start('mutation'))) return await result((await read())?.mutation_done ? 'done' : 'unknown');
         try {
-          await this.select(binding, lease, focused, assertSelection, () => publishMutation(focused.threadId));
+          await this.select(
+            binding,
+            lease,
+            focused,
+            assertSelection,
+            async () => await publishMutation(focused.threadId),
+          );
         } catch (error) {
-          if (!read()?.mutation_done) throw error;
+          if (!(await read())?.mutation_done) throw error;
         }
-        return result(read()?.mutation_done ? 'done' : 'unavailable');
+        return await result((await read())?.mutation_done ? 'done' : 'unavailable');
       }
       if (intent.op !== 'send' && !command.mutation_done) {
         const authority = { source, assertCurrent };
         let id: string | undefined;
         if (intent.op === 'create') {
           const create = request(command);
-          if (start('mutation')) {
+          if (await start('mutation')) {
             try {
               const created = await this.creation.create(create, authority, {
                 id: command.creation_id,
-                onInsert: (threadId) => {
-                  assertWrite();
-                  if (intent.worktree) this.rows.saveDraftWorktree(threadId, {});
+                onInsert: async (threadId) => {
+                  await assertWrite();
+                  if (intent.worktree) await this.rows.saveDraftWorktree(threadId, {});
                 },
               });
               id = created.threadRef.threadId;
             } catch {
-              id = this.creation.receipt(create, authority);
+              id = await this.creation.receipt(create, authority);
             }
           } else {
-            id = this.creation.receipt(create, authority);
+            id = await this.creation.receipt(create, authority);
           }
-        } else if (target && start('mutation')) {
-          const row = this.assertTarget(target, command.project_cwd, intent.op === 'restore');
-          const assertMutation = () => {
+        } else if (target && (await start('mutation'))) {
+          const row = await this.assertTarget(target, command.project_cwd, intent.op === 'restore');
+          const assertMutation = async () => {
             assertCurrent();
-            const current = this.assertTarget(target!, row.cwd, intent.op === 'restore');
+            const current = await this.assertTarget(target!, row.cwd, intent.op === 'restore');
             if (
               current.createdAt !== row.createdAt ||
               current.sessionPath !== row.sessionPath ||
@@ -245,7 +262,7 @@ export class VoiceWorkActions {
           if (intent.op === 'restore') {
             id = (await this.threads.patch(target.threadId, { archived: false }, assertMutation)).id;
           } else if (intent.op === 'rename') {
-            if (!intent.title || Array.from(intent.title).length > 200) return result('unavailable');
+            if (!intent.title || Array.from(intent.title).length > 200) return await result('unavailable');
             id = (await this.threads.patch(target.threadId, { title: redact(intent.title) }, assertMutation)).id;
           } else {
             try {
@@ -255,21 +272,25 @@ export class VoiceWorkActions {
                   : await this.threads.clone(target.threadId, undefined, copyReceipt);
               id = copy.id;
             } catch {
-              const receipt = read();
+              const receipt = await read();
               if (receipt?.mutation_done) id = receipt.thread_id ?? undefined;
             }
           }
-        } else if (intent.op === 'rename' && target && this.rows.get(target.threadId)?.title === redact(intent.title)) {
+        } else if (
+          intent.op === 'rename' &&
+          target &&
+          (await this.rows.get(target.threadId))?.title === redact(intent.title)
+        ) {
           id = target.threadId;
-        } else if (intent.op === 'restore' && target && this.rows.get(target.threadId)?.archived === false) {
+        } else if (intent.op === 'restore' && target && (await this.rows.get(target.threadId))?.archived === false) {
           id = target.threadId;
         }
-        if (!id) return result('unknown');
+        if (!id) return await result('unknown');
         target = ref(id);
-        if (!read()?.mutation_done) transaction(() => publishMutation(id));
+        if (!(await read())?.mutation_done) await transaction(async () => await publishMutation(id));
       }
-      if (!target) return result('unknown');
-      this.assertTarget(target, command.project_cwd);
+      if (!target) return await result('unknown');
+      await this.assertTarget(target, command.project_cwd);
       if (intent.op === 'create' && intent.activation === 'ask') activation = 'pending';
       if (intent.op === 'create' && intent.activation === 'activate') {
         activation = await this.activateCreated(lease, target, intent.targetRevision, assertCurrent, {
@@ -286,27 +307,22 @@ export class VoiceWorkActions {
         });
         const dispatchTarget = target;
         const project = command.project_cwd;
-        const deliveryLease = {
-          ...lease,
-          assertCurrent: () => {
-            assertCurrent();
-            this.assertTarget(dispatchTarget, project);
-          },
-        };
+        const deliveryLease = lease;
         if (!command.delivery_started) {
           const error = this.delivery.availabilityError();
-          if (error) return { ...result('unavailable'), error };
-          if (this.rows.draftWorktree(target.threadId))
+          if (error) return { ...(await result('unavailable')), error };
+          if (await this.rows.draftWorktree(target.threadId))
             await this.threads.ensureDraftWorktree(
               target.threadId,
               assertCurrent,
               intent.op === 'create' && intent.worktree,
             );
+          await this.assertTarget(dispatchTarget, project);
           deliveryLease.assertCurrent();
-          if (start('delivery')) {
+          if (await start('delivery')) {
             const sent = await this.delivery.send(deliveryLease, signal, call).catch(() => undefined);
             if (sent?.ok && sent.result.status !== 'unknown') {
-              return result(sent.result.status === 'failed' ? 'unavailable' : 'done', sent.result);
+              return await result(sent.result.status === 'failed' ? 'unavailable' : 'done', sent.result);
             }
           }
         }
@@ -316,18 +332,18 @@ export class VoiceWorkActions {
           op: 'getDeliveryStatus',
           params: { requestId: command.delivery_id, threadRef: target },
         });
-        if (!receipt.ok || !receipt.result.found) return result('unknown');
+        if (!receipt.ok || !receipt.result.found) return await result('unknown');
         const delivery = receipt.result.delivery;
-        if (delivery.status === 'unknown') return result('unknown', delivery);
-        return result(delivery.status === 'failed' ? 'unavailable' : 'done', delivery);
+        if (delivery.status === 'unknown') return await result('unknown', delivery);
+        return await result(delivery.status === 'failed' ? 'unavailable' : 'done', delivery);
       }
-      return result(
-        intent.op === 'create' && intent.worktree && !this.rows.draftWorktree(target.threadId)?.actual_path
+      return await result(
+        intent.op === 'create' && intent.worktree && !(await this.rows.draftWorktree(target.threadId))?.actual_path
           ? 'placementPending'
           : 'done',
       );
     } catch (error) {
-      return result(error instanceof Unresolved ? error.status : command ? 'unknown' : 'unavailable');
+      return await result(error instanceof Unresolved ? error.status : command ? 'unknown' : 'unavailable');
     }
   }
 
@@ -335,91 +351,89 @@ export class VoiceWorkActions {
     lease: VoiceRuntimeLease,
     target: ThreadRef,
     expectedRevision: string | undefined,
-    assertCurrent: () => void,
+    assertCurrent: () => void | Promise<void>,
     creation: { project: string; commandId: string },
   ): Promise<'done' | 'conflict' | 'unavailable'> {
     const source = lease.session.voiceChatRef;
     const key = [lease.session.sessionId, creation.commandId, creation.project, target.threadId] as const;
     const db = this.database.db;
     const where = 'WHERE session_id = ? AND command_id = ? AND project_cwd = ? AND thread_id = ? AND mutation_done = 1';
-    const receipt = () =>
-      db.prepare(`SELECT activation_done FROM voice_work_commands ${where}`).get(...key) as
+    const receipt = async () =>
+      (await db.prepare(`SELECT activation_done FROM voice_work_commands ${where}`).get(...key)) as
         { activation_done: number } | undefined;
     let selectionRecorded = false;
-    const assertSelection = () => {
-      assertCurrent();
-      this.assertTarget(target, creation.project);
-      if (!selectionRecorded && this.routing.currentTargetRevision(source) !== expectedRevision)
+    const assertSelection = async () => {
+      await assertCurrent();
+      await this.assertTarget(target, creation.project);
+      if (!selectionRecorded && (await this.routing.currentTargetRevision(source)) !== expectedRevision)
         throw new Unresolved('unavailable');
     };
     try {
-      assertCurrent();
+      await assertCurrent();
       if (target.instanceId !== source.instanceId) return 'unavailable';
-      const existing = receipt();
+      const existing = await receipt();
       if (!existing) return 'unavailable';
       if (existing.activation_done) return 'done';
-      assertSelection();
-      const afterSelection = () => {
-        if (!db.prepare(`UPDATE voice_work_commands SET activation_done = 1 ${where}`).run(...key).changes)
+      await assertSelection();
+      const afterSelection = async () => {
+        if (!(await db.prepare(`UPDATE voice_work_commands SET activation_done = 1 ${where}`).run(...key)).changes)
           throw new Unresolved('unavailable');
         selectionRecorded = true;
       };
-      await this.select(this.sessions.binding(lease.session), lease, target, assertSelection, afterSelection);
+      await this.select(await this.sessions.binding(lease.session), lease, target, assertSelection, afterSelection);
     } catch {
       // The creation receipt remains valid if selecting the new thread fails.
     }
-    if (receipt()?.activation_done) return 'done';
-    return this.routing.currentTargetRevision(source) === expectedRevision ? 'unavailable' : 'conflict';
+    if ((await receipt())?.activation_done) return 'done';
+    return (await this.routing.currentTargetRevision(source)) === expectedRevision ? 'unavailable' : 'conflict';
   }
 
-  pinWorkTarget(
+  async pinWorkTarget(
     lease: VoiceRuntimeLease,
     target: Target,
     includeArchived = false,
-  ): ThreadRef | 'ambiguous' | 'unavailable' {
+  ): Promise<ThreadRef | 'ambiguous' | 'unavailable'> {
     try {
       lease.assertCurrent();
       const source = lease.session.voiceChatRef;
-      const row = this.resolve(target, source, includeArchived);
+      const row = await this.resolve(target, source, includeArchived);
       const ref = { instanceId: source.instanceId, threadId: row.id };
-      this.assertTarget(ref, row.cwd, includeArchived);
+      await this.assertTarget(ref, row.cwd, includeArchived);
       return ref;
     } catch (error) {
       return error instanceof Unresolved ? error.status : 'unavailable';
     }
   }
 
-  private project(name: string | undefined, fallback: string): string {
-    const candidates = this.projects
-      .listWorkspaces()
-      .filter((project) =>
-        name ? folded(project.name) === folded(name) || project.cwd === name : project.cwd === fallback,
-      );
+  private async project(name: string | undefined, fallback: string): Promise<string> {
+    const candidates = (await this.projects.listWorkspaces()).filter((project) =>
+      name ? folded(project.name) === folded(name) || project.cwd === name : project.cwd === fallback,
+    );
     return this.unique(candidates).cwd;
   }
 
-  private resolve(target: Target, source: VoiceChatRef, includeArchived = false) {
-    const project = target.project ? this.project(target.project, '') : undefined;
+  private async resolve(target: Target, source: VoiceChatRef, includeArchived = false) {
+    const project = target.project ? await this.project(target.project, '') : undefined;
     if (target.kind === 'pinned') {
-      const row = this.rows.get(target.ref.threadId);
+      const row = await this.rows.get(target.ref.threadId);
       if (!row || target.ref.instanceId !== source.instanceId || (project && row.cwd !== project))
         throw new Unresolved('unavailable');
-      return this.assertTarget(target.ref, row.cwd, includeArchived);
+      return await this.assertTarget(target.ref, row.cwd, includeArchived);
     }
     if (target.kind === 'current') {
-      const current = this.assignments.current(source)?.chat.chatRef;
+      const current = (await this.assignments.current(source))?.chat.chatRef;
       if (!current || current.instanceId !== source.instanceId) throw new Unresolved('unavailable');
-      const row = this.rows.get(current.threadId);
+      const row = await this.rows.get(current.threadId);
       if (!row || (project && row.cwd !== project)) throw new Unresolved('unavailable');
-      return this.assertTarget(current, row.cwd, includeArchived);
+      return await this.assertTarget(current, row.cwd, includeArchived);
     }
-    const projects = new Set(this.projects.listWorkspaces().map(({ cwd }) => cwd));
+    const projects = new Set((await this.projects.listWorkspaces()).map(({ cwd }) => cwd));
     const matches = (row: { title: string | null; cwd: string }) =>
       !!row.title &&
       folded(row.title) === folded(target.name) &&
       projects.has(row.cwd) &&
       (!project || row.cwd === project);
-    return this.unique(this.rows.list({ includeArchived }).filter(matches));
+    return this.unique((await this.rows.list({ includeArchived })).filter(matches));
   }
 
   private unique<T>(candidates: T[]): T {
@@ -427,23 +441,23 @@ export class VoiceWorkActions {
     return candidates[0];
   }
 
-  private assertTarget(target: ThreadRef, project: string, includeArchived = false) {
-    const row = this.rows.get(target.threadId);
+  private async assertTarget(target: ThreadRef, project: string, includeArchived = false) {
+    const row = await this.rows.get(target.threadId);
     if (
       row?.cwd !== project ||
       (!includeArchived && row.archived) ||
-      !this.projects.listWorkspaces().some(({ cwd }) => cwd === project)
+      !(await this.projects.listWorkspaces()).some(({ cwd }) => cwd === project)
     )
       throw new Unresolved('unavailable');
     return row;
   }
 
   private async select(
-    binding: ReturnType<VoiceSessionRepository['binding']>,
+    binding: Awaited<ReturnType<VoiceSessionRepository['binding']>>,
     lease: VoiceRuntimeLease,
     threadRef: ThreadRef,
-    assertCurrent: () => void,
-    selectionRecorded?: () => void,
+    assertCurrent: () => void | Promise<void>,
+    selectionRecorded?: () => void | Promise<void>,
   ): Promise<boolean> {
     const reply = await this.routing.execute(
       { v: 1, callId: randomUUID(), op: 'setCurrentChat', params: { threadRef } },

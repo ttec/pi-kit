@@ -26,19 +26,24 @@ import { VoicePluginRegistry } from './plugin-registry';
 export interface VoiceLiveHost {
   readonly voiceDebug?: true;
   assertCurrent(ending?: boolean): void;
-  failed(): void;
+  failed(): void | Promise<void>;
   event(value: unknown): unknown;
   caption?(session: SessionRef, update: VoiceCaptionPartial): void;
   debugStep?(session: SessionRef, turn: VoiceProfileWorkActionTurn, step: VoiceDebugPluginStep): void;
   microphoneFinal?(value: unknown): unknown;
   workAction?(turn: VoiceProfileWorkActionTurn, action: VoiceProfileWorkAction): Promise<VoiceProfileWorkActionResult>;
   interruptWorkTurn?(turn: VoiceProfileWorkActionTurn): void;
-  workEvents?(request: VoiceProfileWorkEventsRequest): VoiceProfileWorkEventsResult;
-  beginCheckpoint(writeId: string): (value: unknown) => VoiceSavePluginStateResult;
+  workEvents?(request: VoiceProfileWorkEventsRequest): Promise<VoiceProfileWorkEventsResult>;
+  beginCheckpoint(writeId: string): Promise<(value: unknown) => Promise<VoiceSavePluginStateResult>>;
   history(call: GetChatHistoryCall): Promise<GetChatHistoryReply>;
-  currentWorkHistory(request: { callId: string; count: number }): Promise<() => GetChatHistoryReply>;
-  readWork(call: VoiceProfileWorkReadCall): Promise<() => VoiceProfileWorkReadReply>;
-  inputs(afterHistorySeq?: number): readonly (VoiceSubmitTextResult & { text: string })[];
+  currentWorkHistory(request: {
+    callId: string;
+    count: number;
+  }): Promise<() => GetChatHistoryReply | Promise<GetChatHistoryReply>>;
+  readWork(
+    call: VoiceProfileWorkReadCall,
+  ): Promise<() => VoiceProfileWorkReadReply | Promise<VoiceProfileWorkReadReply>>;
+  inputs(afterHistorySeq?: number): Promise<readonly (VoiceSubmitTextResult & { text: string })[]>;
   credential(slot: string): Promise<string>;
   onRevoke(callback: () => void): () => void;
 }
