@@ -8,14 +8,14 @@ import {
 import type { z } from 'zod';
 import { sameWorkTarget } from '../agui/work-peer-delivery';
 import { sameVoiceSession } from '../db/voice-conversation-records';
-import type { VoiceRuntimeLease } from './voice-live.service';
+import type { VoiceWorkLease } from './voice-live.service';
 import { VoiceWorkDelivery } from './voice-work-delivery';
 
 const lifetimeMs = 60_000;
 const maxSurfaces = 32;
 
 interface ProposalSlot {
-  lease: VoiceRuntimeLease;
+  lease: VoiceWorkLease;
   pending?: VoiceWorkProposal;
   approving?: boolean;
   uncertain?: boolean;
@@ -27,15 +27,15 @@ export class VoiceWorkProposals {
 
   constructor(private readonly delivery: VoiceWorkDelivery) {}
 
-  async stage(lease: VoiceRuntimeLease, text: string): Promise<boolean> {
+  async stage(lease: VoiceWorkLease, text: string): Promise<boolean> {
     try {
-      lease.assertCurrent();
+      await lease.assertCurrent();
       const id = lease.session.sessionId;
       let slot = this.slot(lease);
       if (slot?.approving || slot?.uncertain || (await this.read(lease))) return false;
       if (!slot && this.slots.size >= maxSurfaces) return false;
       const target = await this.delivery.selectedProposalTarget(lease.session.voiceChatRef);
-      lease.assertCurrent();
+      await lease.assertCurrent();
       slot = this.slot(lease);
       if (!target || slot?.pending || slot?.approving || slot?.uncertain) return false;
       const pending = VoiceWorkProposalSchema.parse({
@@ -56,13 +56,13 @@ export class VoiceWorkProposals {
     }
   }
 
-  async read(lease: VoiceRuntimeLease): Promise<VoiceWorkProposal | null> {
-    lease.assertCurrent();
+  async read(lease: VoiceWorkLease): Promise<VoiceWorkProposal | null> {
+    await lease.assertCurrent();
     const slot = this.slot(lease);
     const pending = slot?.pending;
     if (!pending) return null;
     const selected = await this.delivery.selectedProposalTarget(lease.session.voiceChatRef);
-    lease.assertCurrent();
+    await lease.assertCurrent();
     if (slot?.pending !== pending) return null;
     if (
       !selected ||
@@ -76,7 +76,7 @@ export class VoiceWorkProposals {
   }
 
   async decide(
-    lease: VoiceRuntimeLease,
+    lease: VoiceWorkLease,
     signal: AbortSignal,
     requestId: string,
     decision: 'approve' | 'decline',
@@ -112,7 +112,7 @@ export class VoiceWorkProposals {
     }
   }
 
-  private slot(lease: VoiceRuntimeLease): ProposalSlot | undefined {
+  private slot(lease: VoiceWorkLease): ProposalSlot | undefined {
     const slot = this.slots.get(lease.session.sessionId);
     if (slot && (slot.lease.surfaceId !== lease.surfaceId || !sameVoiceSession(slot.lease.session, lease.session)))
       throw new ConflictException('The voice proposal belongs to a different live session.');

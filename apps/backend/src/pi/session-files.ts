@@ -160,10 +160,14 @@ export async function cloneSession(
 }
 
 /** Writes `session_info` (what `/name` does); false if there is no file to write to yet. */
-export async function nameSession(sessionPath: string, name: string, assertCurrent?: () => void): Promise<boolean> {
+export async function nameSession(
+  sessionPath: string,
+  name: string,
+  assertCurrent?: () => void | Promise<void>,
+): Promise<boolean> {
   if (!existsSync(sessionPath)) return false;
   const pi = await loadPi();
-  assertCurrent?.();
+  await assertCurrent?.();
   pi.SessionManager.open(sessionPath).appendSessionInfo(name);
   return true;
 }

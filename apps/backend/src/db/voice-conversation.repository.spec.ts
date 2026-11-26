@@ -100,6 +100,7 @@ describe('visible voice history source', () => {
     const request = {
       text: 'handoff',
       handoff: {
+        version: 2,
         requestId: randomUUID(),
         threadRef: { instanceId: f.ref.instanceId, threadId: 'work' },
         status: 'queued',
@@ -118,7 +119,7 @@ describe('visible voice history source', () => {
         await f.database.db
           .transaction(
             async () =>
-              await f.history.updateHandoffStatus(f.database.db, f.ref, request.handoff.requestId, 0, 'visible'),
+              await f.history.updateHandoffStatus(f.database.db, f.ref, request.handoff.requestId, 0, 'submitted'),
           )
           .immediate(),
     );
@@ -166,6 +167,7 @@ describe('visible voice history source', () => {
     const request = {
       text: 'handoff',
       handoff: {
+        version: 2,
         requestId: randomUUID(),
         threadRef: { instanceId: f.ref.instanceId, threadId: 'work' },
         status: 'queued',
@@ -656,11 +658,12 @@ describe('confirmed voice conversation storage', () => {
     expect(await other.state.save(f.authority, first)).toEqual(await f.state.save(f.authority, first));
   });
 
-  it('keeps handoff acceptance and presentation atomic and revises only the existing row for delivery proof', async () => {
+  it('keeps handoff acceptance and presentation atomic and revises only the existing row for ordinary delivery observations', async () => {
     const f = await fixture();
     const request = {
       text: 'Safe handoff description',
       handoff: {
+        version: 2,
         requestId: randomUUID(),
         threadRef: { instanceId: f.ref.instanceId, threadId: 'work' },
         status: 'queued',
@@ -682,7 +685,7 @@ describe('confirmed voice conversation storage', () => {
           async () =>
             await f.database.db
               .transaction(async () => {
-                await f.history.updateHandoffStatus(f.database.db, f.ref, request.handoff.requestId, 0, 'visible');
+                await f.history.updateHandoffStatus(f.database.db, f.ref, request.handoff.requestId, 0, 'submitted');
                 throw new Error('ledger failed');
               })
               .immediate(),
@@ -695,12 +698,12 @@ describe('confirmed voice conversation storage', () => {
         await f.database.db
           .transaction(
             async () =>
-              await f.history.updateHandoffStatus(f.database.db, f.ref, request.handoff.requestId, 0, 'visible'),
+              await f.history.updateHandoffStatus(f.database.db, f.ref, request.handoff.requestId, 0, 'submitted'),
           )
           .immediate(),
     );
     expect((await f.history.read(f.ref)).entries).toMatchObject([
-      { id: stored.messageId, revision: 1, item: { handoff: { status: 'visible' } } },
+      { id: stored.messageId, revision: 1, item: { handoff: { status: 'submitted' } } },
     ]);
     await expect(
       async () =>

@@ -7,6 +7,7 @@ import {
   type SessionRef,
 } from '@pi-kit/protocol';
 import { DatabaseService } from './database.service';
+import { VoiceHistoryRepository } from './voice-history.repository';
 import type { VoicePluginAuthority } from './voice-session.repository';
 import {
   assertWorkGuard,
@@ -44,7 +45,10 @@ interface Row {
 /** Retains ordinary request bindings. It makes no claim about execution or backup continuity. */
 @Injectable()
 export class WorkDeliveriesRepository {
-  constructor(private readonly database: DatabaseService) {}
+  constructor(
+    private readonly database: DatabaseService,
+    private readonly history: VoiceHistoryRepository,
+  ) {}
 
   private row(id: string): Promise<Row | undefined> {
     return this.database.db.prepare('SELECT * FROM work_delivery_observations WHERE request_id = ?').get(id) as Promise<
@@ -107,6 +111,11 @@ export class WorkDeliveriesRepository {
             authority.sender ? workJson(authority.sender) : null,
             workJson(delivery),
           );
+        if (authority.sender)
+          await this.history.appendHandoff(this.database.db, authority.sender.authority, {
+            text: intake.text,
+            handoff: { version: 2, requestId: intake.requestId, threadRef: intake.threadRef, status: 'unknown' },
+          });
         return { kind: 'accepted' as const, delivery };
       })
       .immediate();
@@ -196,6 +205,16 @@ export class WorkDeliveriesRepository {
     await this.database.db
       .prepare('UPDATE work_delivery_observations SET observation_json = ? WHERE request_id = ?')
       .run(workJson(observation), observation.requestId);
+    const row = await this.row(observation.requestId);
+    if (row?.sender_json) {
+      const sender = JSON.parse(row.sender_json) as WorkSender;
+      await this.history.observeHandoffStatus(
+        this.database.db,
+        sender.authority.session.voiceChatRef,
+        observation.requestId,
+        observation.status,
+      );
+    }
   }
   async recover(): Promise<void> {
     // A restart loses live handoff/queue knowledge. Never drain retained rows.

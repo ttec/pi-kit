@@ -34,7 +34,7 @@ import { type WorkSender } from '../db/work-deliveries.repository';
 import { VoiceSessionRepository, type VoicePluginAuthority } from '../db/voice-session.repository';
 import { VoiceWriteRejected } from '../db/voice-session-write-guard';
 import { VoiceWorkAssignmentsRepository } from '../db/voice-work-assignments.repository';
-import type { VoiceRuntimeLease } from './voice-live.service';
+import type { VoiceWorkLease } from './voice-live.service';
 
 type Send = z.output<typeof SendChatMessageCallSchema>;
 type Status = z.output<typeof GetDeliveryStatusCallSchema>;
@@ -44,7 +44,7 @@ type ReceiptAccess = {
   sourceInstanceId: string;
   actor: string;
   signal: AbortSignal;
-  assertCurrent(): void;
+  assertCurrent(): void | Promise<void>;
 };
 type VoiceDeliveryAccess = ReceiptAccess & { authority: VoicePluginAuthority };
 
@@ -92,7 +92,7 @@ export class VoiceWorkDelivery implements OnModuleDestroy {
   }
 
   async send(
-    lease: VoiceRuntimeLease,
+    lease: VoiceWorkLease,
     signal: AbortSignal,
     call: Send,
     approvedTarget?: ThreadRef,
@@ -157,7 +157,7 @@ export class VoiceWorkDelivery implements OnModuleDestroy {
     }
   }
 
-  async status(lease: VoiceRuntimeLease, signal: AbortSignal, call: Status): Promise<GetDeliveryStatusReply> {
+  async status(lease: VoiceWorkLease, signal: AbortSignal, call: Status): Promise<GetDeliveryStatusReply> {
     try {
       this.host.assertAvailable();
       const access = await this.authorize(lease, signal);
@@ -179,20 +179,20 @@ export class VoiceWorkDelivery implements OnModuleDestroy {
   async savedStatus(
     source: VoiceChatRef,
     signal: AbortSignal,
-    assertOwner: () => void,
+    assertOwner: () => void | Promise<void>,
     call: Status,
   ): Promise<GetDeliveryStatusReply> {
     try {
       const { requestId, threadRef } = call.params;
-      const assertCurrent = () => {
+      const assertCurrent = async () => {
         signal.throwIfAborted();
         this.shutdown.signal.throwIfAborted();
-        assertOwner();
+        await assertOwner();
       };
-      assertCurrent();
+      await assertCurrent();
       this.host.assertAvailable();
-      const actor = await this.delivery.readVoiceSender(source, requestId, (scope) => {
-        assertCurrent();
+      const actor = await this.delivery.readVoiceSender(source, requestId, async (scope) => {
+        await assertCurrent();
         if (scope.requestId !== requestId || !sameWorkTarget(scope.threadRef, threadRef))
           throw new ForbiddenException();
         return true as const;
@@ -214,13 +214,13 @@ export class VoiceWorkDelivery implements OnModuleDestroy {
     await Promise.allSettled([...this.outbound]);
   }
 
-  private async authorize(lease: VoiceRuntimeLease, signal: AbortSignal): Promise<VoiceDeliveryAccess> {
-    const assertCurrent = () => {
+  private async authorize(lease: VoiceWorkLease, signal: AbortSignal): Promise<VoiceDeliveryAccess> {
+    const assertCurrent = async () => {
       signal.throwIfAborted();
       this.shutdown.signal.throwIfAborted();
-      lease.assertCurrent();
+      await lease.assertCurrent();
     };
-    assertCurrent();
+    await assertCurrent();
     const authority = await this.sessions.binding(lease.session);
     if (authority.surfaceId !== lease.surfaceId) throw new VoiceWriteRejected('stale');
     const actor = workHash(workJson(['pi-kit:voice-work-actor:v1', lease.principalId, authority]));
@@ -233,7 +233,7 @@ export class VoiceWorkDelivery implements OnModuleDestroy {
 
   private retainedGuard(access: ReceiptAccess, requestId: string): WorkGuard<ReceiverScope> {
     return async (scope) => {
-      access.assertCurrent();
+      await access.assertCurrent();
       if (scope.actor !== access.actor || scope.requestId !== requestId) throw new ForbiddenException();
       if (scope.threadRef.instanceId === access.sourceInstanceId) await this.assertLocalTarget(scope.threadRef);
       return true as const;
@@ -251,7 +251,7 @@ export class VoiceWorkDelivery implements OnModuleDestroy {
       await retained(scope);
       await extra?.();
       if (!sameWorkTarget(threadRef, scope.threadRef)) throw new ForbiddenException();
-      access.assertCurrent();
+      await access.assertCurrent();
       return true as const;
     };
   }
@@ -271,7 +271,7 @@ export class VoiceWorkDelivery implements OnModuleDestroy {
     const owner = threadRef.instanceId;
     const pinned = await this.peers.pin(owner);
     const preflight = async () => {
-      access.assertCurrent();
+      await access.assertCurrent();
       await assertSelected();
       await pinned();
     };
@@ -343,7 +343,7 @@ export class VoiceWorkDelivery implements OnModuleDestroy {
     }
     const pinned = await this.peers.pin(threadRef.instanceId);
     const current = async () => {
-      access.assertCurrent();
+      await access.assertCurrent();
       await pinned();
     };
     const signal = AbortSignal.any([access.signal, this.shutdown.signal, AbortSignal.timeout(6000)]);

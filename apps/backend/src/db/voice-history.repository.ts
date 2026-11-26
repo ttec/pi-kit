@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import {
   HistoryItemSchema,
+  HistoryHandoffV2Schema,
   VoiceChatRefSchema,
   VoiceTranscriptUpdateSchema,
   VoiceSubmitTextParamsSchema,
@@ -45,7 +46,7 @@ interface UtteranceRow {
 }
 const handoffSchema = z.strictObject({
   text: HistoryItemSchema.shape.text,
-  handoff: HistoryItemSchema.shape.handoff.unwrap(),
+  handoff: HistoryHandoffV2Schema,
 });
 
 /** Owns reserved ordering and the safe presentation rows, never operational work payloads. */
@@ -388,7 +389,7 @@ export class VoiceHistoryRepository {
     return receipt;
   }
 
-  /** Trusted delivery-proof update only: T17 owns monotonic delivery transitions, this enforces revision CAS. */
+  /** Records an ordinary Work target selection in the saved Voice conversation. */
   async appendWorkTargetChange(
     connection: AsyncSqlite,
     authority: VoicePluginAuthority,
@@ -417,6 +418,16 @@ export class VoiceHistoryRepository {
       .run(JSON.stringify(item), session.voiceChatRef.voiceChatId, receipt.historySeq);
   }
 
+  /** Applies a newer delivery observation to the same saved-chat note, even after Voice ends. */
+  async observeHandoffStatus(connection: AsyncSqlite, ref: VoiceChatRef, requestId: string, status: unknown) {
+    this.guard.assertConnection(connection);
+    const row = (await connection
+      .prepare('SELECT status_revision FROM voice_handoff_history WHERE chat_id = ? AND request_id = ?')
+      .get(ref.voiceChatId, requestId)) as { status_revision: number } | undefined;
+    if (!row) throw new VoiceRecordConflict('INPUT_NOT_FOUND');
+    return this.updateHandoffStatus(connection, ref, requestId, row.status_revision, status);
+  }
+
   async updateHandoffStatus(
     connection: AsyncSqlite,
     ref: VoiceChatRef,
@@ -437,6 +448,7 @@ export class VoiceHistoryRepository {
     if (!history.item_json) throw new Error('Missing handoff presentation.');
     const item = HistoryItemSchema.parse(JSON.parse(history.item_json));
     if (!item.handoff) throw new Error('Missing handoff presentation.');
+    if (!('version' in item.handoff)) throw new VoiceRecordConflict('ID_CONFLICT');
     if (item.handoff.status === value) return row.status_revision;
     const next = nextVoiceCounter(row.status_revision);
     item.handoff.status = value;

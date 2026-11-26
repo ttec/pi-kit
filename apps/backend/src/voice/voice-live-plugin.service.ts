@@ -28,10 +28,10 @@ export interface VoiceLiveHost {
   readonly voiceDebug?: true;
   assertCurrent(ending?: boolean): void;
   failed(): void | Promise<void>;
-  event(value: unknown): unknown;
+  event(value: unknown): Promise<unknown>;
   caption?(session: SessionRef, update: VoiceCaptionPartial): void;
   debugStep?(session: SessionRef, turn: VoiceProfileWorkActionTurn, step: VoiceDebugPluginStep): void;
-  microphoneFinal?(value: unknown): unknown;
+  microphoneFinal?(value: unknown): Promise<unknown>;
   workAction?(turn: VoiceProfileWorkActionTurn, action: VoiceProfileWorkAction): Promise<VoiceProfileWorkActionResult>;
   interruptWorkTurn?(turn: VoiceProfileWorkActionTurn): void;
   workEvents?(request: VoiceProfileWorkEventsRequest): Promise<VoiceProfileWorkEventsResult>;

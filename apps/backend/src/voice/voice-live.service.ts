@@ -230,6 +230,10 @@ export interface VoiceRuntimeLease {
   onRevoke(callback: () => void): () => void;
 }
 
+export type VoiceWorkLease = Omit<VoiceRuntimeLease, 'assertCurrent'> & {
+  assertCurrent(): void | Promise<void>;
+};
+
 /** Owns live runtime provenance and asynchronous lifetime; durable ownership remains in T12. */
 @Injectable()
 export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
@@ -1023,7 +1027,7 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
     const controller = new AbortController();
     const runtimeLease = this.runtimeLease(runtime);
     const unlisten = runtimeLease.onRevoke(() => controller.abort());
-    const lease: VoiceRuntimeLease = {
+    const lease: VoiceWorkLease = {
       ...runtimeLease,
       assertCurrent: async () => {
         runtimeLease.assertCurrent();
@@ -1042,8 +1046,12 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
           targetConflict = true;
           throw new VoiceWriteRejected('stale');
         }
+        runtimeLease.assertCurrent();
+        if (runtime.workTurn !== turn || turn.expiresAt <= Date.now()) throw new VoiceWriteRejected('stale');
       },
     };
+    // Grounding awaits can admit another callback for this same accepted turn.
+    if (turn.action) return turn.action.key === key ? turn.action.result : { status: 'unavailable' };
     runtime.workActive = true;
     const turnId = `${identity.source === 'typed' ? 'input' : 'microphone'}:${identity.id}`;
     const result = Promise.resolve()
@@ -1054,9 +1062,9 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
           if (!question || !this.agui)
             return { status: 'unavailable', message: 'This work question is no longer available.' };
           const assertAccess = async () => {
-            lease.assertCurrent();
+            await lease.assertCurrent();
             const current = await this.workEvents!.question(this.workEventAccess(runtime), intent.questionId);
-            lease.assertCurrent();
+            await lease.assertCurrent();
             if (
               !current ||
               current.requestId !== question.requestId ||

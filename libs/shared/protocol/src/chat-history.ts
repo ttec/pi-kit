@@ -121,9 +121,18 @@ const storedToolOutput = z
     storedTruncated: z.boolean(),
   })
   .strict();
-const handoff = z
+// Untagged v1 handoffs remain readable with their original status semantics.
+const legacyHandoff = z
   .object({ requestId: z.uuid(), threadRef: VoiceThreadRefSchema, status: DeliveryStatusSchema })
   .strict();
+/** New handoff notes describe ordinary C-D v2 intake/dispatch observations. */
+export const HistoryHandoffV2Schema = z.strictObject({
+  version: z.literal(2),
+  requestId: z.uuid(),
+  threadRef: VoiceThreadRefSchema,
+  status: z.enum(['queued', 'submitted', 'failed', 'unknown']),
+});
+const handoff = z.union([HistoryHandoffV2Schema, legacyHandoff]);
 
 export const HistoryItemSchema = z
   .object({

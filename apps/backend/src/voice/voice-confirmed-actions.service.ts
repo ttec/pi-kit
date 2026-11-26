@@ -17,7 +17,7 @@ import { ThreadsService } from '../threads/threads.service';
 import * as git from '../worktree/worktree-git';
 import { resolveBase } from '../worktree/worktree-paths';
 import { WorktreeService } from '../worktree/worktree.service';
-import type { VoiceRuntimeLease } from './voice-live.service';
+import type { VoiceRuntimeLease, VoiceWorkLease } from './voice-live.service';
 import type { AuthorizedConfirmedVoiceIntent } from './voice-confirmed-intent';
 
 const lifetimeMs = 60_000;
@@ -91,7 +91,7 @@ interface Challenge {
   originalText: string;
 }
 interface Slot {
-  lease: VoiceRuntimeLease;
+  lease: VoiceWorkLease;
   seen: Set<string>;
   pending?: Challenge;
   busy: boolean;
@@ -155,7 +155,7 @@ export class VoiceConfirmedActions {
   ) {}
 
   proposeAuthorized(
-    lease: VoiceRuntimeLease,
+    lease: VoiceWorkLease,
     signal: AbortSignal,
     turn: Turn,
     intent: AuthorizedConfirmedVoiceIntent,
@@ -173,7 +173,7 @@ export class VoiceConfirmedActions {
 
   /** The host has verified the fresh final user turn against this exact pending scope. */
   confirmAuthorized(
-    lease: VoiceRuntimeLease,
+    lease: VoiceWorkLease,
     signal: AbortSignal,
     turn: Turn,
     pendingId: string,
@@ -182,7 +182,7 @@ export class VoiceConfirmedActions {
   }
 
   cancelAuthorized(
-    lease: VoiceRuntimeLease,
+    lease: VoiceWorkLease,
     signal: AbortSignal,
     turnId: string,
     pendingId: string,
@@ -191,7 +191,7 @@ export class VoiceConfirmedActions {
   }
 
   private async apply(
-    lease: VoiceRuntimeLease,
+    lease: VoiceWorkLease,
     signal: AbortSignal,
     turn: Turn,
     input: Input,
@@ -217,7 +217,7 @@ export class VoiceConfirmedActions {
       const db = this.database.db;
       const assertCurrent = async () => {
         signal.throwIfAborted();
-        lease.assertCurrent();
+        await lease.assertCurrent();
         const { session, pluginId, fixedConfigHash, surfaceId } = binding;
         await db.transaction(
           async () =>
@@ -359,7 +359,7 @@ export class VoiceConfirmedActions {
     });
   }
 
-  private slot(lease: VoiceRuntimeLease): Slot {
+  private slot(lease: VoiceWorkLease): Slot {
     const id = lease.session.sessionId;
     const existing = this.slots.get(id);
     if (existing) {
@@ -377,7 +377,7 @@ export class VoiceConfirmedActions {
     return slot;
   }
 
-  private async resolve(lease: VoiceRuntimeLease, intent: Action): Promise<Target> {
+  private async resolve(lease: VoiceWorkLease, intent: Action): Promise<Target> {
     const source = lease.session.voiceChatRef;
     const current = (await this.assignments.current(source))?.chat.chatRef;
     const selected = current && JSON.stringify(current);

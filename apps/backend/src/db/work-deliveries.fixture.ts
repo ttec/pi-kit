@@ -28,7 +28,7 @@ export async function workDeliveryFixture() {
     database = await DatabaseService.create({ dataDir });
     const instance = new InstanceRepository(database);
     history = new VoiceHistoryRepository(database, new VoiceSessionWriteGuard(database, { now: () => Date.now() }));
-    repository = new WorkDeliveriesRepository(database);
+    repository = new WorkDeliveriesRepository(database, history);
     return instance.instanceId;
   };
   const owner = await open();

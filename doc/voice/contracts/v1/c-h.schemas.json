@@ -334,18 +334,37 @@
                 "type": "object"
               },
               "handoff": {
-                "additionalProperties": false,
-                "properties": {
-                  "requestId": {
-                    "format": "uuid",
-                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                    "type": "string"
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "requestId": {
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                        "type": "string"
+                      },
+                      "status": { "enum": ["queued", "submitted", "failed", "unknown"], "type": "string" },
+                      "threadRef": { "$ref": "#/$defs/VoiceThreadRef" },
+                      "version": { "const": 2, "type": "number" }
+                    },
+                    "required": ["version", "requestId", "threadRef", "status"],
+                    "type": "object"
                   },
-                  "status": { "$ref": "#/$defs/DeliveryStatus" },
-                  "threadRef": { "$ref": "#/$defs/VoiceThreadRef" }
-                },
-                "required": ["requestId", "threadRef", "status"],
-                "type": "object"
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "requestId": {
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                        "type": "string"
+                      },
+                      "status": { "$ref": "#/$defs/DeliveryStatus" },
+                      "threadRef": { "$ref": "#/$defs/VoiceThreadRef" }
+                    },
+                    "required": ["requestId", "threadRef", "status"],
+                    "type": "object"
+                  }
+                ]
               },
               "hasNonText": { "const": true, "type": "boolean" },
               "id": { "$ref": "#/$defs/VoiceId" },
@@ -575,18 +594,37 @@
                 "type": "object"
               },
               "handoff": {
-                "additionalProperties": false,
-                "properties": {
-                  "requestId": {
-                    "format": "uuid",
-                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                    "type": "string"
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "requestId": {
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                        "type": "string"
+                      },
+                      "status": { "enum": ["queued", "submitted", "failed", "unknown"], "type": "string" },
+                      "threadRef": { "$ref": "#/$defs/VoiceThreadRef" },
+                      "version": { "const": 2, "type": "number" }
+                    },
+                    "required": ["version", "requestId", "threadRef", "status"],
+                    "type": "object"
                   },
-                  "status": { "$ref": "#/$defs/DeliveryStatus" },
-                  "threadRef": { "$ref": "#/$defs/VoiceThreadRef" }
-                },
-                "required": ["requestId", "threadRef", "status"],
-                "type": "object"
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "requestId": {
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                        "type": "string"
+                      },
+                      "status": { "$ref": "#/$defs/DeliveryStatus" },
+                      "threadRef": { "$ref": "#/$defs/VoiceThreadRef" }
+                    },
+                    "required": ["requestId", "threadRef", "status"],
+                    "type": "object"
+                  }
+                ]
               },
               "hasNonText": { "const": true, "type": "boolean" },
               "id": { "$ref": "#/$defs/VoiceId" },
@@ -1623,18 +1661,37 @@
                 "type": "object"
               },
               "handoff": {
-                "additionalProperties": false,
-                "properties": {
-                  "requestId": {
-                    "format": "uuid",
-                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                    "type": "string"
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "requestId": {
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                        "type": "string"
+                      },
+                      "status": { "enum": ["queued", "submitted", "failed", "unknown"], "type": "string" },
+                      "threadRef": { "$ref": "#/$defs/VoiceThreadRef" },
+                      "version": { "const": 2, "type": "number" }
+                    },
+                    "required": ["version", "requestId", "threadRef", "status"],
+                    "type": "object"
                   },
-                  "status": { "$ref": "#/$defs/DeliveryStatus" },
-                  "threadRef": { "$ref": "#/$defs/VoiceThreadRef" }
-                },
-                "required": ["requestId", "threadRef", "status"],
-                "type": "object"
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "requestId": {
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                        "type": "string"
+                      },
+                      "status": { "$ref": "#/$defs/DeliveryStatus" },
+                      "threadRef": { "$ref": "#/$defs/VoiceThreadRef" }
+                    },
+                    "required": ["requestId", "threadRef", "status"],
+                    "type": "object"
+                  }
+                ]
               },
               "hasNonText": { "const": true, "type": "boolean" },
               "id": { "$ref": "#/$defs/VoiceId" },
@@ -1707,18 +1764,37 @@
                 "type": "object"
               },
               "handoff": {
-                "additionalProperties": false,
-                "properties": {
-                  "requestId": {
-                    "format": "uuid",
-                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                    "type": "string"
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "requestId": {
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                        "type": "string"
+                      },
+                      "status": { "enum": ["queued", "submitted", "failed", "unknown"], "type": "string" },
+                      "threadRef": { "$ref": "#/$defs/VoiceThreadRef" },
+                      "version": { "const": 2, "type": "number" }
+                    },
+                    "required": ["version", "requestId", "threadRef", "status"],
+                    "type": "object"
                   },
-                  "status": { "$ref": "#/$defs/DeliveryStatus" },
-                  "threadRef": { "$ref": "#/$defs/VoiceThreadRef" }
-                },
-                "required": ["requestId", "threadRef", "status"],
-                "type": "object"
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "requestId": {
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                        "type": "string"
+                      },
+                      "status": { "$ref": "#/$defs/DeliveryStatus" },
+                      "threadRef": { "$ref": "#/$defs/VoiceThreadRef" }
+                    },
+                    "required": ["requestId", "threadRef", "status"],
+                    "type": "object"
+                  }
+                ]
               },
               "hasNonText": { "const": true, "type": "boolean" },
               "id": { "$ref": "#/$defs/VoiceId" },
@@ -1794,18 +1870,37 @@
                 "type": "object"
               },
               "handoff": {
-                "additionalProperties": false,
-                "properties": {
-                  "requestId": {
-                    "format": "uuid",
-                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                    "type": "string"
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "requestId": {
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                        "type": "string"
+                      },
+                      "status": { "enum": ["queued", "submitted", "failed", "unknown"], "type": "string" },
+                      "threadRef": { "$ref": "#/$defs/VoiceThreadRef" },
+                      "version": { "const": 2, "type": "number" }
+                    },
+                    "required": ["version", "requestId", "threadRef", "status"],
+                    "type": "object"
                   },
-                  "status": { "$ref": "#/$defs/DeliveryStatus" },
-                  "threadRef": { "$ref": "#/$defs/VoiceThreadRef" }
-                },
-                "required": ["requestId", "threadRef", "status"],
-                "type": "object"
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "requestId": {
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                        "type": "string"
+                      },
+                      "status": { "$ref": "#/$defs/DeliveryStatus" },
+                      "threadRef": { "$ref": "#/$defs/VoiceThreadRef" }
+                    },
+                    "required": ["requestId", "threadRef", "status"],
+                    "type": "object"
+                  }
+                ]
               },
               "hasNonText": { "const": true, "type": "boolean" },
               "id": { "$ref": "#/$defs/VoiceId" },
@@ -1923,18 +2018,37 @@
                 "type": "object"
               },
               "handoff": {
-                "additionalProperties": false,
-                "properties": {
-                  "requestId": {
-                    "format": "uuid",
-                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                    "type": "string"
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "requestId": {
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                        "type": "string"
+                      },
+                      "status": { "enum": ["queued", "submitted", "failed", "unknown"], "type": "string" },
+                      "threadRef": { "$ref": "#/$defs/VoiceThreadRef" },
+                      "version": { "const": 2, "type": "number" }
+                    },
+                    "required": ["version", "requestId", "threadRef", "status"],
+                    "type": "object"
                   },
-                  "status": { "$ref": "#/$defs/DeliveryStatus" },
-                  "threadRef": { "$ref": "#/$defs/VoiceThreadRef" }
-                },
-                "required": ["requestId", "threadRef", "status"],
-                "type": "object"
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "requestId": {
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                        "type": "string"
+                      },
+                      "status": { "$ref": "#/$defs/DeliveryStatus" },
+                      "threadRef": { "$ref": "#/$defs/VoiceThreadRef" }
+                    },
+                    "required": ["requestId", "threadRef", "status"],
+                    "type": "object"
+                  }
+                ]
               },
               "hasNonText": { "const": true, "type": "boolean" },
               "id": { "$ref": "#/$defs/VoiceId" },
@@ -2474,18 +2588,37 @@
                 "type": "object"
               },
               "handoff": {
-                "additionalProperties": false,
-                "properties": {
-                  "requestId": {
-                    "format": "uuid",
-                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                    "type": "string"
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "requestId": {
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                        "type": "string"
+                      },
+                      "status": { "enum": ["queued", "submitted", "failed", "unknown"], "type": "string" },
+                      "threadRef": { "$ref": "#/$defs/VoiceThreadRef" },
+                      "version": { "const": 2, "type": "number" }
+                    },
+                    "required": ["version", "requestId", "threadRef", "status"],
+                    "type": "object"
                   },
-                  "status": { "$ref": "#/$defs/DeliveryStatus" },
-                  "threadRef": { "$ref": "#/$defs/VoiceThreadRef" }
-                },
-                "required": ["requestId", "threadRef", "status"],
-                "type": "object"
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "requestId": {
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                        "type": "string"
+                      },
+                      "status": { "$ref": "#/$defs/DeliveryStatus" },
+                      "threadRef": { "$ref": "#/$defs/VoiceThreadRef" }
+                    },
+                    "required": ["requestId", "threadRef", "status"],
+                    "type": "object"
+                  }
+                ]
               },
               "hasNonText": { "const": true, "type": "boolean" },
               "id": { "$ref": "#/$defs/VoiceId" },
@@ -2729,18 +2862,37 @@
                 "type": "object"
               },
               "handoff": {
-                "additionalProperties": false,
-                "properties": {
-                  "requestId": {
-                    "format": "uuid",
-                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                    "type": "string"
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "requestId": {
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                        "type": "string"
+                      },
+                      "status": { "enum": ["queued", "submitted", "failed", "unknown"], "type": "string" },
+                      "threadRef": { "$ref": "#/$defs/VoiceThreadRef" },
+                      "version": { "const": 2, "type": "number" }
+                    },
+                    "required": ["version", "requestId", "threadRef", "status"],
+                    "type": "object"
                   },
-                  "status": { "$ref": "#/$defs/DeliveryStatus" },
-                  "threadRef": { "$ref": "#/$defs/VoiceThreadRef" }
-                },
-                "required": ["requestId", "threadRef", "status"],
-                "type": "object"
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "requestId": {
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                        "type": "string"
+                      },
+                      "status": { "$ref": "#/$defs/DeliveryStatus" },
+                      "threadRef": { "$ref": "#/$defs/VoiceThreadRef" }
+                    },
+                    "required": ["requestId", "threadRef", "status"],
+                    "type": "object"
+                  }
+                ]
               },
               "hasNonText": { "const": true, "type": "boolean" },
               "id": { "$ref": "#/$defs/VoiceId" },
@@ -3154,18 +3306,37 @@
                 "type": "object"
               },
               "handoff": {
-                "additionalProperties": false,
-                "properties": {
-                  "requestId": {
-                    "format": "uuid",
-                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                    "type": "string"
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "requestId": {
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                        "type": "string"
+                      },
+                      "status": { "enum": ["queued", "submitted", "failed", "unknown"], "type": "string" },
+                      "threadRef": { "$ref": "#/$defs/VoiceThreadRef" },
+                      "version": { "const": 2, "type": "number" }
+                    },
+                    "required": ["version", "requestId", "threadRef", "status"],
+                    "type": "object"
                   },
-                  "status": { "$ref": "#/$defs/DeliveryStatus" },
-                  "threadRef": { "$ref": "#/$defs/VoiceThreadRef" }
-                },
-                "required": ["requestId", "threadRef", "status"],
-                "type": "object"
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "requestId": {
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                        "type": "string"
+                      },
+                      "status": { "$ref": "#/$defs/DeliveryStatus" },
+                      "threadRef": { "$ref": "#/$defs/VoiceThreadRef" }
+                    },
+                    "required": ["requestId", "threadRef", "status"],
+                    "type": "object"
+                  }
+                ]
               },
               "hasNonText": { "const": true, "type": "boolean" },
               "id": { "$ref": "#/$defs/VoiceId" },
@@ -3297,18 +3468,37 @@
                 "type": "object"
               },
               "handoff": {
-                "additionalProperties": false,
-                "properties": {
-                  "requestId": {
-                    "format": "uuid",
-                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                    "type": "string"
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "requestId": {
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                        "type": "string"
+                      },
+                      "status": { "enum": ["queued", "submitted", "failed", "unknown"], "type": "string" },
+                      "threadRef": { "$ref": "#/$defs/VoiceThreadRef" },
+                      "version": { "const": 2, "type": "number" }
+                    },
+                    "required": ["version", "requestId", "threadRef", "status"],
+                    "type": "object"
                   },
-                  "status": { "$ref": "#/$defs/DeliveryStatus" },
-                  "threadRef": { "$ref": "#/$defs/VoiceThreadRef" }
-                },
-                "required": ["requestId", "threadRef", "status"],
-                "type": "object"
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "requestId": {
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                        "type": "string"
+                      },
+                      "status": { "$ref": "#/$defs/DeliveryStatus" },
+                      "threadRef": { "$ref": "#/$defs/VoiceThreadRef" }
+                    },
+                    "required": ["requestId", "threadRef", "status"],
+                    "type": "object"
+                  }
+                ]
               },
               "hasNonText": { "const": true, "type": "boolean" },
               "id": { "$ref": "#/$defs/VoiceId" },
@@ -3571,6 +3761,7 @@
     }
   },
   "semanticRules": [
+    "New handoff notes carry version 2 and ordinary C-D v2 status observations; unknown is intake awaiting dispatch, not delivery. Untagged v1 handoffs are read-only historical records retaining their original queued/visible semantics.",
     "Ranges need at least one bound; time bounds are ordered, inclusive from and exclusive to.",
     "Message-bound existence and ordering are checked against the authorized selected source, not lexically.",
     "Queries trim outer whitespace, validate 1–512 Unicode code points, then normalize NFC. Context defaults to one item per side.",
@@ -3581,5 +3772,5 @@
     "UTF-8 page/reply and tool-text budgets are additional to JSON Schema lengths; oversized content is not silently truncated.",
     "Cursor ownership, access, prefix stability, navigation generation and source scan limits are reader obligations."
   ],
-  "version": 1
+  "version": 2
 }

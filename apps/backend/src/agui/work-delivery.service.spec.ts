@@ -4,6 +4,8 @@ import type { WorkIntakeEnvelope } from '@pi-kit/protocol';
 vi.mock('../db/database.service', () => ({ DatabaseService: class {} }));
 import type { DatabaseService } from '../db/database.service';
 import { AsyncSqlite } from '../db/async-sqlite';
+import { VoiceHistoryRepository } from '../db/voice-history.repository';
+import { VoiceSessionWriteGuard } from '../db/voice-session-write-guard';
 import { WorkDeliveriesRepository } from '../db/work-deliveries.repository';
 import { WorkDeliveryRejected, type WorkGuard, type ReceiverScope } from '../db/work-deliveries.schema';
 import { WorkDeliveryService, type WorkRuntimeRun } from './work-delivery.service';
@@ -29,7 +31,9 @@ async function fixture(run: (work: WorkRuntimeRun) => Promise<void> = async (wor
     'CREATE TABLE work_deliveries(request_id TEXT PRIMARY KEY); CREATE TABLE work_sender_intents(request_id TEXT PRIMARY KEY);',
   );
   await db.exec(readFileSync(new URL('../db/migrations/0024_work_delivery_observations.sql', import.meta.url), 'utf8'));
-  const repository = new WorkDeliveriesRepository({ db } as DatabaseService);
+  const database = { db } as DatabaseService;
+  const history = new VoiceHistoryRepository(database, new VoiceSessionWriteGuard(database, { now: () => Date.now() }));
+  const repository = new WorkDeliveriesRepository(database, history);
   const runtime = { run: vi.fn(run) };
   const service = new WorkDeliveryService(repository, runtime);
   return { db, repository, runtime, service };

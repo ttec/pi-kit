@@ -5,6 +5,8 @@ import {
   GetStoredToolOutputCallSchema,
   GetStoredToolOutputReplySchema,
   HistoryPageSchema,
+  HistoryItemSchema,
+  HistoryHandoffV2Schema,
   HistoryRangeSchema,
   SearchChatHistoryCallSchema,
   SearchChatHistoryReplySchema,
@@ -296,4 +298,18 @@ describe('bounded history responses', () => {
     ])
       expect(ToolOutputPageSchema.safeParse(value).success).toBe(false);
   });
+});
+
+it('reads untouched legacy handoffs and explicitly tagged v2 observations without reinterpreting either', () => {
+  const legacy = { requestId: callId, threadRef: { instanceId, threadId: 'work' }, status: 'visible' };
+  const row = { ...item('handoff'), type: 'handoff', role: 'system', handoff: legacy };
+  expect(HistoryItemSchema.parse(row).handoff).toEqual(legacy);
+  expect(HistoryHandoffV2Schema.safeParse(legacy).success).toBe(false);
+  for (const status of ['unknown', 'queued', 'submitted', 'failed']) {
+    const current = { ...legacy, version: 2, status };
+    expect(HistoryHandoffV2Schema.parse(current)).toEqual(current);
+    expect(HistoryItemSchema.parse({ ...row, handoff: current }).handoff).toEqual(current);
+  }
+  expect(HistoryHandoffV2Schema.safeParse({ ...legacy, version: 2 }).success).toBe(false);
+  expect(HistoryItemSchema.safeParse({ ...row, handoff: { ...legacy, status: 'submitted' } }).success).toBe(false);
 });

@@ -19,7 +19,7 @@ import { VoiceSessionWriteGuard } from '../db/voice-session-write-guard';
 import { VoiceWorkAssignmentsRepository } from '../db/voice-work-assignments.repository';
 import { ThreadsService } from '../threads/threads.service';
 import { VoiceChatsService } from './voice-chats.service';
-import type { VoiceRuntimeLease } from './voice-live.service';
+import type { VoiceWorkLease } from './voice-live.service';
 import { VoiceWorkDelivery } from './voice-work-delivery';
 import { type VoiceRoutineOp, type VoiceWorkIntent } from './voice-work-intent';
 import { WorkChatCreationService } from './work-chat-creation.service';
@@ -81,15 +81,15 @@ export class VoiceWorkActions {
 
   /** The host admitted this intent against the final user turn before supplying its receipt key. */
   async executeAuthorized(
-    lease: VoiceRuntimeLease,
+    lease: VoiceWorkLease,
     signal: AbortSignal,
     turnId: string,
     intent: VoiceWorkIntent,
   ): Promise<VoiceWorkActionResult> {
     const source = lease.session.voiceChatRef;
-    const assertCurrent = () => {
+    const assertCurrent = async () => {
       signal.throwIfAborted();
-      lease.assertCurrent();
+      await lease.assertCurrent();
     };
     let command: Command | undefined;
     let target: ThreadRef | undefined;
@@ -117,7 +117,7 @@ export class VoiceWorkActions {
       };
     };
     try {
-      assertCurrent();
+      await assertCurrent();
       const chat = await this.chats.get(source);
       if (!chat || source.instanceId !== this.instance.instanceId) return await result('unavailable');
       const binding = await this.sessions.binding(lease.session);
@@ -128,7 +128,7 @@ export class VoiceWorkActions {
         (await db.prepare('SELECT * FROM voice_work_commands WHERE session_id = ? AND turn_id = ?').get(...key)) as
           Command | undefined;
       const assertWrite = async () => {
-        assertCurrent();
+        await assertCurrent();
         const { session, pluginId, fixedConfigHash, surfaceId } = binding;
         await this.guard.assertAllowed(db, {
           request: { category: 'newWork', session, pluginId, fixedConfigHash },
@@ -207,7 +207,7 @@ export class VoiceWorkActions {
         const focused = target;
         const project = command.project_cwd;
         const assertSelection = async () => {
-          assertCurrent();
+          await assertCurrent();
           await this.assertTarget(focused, project);
         };
         await assertSelection();
@@ -249,7 +249,7 @@ export class VoiceWorkActions {
         } else if (target && (await start('mutation'))) {
           const row = await this.assertTarget(target, command.project_cwd, intent.op === 'restore');
           const assertMutation = async () => {
-            assertCurrent();
+            await assertCurrent();
             const current = await this.assertTarget(target!, row.cwd, intent.op === 'restore');
             if (
               current.createdAt !== row.createdAt ||
@@ -318,7 +318,7 @@ export class VoiceWorkActions {
               intent.op === 'create' && intent.worktree,
             );
           await this.assertTarget(dispatchTarget, project);
-          deliveryLease.assertCurrent();
+          await deliveryLease.assertCurrent();
           if (await start('delivery')) {
             const sent = await this.delivery.send(deliveryLease, signal, call).catch(() => undefined);
             if (sent?.ok && sent.result.status !== 'unknown') {
@@ -348,7 +348,7 @@ export class VoiceWorkActions {
   }
 
   async activateCreated(
-    lease: VoiceRuntimeLease,
+    lease: VoiceWorkLease,
     target: ThreadRef,
     expectedRevision: string | undefined,
     assertCurrent: () => void | Promise<void>,
@@ -389,12 +389,12 @@ export class VoiceWorkActions {
   }
 
   async pinWorkTarget(
-    lease: VoiceRuntimeLease,
+    lease: VoiceWorkLease,
     target: Target,
     includeArchived = false,
   ): Promise<ThreadRef | 'ambiguous' | 'unavailable'> {
     try {
-      lease.assertCurrent();
+      await lease.assertCurrent();
       const source = lease.session.voiceChatRef;
       const row = await this.resolve(target, source, includeArchived);
       const ref = { instanceId: source.instanceId, threadId: row.id };
@@ -454,7 +454,7 @@ export class VoiceWorkActions {
 
   private async select(
     binding: Awaited<ReturnType<VoiceSessionRepository['binding']>>,
-    lease: VoiceRuntimeLease,
+    lease: VoiceWorkLease,
     threadRef: ThreadRef,
     assertCurrent: () => void | Promise<void>,
     selectionRecorded?: () => void | Promise<void>,

@@ -12,16 +12,16 @@ from jsonschema import Draft202012Validator, FormatChecker, ValidationError, val
 ARTIFACTS = Path(__file__).resolve().parents[3] / "doc" / "voice" / "contracts" / "v1"
 DIALECT = "https://json-schema.org/draft/2020-12/schema"
 JS_WHITESPACE = "\t\n\v\f\r \xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"
-VERSIONS = {"C-L": 2}
+VERSIONS = {"C-H": 2, "C-L": 2}
 PINS = {
     "C-0": ("9e2fbe42b5bdc6132852cd042cdd3beef1e59a2923b91bb01e80dd94347ab501",
             "ae178391c3c006b283aa5f7f152c104c9a8b7e2ee713bf1c1637572fce0ce68f"),
     "C-A": ("704c05bc550acda9cb228c70c9d1a6ffc748f2eca63cf138da8ae0eac8c4c49a",
             "e4f7aafbee81c426800f767b6a740aa73f65221e421e13271021d086674cd24c"),
-    "C-H": ("fb19b16da4b8bdc20ce99c69f850c8e091d769dad89782f827742aab9b20a37f",
-            "5cb6146d1ce4eb0c64e5157e21cce7814b75a4e2f99a87eae62c6c92cf16fb66"),
-    "C-L": ("d090f9a01d08f5d28b9772831f4e41c5f9ecfa1d9a0be2b7da729ec96eab50ea",
-            "d7cf8974a2b89ed5a2eee5f0ea337ec37f897824c034a6ca4e38ff789ef13027"),
+    "C-H": ("5e15b0abc88d5ce74b531e420ed41ce7dd0f96a3a3f1fe140c51583b7d8c40ff",
+            "1df1c419de4a147877d003920ad166419e6c5dd3d410c934c5a2e6e5a385312b"),
+    "C-L": ("be7a72642fe7f21819cc1d8e63d3f38abb9d951e9ba60b619b7443c8cdfcee30",
+            "657902f2c660a6b54edae683dcf6a37b654455a2090615bf4d6a892fd298390f"),
     "C-P": ("b266230ad9399ec46c526cf10a767e0d15369d2b7376329743c96ba19958cf9c",
             "d36cb330aa4250deb2f903b14b3090ae658d6ef8b7b4741f42cbac7643c6818c"),
 }

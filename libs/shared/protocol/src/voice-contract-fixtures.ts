@@ -34,6 +34,62 @@ const toolPage = {
 /** Cross-language conformance vectors include normalization and rules JSON Schema alone cannot express. */
 export const VOICE_CONTRACT_FIXTURES = [
   {
+    name: 'legacy-handoff-visible-read',
+    schema: 'HistoryItem',
+    valid: true,
+    input: {
+      id: 'old',
+      sourceEntryId: 'old',
+      type: 'handoff',
+      role: 'system',
+      text: 'Historical handoff',
+      handoff: { requestId: callId, threadRef: { instanceId, threadId: 'work' }, status: 'visible' },
+    },
+    expected: {
+      id: 'old',
+      sourceEntryId: 'old',
+      type: 'handoff',
+      role: 'system',
+      text: 'Historical handoff',
+      handoff: { requestId: callId, threadRef: { instanceId, threadId: 'work' }, status: 'visible' },
+    },
+  },
+  {
+    name: 'v2-handoff-submitted-read',
+    schema: 'HistoryItem',
+    valid: true,
+    input: {
+      id: 'new',
+      sourceEntryId: 'new',
+      type: 'handoff',
+      role: 'system',
+      text: 'Ordinary handoff',
+      handoff: { version: 2, requestId: callId, threadRef: { instanceId, threadId: 'work' }, status: 'submitted' },
+    },
+    expected: {
+      id: 'new',
+      sourceEntryId: 'new',
+      type: 'handoff',
+      role: 'system',
+      text: 'Ordinary handoff',
+      handoff: { version: 2, requestId: callId, threadRef: { instanceId, threadId: 'work' }, status: 'submitted' },
+    },
+  },
+  {
+    name: 'v2-handoff-rejects-visible',
+    schema: 'HistoryItem',
+    valid: false,
+    input: {
+      id: 'new',
+      sourceEntryId: 'new',
+      type: 'handoff',
+      role: 'system',
+      text: 'Ordinary handoff',
+      handoff: { version: 2, requestId: callId, threadRef: { instanceId, threadId: 'work' }, status: 'visible' },
+    },
+  },
+
+  {
     name: 'utc-output-rejects-offset',
     schema: 'VoiceDateTimeOutput',
     valid: false,

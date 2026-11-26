@@ -375,16 +375,16 @@ export class ThreadsService implements OnApplicationBootstrap, OnModuleDestroy {
   /** A saved placement is shared by voice and workbench first-send paths. */
   async ensureDraftWorktree(
     id: string,
-    assertCurrent: () => void = () => undefined,
+    assertCurrent: () => void | Promise<void> = () => undefined,
     requireOriginal = false,
   ): Promise<void> {
-    assertCurrent();
+    await assertCurrent();
     const running = this.draftPlacements.get(id);
     const operation = running ?? this.provisionDraftWorktree(id, assertCurrent);
     if (!running) this.draftPlacements.set(id, operation);
     try {
       await operation;
-      assertCurrent();
+      await assertCurrent();
       if (requireOriginal) {
         const original = (await this.threads.draftWorktree(id))?.actual_path;
         if (!original || (await this.require(id)).worktreePath !== original || !existsSync(original))
@@ -395,7 +395,7 @@ export class ThreadsService implements OnApplicationBootstrap, OnModuleDestroy {
     }
   }
 
-  private async provisionDraftWorktree(id: string, assertCurrent: () => void): Promise<void> {
+  private async provisionDraftWorktree(id: string, assertCurrent: () => void | Promise<void>): Promise<void> {
     const placement = await this.threads.draftWorktree(id);
     if (!placement) return;
     const row = await this.require(id);
@@ -408,9 +408,9 @@ export class ThreadsService implements OnApplicationBootstrap, OnModuleDestroy {
     if (row.messageCount > 0 || existsSync(row.sessionPath) || row.worktreePath || row.origin !== 'app')
       throw unknown();
     const assertDraft = async () => {
-      assertCurrent();
+      await assertCurrent();
       const current = await this.threads.get(id);
-      assertCurrent();
+      await assertCurrent();
       if (current?.createdAt !== row.createdAt || current.cwd !== row.cwd || current.worktreePath || current.archived)
         throw unknown();
     };
@@ -457,10 +457,10 @@ export class ThreadsService implements OnApplicationBootstrap, OnModuleDestroy {
   async patch(
     id: string,
     patch: { title?: string; pinned?: boolean; archived?: boolean; worktree?: WorktreeKeep },
-    assertCurrent?: () => void,
+    assertCurrent?: () => void | Promise<void>,
     beforeMutation?: () => Promise<void>,
   ): Promise<ThreadDetail> {
-    assertCurrent?.();
+    await assertCurrent?.();
     const row = await this.require(id);
     // Archiving can take the thread's worktree with it; a worktree with uncommitted changes is not removed unasked (409 before anything changes).
     if (patch.archived === true && patch.worktree === 'remove' && row.worktreePath) {
@@ -478,7 +478,7 @@ export class ThreadsService implements OnApplicationBootstrap, OnModuleDestroy {
         await this.threads.setLogMtime(id, after);
       }
     }
-    assertCurrent?.();
+    await assertCurrent?.();
     await this.threads.update(id, { title: patch.title, pinned: patch.pinned, archived: patch.archived });
     this.status.listChanged();
     await this.status.touch(id);

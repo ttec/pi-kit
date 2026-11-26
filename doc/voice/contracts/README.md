@@ -8,6 +8,20 @@ The published contracts cover **C-0** shared foundations, **C-H** bounded histor
 
 `voice-contracts.ts` registers the owned boundaries. Each schema has an input and output JSON Schema (2020-12). The distinction matters for query defaults and normalization. Existing project and thread reference schemas are reused; history uses a byte-bounded extension of the existing thread reference. Labels, local filesystem paths and URLs are not history routing arguments.
 
+## History handoff version 2
+
+C-H version 2 publishes an explicit `version: 2` tag on new handoff notes. Their
+`unknown`, `queued`, `submitted`, and `failed` values describe ordinary C-D v2
+intake/dispatch observations. An initial unknown note records accepted intake
+awaiting dispatch; it does not claim delivery or execution. Later observations
+revise that same saved-chat row, including after the originating Voice session ends.
+
+Untagged v1 handoffs remain readable with their original status meanings, including
+`visible`. They are not retagged or rewritten. New writes reject untagged handoffs
+and `visible`. The shared v1 delivery status schema and history request/reply `v:1`
+envelopes remain unchanged; C-H capability metadata selects the new published
+history shape. C-L embeds that shape and therefore has a fresh digest.
+
 ## Plugin configuration
 
 C-P defines the generic registration manifest, candidate and canonical configuration, isolated settings messages, store identity, and host inactivity policy. Draft values in an editor may omit a profile until the user chooses one. A submitted candidate identifies the profile. The plugin owns its provider fields, defaulting, and mutable options. A saved chat carries a canonical snapshot that the host can read without reapplying current defaults.

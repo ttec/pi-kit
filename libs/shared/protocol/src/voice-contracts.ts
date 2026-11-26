@@ -123,9 +123,10 @@ export const VOICE_CONTRACTS = [
   },
   {
     name: 'C-H',
-    version: 1,
+    version: 2,
     limits: CHAT_HISTORY_LIMITS,
     semanticRules: [
+      'New handoff notes carry version 2 and ordinary C-D v2 status observations; unknown is intake awaiting dispatch, not delivery. Untagged v1 handoffs are read-only historical records retaining their original queued/visible semantics.',
       'Ranges need at least one bound; time bounds are ordered, inclusive from and exclusive to.',
       'Message-bound existence and ordering are checked against the authorized selected source, not lexically.',
       'Queries trim outer whitespace, validate 1–512 Unicode code points, then normalize NFC. Context defaults to one item per side.',

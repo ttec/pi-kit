@@ -49,7 +49,7 @@ it('preserves saved history and state while rejecting delayed events from a repl
     const old = await sessions.binding(first.status.session);
     await sessions.ready(old);
     expect(await sessions.assertCurrentAudio(old)).toBe(true);
-    const deliveries = new WorkDeliveriesRepository(database);
+    const deliveries = new WorkDeliveriesRepository(database, history);
     const requestId = randomUUID(),
       threadRef = { instanceId: database.instanceId, threadId: 'work' };
     await deliveries.prepareSenderOnce(
@@ -57,6 +57,15 @@ it('preserves saved history and state while rejecting delayed events from a repl
       { authority: old, original: { callerId: 'owner', selectedTarget: 'current' } },
       async () => true as const,
     );
+    const repeated = await deliveries.prepareSenderOnce(
+      { requestId, threadRef, text: 'assignment', images: [], fileRefs: [], chips: [], options: { delivery: 'steer' } },
+      { authority: old, original: { callerId: 'owner', selectedTarget: 'current' } },
+      async () => true as const,
+    );
+    expect(repeated.kind).toBe('observed');
+    const initialHandoffs = (await history.read(voiceChatRef)).entries;
+    expect(initialHandoffs).toHaveLength(1);
+    expect(initialHandoffs[0].item?.handoff).toEqual({ version: 2, requestId, threadRef, status: 'unknown' });
     const journal = new VoiceWorkEventsRepository(database, deliveries, {
       extraPatterns: () => [],
     } as unknown as RedactionService);
@@ -119,8 +128,21 @@ it('preserves saved history and state while rejecting delayed events from a repl
       phase: 'final',
       text: 'new session text',
     });
+    await deliveries.advance(requestId, { status: 'submitted' });
+    const observation = await deliveries.senderStatus(requestId, threadRef);
+    await deliveries.observeSender(observation);
     const saved = await history.read(voiceChatRef);
-    expect(saved.entries.map((row) => row.item?.text)).toEqual(['saved user text', undefined, 'new session text']);
+    const handoffs = saved.entries.filter((entry) => entry.item?.handoff);
+    expect(handoffs).toHaveLength(1);
+    expect(handoffs[0].id).toBe(initialHandoffs[0].id);
+    expect(handoffs[0].revision).toBe(1);
+    expect(handoffs[0].item?.handoff).toEqual({ version: 2, requestId, threadRef, status: 'submitted' });
+    expect(saved.entries.map((row) => row.item?.text)).toEqual([
+      'assignment',
+      'saved user text',
+      undefined,
+      'new session text',
+    ]);
     expect((await state.load(voiceChatRef, current, [1]))?.state).toEqual({ saved: true });
   } finally {
     await database.onApplicationShutdown();

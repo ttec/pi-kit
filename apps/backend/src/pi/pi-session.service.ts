@@ -388,10 +388,15 @@ export class PiSessionService implements OnModuleDestroy {
    * Writes the session name (`session_info`, what `/name` does). Returns false if there is no file
    * to write to yet; the title then lives in our database and is applied when the session first opens.
    */
-  async setName(threadId: string, sessionPath: string, name: string, assertCurrent?: () => void): Promise<boolean> {
+  async setName(
+    threadId: string,
+    sessionPath: string,
+    name: string,
+    assertCurrent?: () => void | Promise<void>,
+  ): Promise<boolean> {
     const open = this.lifecycle.threads.get(threadId);
     if (open) {
-      assertCurrent?.();
+      await assertCurrent?.();
       open.session.setSessionName(name);
       return true;
     }

@@ -110,3 +110,35 @@ Voice receipt pruning. Source fix `9f0963b` explicitly removes orphan receipts;
 its expiry test passed (`ms6-prune-test.txt`). No global DB setting or API changed.
 
 Live fixtures and the final normal Windows build remain under verification.
+
+
+## Final Work integration corrections
+
+The remaining Live fixtures exposed two real integration defects. Work validity
+checks now have an explicit Promise-capable lease, awaited through the existing
+Work consumers and title/worktree mutation owners. Per-audio callback identity
+checks remain synchronous. After awaited grounding, the existing per-turn action
+cache is rechecked before mutation so concurrent callbacks join the same host
+action promise without overwriting its result. This does not wait for Work model
+completion or introduce a persistent delivery guarantee.
+
+Ordinary Voice admission appends one unknown handoff note in its existing
+transaction. Newer delivery observations revise that same saved-chat row after
+the original Voice session ends. New writes require an explicit version-2 handoff;
+untagged v1 rows remain read-only with their original status meanings. C-H is
+published as version 2, C-L embeds the new shape, and generated hashes and Python
+pins were refreshed from the exporter. Global v1 delivery status and request
+versions remain unchanged.
+
+The final focused Live cases passed, including concurrent callback replay,
+exactly one creation, and stale async target checks producing zero admissions,
+zero dispatches and no handoff-history mutation. The saved-session regression
+passed with one retained unknown note, an observed replay, a submitted update on
+the same row after session replacement, and rejection of the old transcript.
+Protocol history/core tests passed 22/22; fresh Python contract tests passed 9/9.
+All Live cases are accounted across retained runs: 63 automated passes and four
+existing Python-dependent skips. Earlier concurrent-build runs had intermittent
+history-stage startup failures; focused serial retries passed without changing
+authorization or deadlines. Their underlying timing cause was not established.
+Temporary diagnostics were removed. Normal Windows packaging and fresh API/SDK
+consistency remain separate checks below this source checkpoint.
