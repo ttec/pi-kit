@@ -1042,6 +1042,11 @@ export type HistoryItem = {
         name?: string;
     };
     handoff?: {
+        version: 2;
+        requestId: string;
+        threadRef: VoiceThreadRef;
+        status: 'queued' | 'submitted' | 'failed' | 'unknown';
+    } | {
         requestId: string;
         threadRef: VoiceThreadRef;
         status: DeliveryStatus;
