@@ -816,3 +816,20 @@ meaningful session/worktree compatibility assertions; remove tests only for
 proven retired guarantees. The previously blocked real-SDK queue tests were not
 rerun here. Manual navigation/audio checks and Windows packaging remain open.
 No readiness, audio quality, push, release or installed-app replacement is claimed.
+
+## MS7 — Review packet awaiting joint acceptance
+
+Prepared [Merge Sprint Review.md](Merge%20Sprint%20Review.md) from the actual
+committed changes through df48216 and retained MS1–MS6 evidence. It records the
+true unfinished merge base, preserved snapshot comparison, bounded commits,
+removed/retained responsibilities, final Windows artifact/hashes, manual checks
+and residual limits. No extra source-quality/specialist review, test or build was
+performed for this documentation checkpoint.
+
+The real merge already exists at 75997fb; no replacement merge commit is needed.
+Joint user acceptance is pending before the existing code-only Graphify refresh.
+Graphify setup/installation/extraction has not run. Its selective safety-stash
+restoration and pinned no-LLM plan are concrete in the packet. Manual listening
+and application acceptance remain outstanding. No push, release, app launch,
+installed-profile access or app replacement is implied. The coordinator-owned
+unstaged plan delta and existing Python caches remain excluded.
