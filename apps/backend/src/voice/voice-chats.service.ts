@@ -63,11 +63,11 @@ export class VoiceChatsService {
     return ProjectRefSchema.parse(ref).instanceId === this.instance.instanceId;
   }
 
-  create(input: z.output<typeof createInput>, commit?: VoiceConfigCommit): CreateVoiceChatResult {
+  async create(input: z.output<typeof createInput>, commit?: VoiceConfigCommit): Promise<CreateVoiceChatResult> {
     const { createId, projectRef, title, config } = createInput.parse(input);
     if (projectRef.instanceId !== this.instance.instanceId) throw new Error('The project belongs to another instance.');
     const snapshot = snapshotForWrite(config, 0);
-    const result = this.chats.create(
+    const result = await this.chats.create(
       {
         ...snapshot,
         id: randomUUID(),
@@ -83,27 +83,30 @@ export class VoiceChatsService {
     return { kind: result.kind, chat: this.visible(result.row) };
   }
 
-  list(projectCwd?: string): VisibleVoiceChat[] {
-    return this.chats.list(projectCwd).map((row) => this.visible(row));
+  async list(projectCwd?: string): Promise<VisibleVoiceChat[]> {
+    return (await this.chats.list(projectCwd)).map((row) => this.visible(row));
   }
 
-  get(ref: VoiceChatRef): VisibleVoiceChat | undefined {
+  async get(ref: VoiceChatRef): Promise<VisibleVoiceChat | undefined> {
     const { instanceId, voiceChatId } = VoiceChatRefSchema.parse(ref);
     if (instanceId !== this.instance.instanceId) return undefined;
-    const row = this.chats.get(voiceChatId);
+    const row = await this.chats.get(voiceChatId);
     return row && this.visible(row);
   }
 
-  getConfig(ref: VoiceChatRef): VoicePluginConfigSnapshot | undefined {
+  async getConfig(ref: VoiceChatRef): Promise<VoicePluginConfigSnapshot | undefined> {
     const { instanceId, voiceChatId } = VoiceChatRefSchema.parse(ref);
     if (instanceId !== this.instance.instanceId) return undefined;
-    const row = this.chats.getConfig(voiceChatId);
+    const row = await this.chats.getConfig(voiceChatId);
     return row && VoicePluginConfigSnapshotSchema.parse(row);
   }
 
-  updateConfig(input: z.output<typeof updateInput>, commit?: VoiceConfigCommit): UpdateVoiceChatConfigResult {
+  async updateConfig(
+    input: z.output<typeof updateInput>,
+    commit?: VoiceConfigCommit,
+  ): Promise<UpdateVoiceChatConfigResult> {
     const { voiceChatRef, expectedRevision, config } = updateInput.parse(input);
-    const saved = this.getConfig(voiceChatRef);
+    const saved = await this.getConfig(voiceChatRef);
     if (!saved) return { kind: 'notFound' };
     if (saved.configRevision !== expectedRevision) {
       return { kind: 'revisionConflict', currentRevision: saved.configRevision };
@@ -111,25 +114,25 @@ export class VoiceChatsService {
     if (!hasSameVoicePluginConfigBinding(saved, config)) return { kind: 'bindingConflict' };
 
     const next = snapshotForWrite({ ...saved, mutableConfig: config.mutableConfig }, expectedRevision + 1);
-    if (this.chats.updateConfig(voiceChatRef.voiceChatId, expectedRevision, next, commit)) {
+    if (await this.chats.updateConfig(voiceChatRef.voiceChatId, expectedRevision, next, commit)) {
       return { kind: 'updated', config: next };
     }
-    const latest = this.getConfig(voiceChatRef);
+    const latest = await this.getConfig(voiceChatRef);
     return latest ? { kind: 'revisionConflict', currentRevision: latest.configRevision } : { kind: 'notFound' };
   }
 
-  getPluginPolicy(pluginId: string) {
-    const stored = this.meta.getSetting(policyKey(pluginId));
+  async getPluginPolicy(pluginId: string) {
+    const stored = await this.meta.getSetting(policyKey(pluginId));
     return stored === undefined ? VoicePluginPolicyInputSchema.parse({}) : VoicePluginPolicySchema.parse(stored);
   }
 
-  setPluginPolicy(pluginId: string, input: VoicePluginPolicyInput) {
+  async setPluginPolicy(pluginId: string, input: VoicePluginPolicyInput) {
     const policy = VoicePluginPolicyInputSchema.parse(input);
-    this.meta.setSetting(policyKey(pluginId), policy);
+    await this.meta.setSetting(policyKey(pluginId), policy);
     return policy;
   }
 
-  private visible(row: NonNullable<ReturnType<VoiceChatsRepository['get']>>): VisibleVoiceChat {
+  private visible(row: NonNullable<Awaited<ReturnType<VoiceChatsRepository['get']>>>): VisibleVoiceChat {
     const instanceId = this.instance.instanceId;
     return {
       voiceChatRef: { instanceId, voiceChatId: row.id },

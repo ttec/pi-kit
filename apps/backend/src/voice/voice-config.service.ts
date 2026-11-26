@@ -68,16 +68,16 @@ export class VoiceConfigService implements OnModuleInit, OnApplicationBootstrap,
     private readonly meta: MetaRepository,
   ) {}
 
-  onModuleInit(): void {
-    this.config.recover();
+  async onModuleInit(): Promise<void> {
+    await this.config.recover();
     this.ready = true;
     this.timer = setInterval(() => void this.maintain(), MAINTENANCE_MS);
     this.timer.unref();
     void this.maintain();
   }
 
-  onApplicationBootstrap(): void {
-    this.config.initializeDefaults();
+  async onApplicationBootstrap(): Promise<void> {
+    await this.config.initializeDefaults();
   }
 
   async onModuleDestroy(): Promise<void> {
@@ -86,7 +86,7 @@ export class VoiceConfigService implements OnModuleInit, OnApplicationBootstrap,
     // Durable fencing precedes the process-local fence and the bounded asynchronous drain.
     for (const editor of this.editors.values()) {
       try {
-        this.closeEditor(editor);
+        await this.closeEditor(editor);
       } catch {
         // A storage failure must not prevent the process-local fence before database shutdown.
         editor.closed = true;
@@ -98,19 +98,19 @@ export class VoiceConfigService implements OnModuleInit, OnApplicationBootstrap,
     this.editors.clear();
   }
 
-  open(input: VoiceConfigOpen): VoiceConfigOpened {
+  async open(input: VoiceConfigOpen): Promise<VoiceConfigOpened> {
     this.requireReady();
     const selected = VoiceConfigOpenSchema.parse(input);
-    this.expire();
+    await this.expire();
     if (this.editors.size >= MAX_HANDLES)
       throw new ServiceUnavailableException('Close another configuration editor first.');
     const common = { dialogId: randomUUID(), uiLanguage: selected.uiLanguage };
     let binding: Binding;
     if (selected.kind === 'edit') {
-      const chat = this.chats.get(selected.voiceChatRef);
-      const snapshot = this.chats.getConfig(selected.voiceChatRef);
+      const chat = await this.chats.get(selected.voiceChatRef);
+      const snapshot = await this.chats.getConfig(selected.voiceChatRef);
       if (!chat || !snapshot) throw new NotFoundException();
-      this.requireProject(chat.projectRef);
+      await this.requireProject(chat.projectRef);
       binding = {
         ...common,
         scope: 'voiceChat',
@@ -124,9 +124,9 @@ export class VoiceConfigService implements OnModuleInit, OnApplicationBootstrap,
     } else {
       const { pluginId, profileId, configSchemaVersion } = selected;
       const identity = { ...common, pluginId, profileId, configSchemaVersion };
-      const defaults = this.repository.getDefaults(defaultsKey(identity));
+      const defaults = await this.repository.getDefaults(defaultsKey(identity));
       if (selected.kind === 'create') {
-        this.requireProject(selected.projectRef);
+        await this.requireProject(selected.projectRef);
         binding = {
           ...identity,
           scope: 'voiceChat',
@@ -147,7 +147,7 @@ export class VoiceConfigService implements OnModuleInit, OnApplicationBootstrap,
       }
     }
     this.requirePlugin(binding);
-    const dialog = this.config.open(binding);
+    const dialog = await this.config.open(binding);
     const handle = randomBytes(32).toString('hex');
     const editor: Editor = {
       dialog,
@@ -160,14 +160,14 @@ export class VoiceConfigService implements OnModuleInit, OnApplicationBootstrap,
     return this.view(handle, editor);
   }
 
-  restore(input: VoiceConfigHandle): VoiceConfigOpened {
+  async restore(input: VoiceConfigHandle): Promise<VoiceConfigOpened> {
     const { handle } = VoiceConfigHandleSchema.parse(input);
-    return this.view(handle, this.authorize(handle));
+    return this.view(handle, await this.authorize(handle));
   }
 
   async save(input: VoiceConfigSave): Promise<VoiceConfigSaved> {
     const request = VoiceConfigSaveSchema.parse(input);
-    const editor = this.authorize(request.handle);
+    const editor = await this.authorize(request.handle);
     // The pinned C-P parser owns the whole-frame byte/depth budget, including the exact host envelope.
     const wrapped = VoiceSettingsFrameMessageSchema.safeParse({
       v: 1,
@@ -189,7 +189,7 @@ export class VoiceConfigService implements OnModuleInit, OnApplicationBootstrap,
     if (editor.completed && editor.completed.operationId !== request.operationId)
       throw new ConflictException('This editor already saved.');
     if (!editor.operations.has(request.operationId) && editor.operations.size >= MAX_OPERATIONS) {
-      this.closeEditor(editor);
+      await this.closeEditor(editor);
       throw new NotFoundException('Reopen configuration.');
     }
     editor.operations.add(request.operationId);
@@ -228,10 +228,10 @@ export class VoiceConfigService implements OnModuleInit, OnApplicationBootstrap,
     return promise;
   }
 
-  close(input: VoiceConfigHandle): { closed: true } {
+  async close(input: VoiceConfigHandle): Promise<{ closed: true }> {
     const { handle } = VoiceConfigHandleSchema.parse(input);
-    const editor = this.authorize(handle, true);
-    this.closeEditor(editor);
+    const editor = await this.authorize(handle, true);
+    await this.closeEditor(editor);
     return VoiceConfigClosedSchema.parse({ closed: true });
   }
 
@@ -249,33 +249,35 @@ export class VoiceConfigService implements OnModuleInit, OnApplicationBootstrap,
     if (!this.ready) throw new ServiceUnavailableException('Configuration is not ready.');
   }
 
-  private authorize(handle: string, closing = false): Editor {
+  private async authorize(handle: string, closing = false): Promise<Editor> {
     this.requireReady();
     const editor = this.editors.get(handle);
     if (!editor) throw new NotFoundException();
-    if (editor.expiresAt <= Date.now()) this.closeEditor(editor);
+    if (editor.expiresAt <= Date.now()) await this.closeEditor(editor);
     if (editor.closed && !closing) throw new NotFoundException('The editor closed or expired.');
     const binding = editor.binding;
     try {
       if (binding.scope === 'voiceChat') {
-        if (binding.mode === 'create') this.requireProject(binding.projectRef);
+        if (binding.mode === 'create') await this.requireProject(binding.projectRef);
         else {
-          const chat = this.chats.get(binding.voiceChatRef);
+          const chat = await this.chats.get(binding.voiceChatRef);
           if (!chat) throw new NotFoundException();
-          this.requireProject(chat.projectRef);
+          await this.requireProject(chat.projectRef);
         }
       }
       this.requirePlugin(binding);
     } catch (error) {
-      this.closeEditor(editor);
+      await this.closeEditor(editor);
       throw error;
     }
+    this.requireReady();
+    if (editor.closed && !closing) throw new NotFoundException('The editor closed or expired.');
     return editor;
   }
 
-  private requireProject(project: ProjectRef): void {
+  private async requireProject(project: ProjectRef): Promise<void> {
     if (project.instanceId !== this.instance.instanceId) throw new NotFoundException();
-    this.meta.requireWorkspace(project.cwd);
+    await this.meta.requireWorkspace(project.cwd);
   }
 
   private requirePlugin(binding: Binding): void {
@@ -284,33 +286,33 @@ export class VoiceConfigService implements OnModuleInit, OnApplicationBootstrap,
       throw new NotFoundException('The plugin editor is unavailable.');
   }
 
-  private closeEditor(editor: Editor): void {
+  private async closeEditor(editor: Editor): Promise<void> {
     if (editor.closed) return;
-    this.config.close(editor.dialog);
+    await this.config.close(editor.dialog);
     editor.closed = true;
   }
 
-  private expire(): void {
+  private async expire(): Promise<void> {
     for (const [handle, editor] of this.editors) {
       if (editor.closed && !editor.active) {
         this.editors.delete(handle);
         continue;
       }
       if (editor.expiresAt > Date.now()) continue;
-      this.closeEditor(editor);
+      await this.closeEditor(editor);
       if (!editor.active) this.editors.delete(handle);
     }
-    this.config.discardDialogsBefore(Math.max(0, Date.now() - HANDLE_LIFETIME_MS));
+    await this.config.discardDialogsBefore(Math.max(0, Date.now() - HANDLE_LIFETIME_MS));
   }
 
   private maintain(): Promise<void> {
     if (this.maintenance) return this.maintenance;
     if (!this.ready) return Promise.resolve();
     this.maintenance = Promise.resolve()
-      .then(() => {
+      .then(async () => {
         if (!this.ready) return;
-        this.expire();
-        return this.config.cleanupBatch();
+        await this.expire();
+        return await this.config.cleanupBatch();
       })
       .then(
         () => undefined,

@@ -531,3 +531,21 @@ No migration or existing user data changed. Configuration operation/version rows
 remain necessary for atomic native-secret reference publication and cleanup, not
 retired Work delivery proof. The next MS3 step ports configuration/chat consumers;
 this repository checkpoint does not establish callable integrated Voice behavior.
+
+## MS3.2 — Awaited configuration consumers and secure storage
+
+VoiceChatsService, PluginConfigService and the authenticated configuration
+service/controller now await repository reads and actual mutation completion.
+Startup awaits recovery/default initialization; project availability checks are
+awaited; existing in-flight save/cleanup promises remain promises. The Voice-only
+secret access helper now awaits the async credential-store setting before all
+four explicit Voice secret operations. This fixes an actual permission-check gap,
+without changing ordinary upstream secret operations.
+
+A real storage/service fixture passed for secret-bearing create, exact replay,
+restored dialog replay, saved config reads, private reference storage and closed
+dialog rejection. The initial fixture revealed the helper gap and an outdated
+SecretsService constructor call in the new fixture; both were corrected before
+this passing run (one case, no unhandled errors). Backend type diagnostics were
+collected once; synchronous older Voice tests and later repository/lifecycle
+callers still require their owning MS3 port. No integrated readiness is claimed.

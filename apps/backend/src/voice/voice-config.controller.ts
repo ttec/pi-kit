@@ -31,8 +31,8 @@ export class VoiceConfigController {
     404: 'The local project, chat or installed editor is unavailable.',
     503: 'Configuration is not ready or the editor limit was reached.',
   })
-  open(@Body({ schema: VoiceConfigOpenSchema }) body: VoiceConfigOpen): VoiceConfigOpened {
-    return this.config.open(body);
+  async open(@Body({ schema: VoiceConfigOpenSchema }) body: VoiceConfigOpen): Promise<VoiceConfigOpened> {
+    return await this.config.open(body);
   }
 
   @Post('restore')
@@ -41,8 +41,8 @@ export class VoiceConfigController {
   @ApiOperation({ summary: 'Restore an active local editor in this backend process' })
   @Responds(VoiceConfigOpenedSchema)
   @Fails({ 404: 'The editor expired, closed or lost local project access.', 503: 'Configuration is not ready.' })
-  restore(@Body({ schema: VoiceConfigHandleSchema }) body: VoiceConfigHandle): VoiceConfigOpened {
-    return this.config.restore(body);
+  async restore(@Body({ schema: VoiceConfigHandleSchema }) body: VoiceConfigHandle): Promise<VoiceConfigOpened> {
+    return await this.config.restore(body);
   }
 
   @Post('save')
@@ -55,8 +55,8 @@ export class VoiceConfigController {
     409: 'Another save is in progress.',
     503: 'Configuration is not ready.',
   })
-  save(@Body({ schema: VoiceConfigSaveSchema }) body: VoiceConfigSave): Promise<VoiceConfigSaved> {
-    return this.config.save(body);
+  async save(@Body({ schema: VoiceConfigSaveSchema }) body: VoiceConfigSave): Promise<VoiceConfigSaved> {
+    return await this.config.save(body);
   }
 
   @Post('close')
@@ -65,7 +65,7 @@ export class VoiceConfigController {
   @ApiOperation({ summary: 'Durably close a local configuration editor' })
   @Responds(VoiceConfigClosedSchema)
   @Fails({ 404: 'The editor is unknown or lost local project access.', 503: 'Configuration is not ready.' })
-  close(@Body({ schema: VoiceConfigHandleSchema }) body: VoiceConfigHandle): { closed: true } {
-    return this.config.close(body);
+  async close(@Body({ schema: VoiceConfigHandleSchema }) body: VoiceConfigHandle): Promise<{ closed: true }> {
+    return await this.config.close(body);
   }
 }

@@ -162,7 +162,7 @@ export class SecretsService implements OnModuleInit {
   /** Explicit voice save only. Unlike legacy keep(), refusal never becomes plaintext storage. */
   async writeVoiceVersion(account: string, value: string): Promise<void> {
     try {
-      this.requireVoiceStore(account);
+      await this.requireVoiceStore(account);
       await this.store.set(account, value);
     } catch {
       throw new Error('Secure credential storage failed.');
@@ -173,7 +173,7 @@ export class SecretsService implements OnModuleInit {
   async readVoiceIdentityKey(account: string): Promise<string> {
     try {
       if (!isVoiceIdentityAccount(account)) throw new Error();
-      this.requireVoiceStore(account);
+      await this.requireVoiceStore(account);
       const key = await this.store.get(account);
       if (!key || !/^[0-9a-f]{64}$/.test(key)) throw new Error();
       return key;
@@ -186,7 +186,7 @@ export class SecretsService implements OnModuleInit {
   async readVoiceCredentialVersion(account: string): Promise<string> {
     try {
       if (!account.startsWith('voice-credential-')) throw new Error();
-      this.requireVoiceStore(account);
+      await this.requireVoiceStore(account);
       const value = await this.store.get(account);
       if (!value) throw new Error();
       return value;
@@ -198,15 +198,16 @@ export class SecretsService implements OnModuleInit {
   /** The reference repository must tombstone the version before this explicit cleanup call. */
   async deleteVoiceVersion(account: string): Promise<void> {
     try {
-      this.requireVoiceStore(account);
+      await this.requireVoiceStore(account);
       await this.store.delete(account);
     } catch {
       throw new Error('Secure credential cleanup failed.');
     }
   }
 
-  private requireVoiceStore(account: string): void {
-    if (!isVoiceVersionAccount(account) || !this.credentialsEnabled() || !this.store.available()) throw new Error();
+  private async requireVoiceStore(account: string): Promise<void> {
+    if (!isVoiceVersionAccount(account) || !(await this.credentialsEnabled()) || !this.store.available())
+      throw new Error();
     const state = this.store.accessStatus?.().state;
     if (state && state !== 'ready' && state !== 'unknown') throw new Error();
   }

@@ -174,11 +174,11 @@ export class PluginConfigService {
     private readonly secrets: SecretsService,
   ) {}
 
-  initializeDefaults(): void {
+  async initializeDefaults(): Promise<void> {
     for (const identity of this.registry.listProfiles()) {
       try {
         const key = defaultsKey(identity);
-        if (this.repository.hasDefaults(key)) continue;
+        if (await this.repository.hasDefaults(key)) continue;
         const installed = this.registry.get(identity.pluginId, identity.profileId, identity.configSchemaVersion);
         if (!installed) continue;
         const { profile, manifest } = installed;
@@ -192,7 +192,11 @@ export class PluginConfigService {
           configRevision: 1,
           provenance: { pluginVersion: manifest.pluginVersion },
         });
-        this.repository.initializeDefaults(key, config, projectDefaults(profile, candidate, canonical, status, 'en'));
+        await this.repository.initializeDefaults(
+          key,
+          config,
+          projectDefaults(profile, candidate, canonical, status, 'en'),
+        );
       } catch {
         const { pluginId, profileId, configSchemaVersion } = identity;
         this.logger.warn(
@@ -203,14 +207,14 @@ export class PluginConfigService {
   }
 
   /** Trusted host selection only. Transport adapters must never construct this binding from frame metadata. */
-  open(input: unknown): VoiceConfigDialog {
+  async open(input: unknown): Promise<VoiceConfigDialog> {
     this.requireRunning();
     const binding = bindingSchema.parse(input);
     if (binding.scope === 'voiceChat' && binding.mode === 'create' && !this.chats.ownsProject(binding.projectRef))
       throw new VoiceConfigConflict();
     const installed = this.registry.get(binding.pluginId, binding.profileId, binding.configSchemaVersion);
     if (!installed) throw new Error('The selected plugin is unavailable.');
-    let context = this.repository.getDialog(binding.dialogId, binding) as DialogContext | undefined;
+    let context = (await this.repository.getDialog(binding.dialogId, binding)) as DialogContext | undefined;
     if (!context) {
       const key = defaultsKey(binding);
       let snapshot: VoicePluginConfigSnapshot | undefined;
@@ -219,9 +223,9 @@ export class PluginConfigService {
       let ownerKey: string;
       let baseReferences: CredentialReferences;
       if (binding.scope === 'voiceChat' && binding.mode === 'edit') {
-        const chat = this.chats.get(binding.voiceChatRef);
-        snapshot = this.chats.getConfig(binding.voiceChatRef);
-        const owner = this.repository.getChatOwner(binding.voiceChatRef.voiceChatId);
+        const chat = await this.chats.get(binding.voiceChatRef);
+        snapshot = await this.chats.getConfig(binding.voiceChatRef);
+        const owner = await this.repository.getChatOwner(binding.voiceChatRef.voiceChatId);
         if (
           !chat ||
           !snapshot ||
@@ -232,22 +236,22 @@ export class PluginConfigService {
         )
           throw new VoiceConfigConflict();
         ownerKey = owner;
-        baseReferences = this.repository.getReferences(owner);
+        baseReferences = await this.repository.getReferences(owner);
       } else if (binding.scope === 'pluginDefaults') {
-        const defaults = this.repository.getProfileDefaults(key);
+        const defaults = await this.repository.getProfileDefaults(key);
         snapshot = defaults?.snapshot;
         editorValues = defaults?.values;
         ownerKey = key;
-        baseReferences = this.repository.getReferences(key);
+        baseReferences = await this.repository.getReferences(key);
       } else {
         ownerKey = 'voice-chat:' + binding.createId;
         baseReferences = {};
         if (binding.defaultsRevision !== undefined) {
-          const defaults = this.repository.getProfileDefaults(key);
+          const defaults = await this.repository.getProfileDefaults(key);
           snapshot = defaults?.snapshot;
           if (!snapshot || snapshot.configRevision !== binding.defaultsRevision) throw new VoiceConfigConflict();
           seed = { key, revision: binding.defaultsRevision, ownerKey: key };
-          baseReferences = this.repository.getReferences(key);
+          baseReferences = await this.repository.getReferences(key);
           if (defaults?.values)
             editorValues = normalize(
               installed.profile,
@@ -289,7 +293,7 @@ export class PluginConfigService {
         ...(snapshot ? { snapshot } : {}),
         init,
       };
-      context = this.repository.putDialog(binding.dialogId, binding, pending) as DialogContext;
+      context = (await this.repository.putDialog(binding.dialogId, binding, pending)) as DialogContext;
     }
     if (
       stableConfigJson([...context.secretSlots].sort()) !== stableConfigJson([...installed.profile.secretSlots].sort())
@@ -313,19 +317,19 @@ export class PluginConfigService {
     return structuredClone(context.binding);
   }
 
-  close(dialog: VoiceConfigDialog): void {
+  async close(dialog: VoiceConfigDialog): Promise<void> {
     const context = this.dialogs.get(dialog);
     if (!context) return;
     // The lifecycle owner must durably close handles before quiesce; after it, close only drops memory.
-    if (!this.stopping) this.repository.closeDialog(context.binding.dialogId, context.token);
+    if (!this.stopping) await this.repository.closeDialog(context.binding.dialogId, context.token);
     this.dialogs.delete(dialog);
   }
 
   /** Host-selected retention cutoff; operation receipts survive abandoned-dialog cleanup. */
-  discardDialogsBefore(timestamp: number): void {
+  async discardDialogsBefore(timestamp: number): Promise<void> {
     this.requireRunning();
     if (!Number.isSafeInteger(timestamp) || timestamp < 0) throw new Error('Invalid dialog retention cutoff.');
-    this.repository.discardDialogsBefore(timestamp);
+    await this.repository.discardDialogsBefore(timestamp);
   }
 
   async save(dialog: VoiceConfigDialog, input: unknown): Promise<VoiceConfigSaveResult> {
@@ -342,7 +346,7 @@ export class PluginConfigService {
     const parsed = VoiceSettingsFrameMessageSchema.safeParse(input);
     if (
       !context ||
-      !this.repository.dialogActive(context.binding.dialogId, context.token) ||
+      !(await this.repository.dialogActive(context.binding.dialogId, context.token)) ||
       !parsed.success ||
       parsed.data.type !== 'candidate' ||
       parsed.data.dialogId !== context.binding.dialogId
@@ -367,14 +371,14 @@ export class PluginConfigService {
         allowedSecretSlots: [...context.secretSlots].sort(),
         payload: message.payload,
       };
-      let operation = this.repository.getOperation(message.messageId);
+      let operation = await this.repository.getOperation(message.messageId);
       if (operation) {
         if (!(await this.matches(operation, identityRequest))) return this.failure(binding.dialogId, 'ID_CONFLICT');
-        this.requireActiveDialog(context);
+        await this.requireActiveDialog(context);
         if (operation.result) return operation.result;
       } else {
         if (binding.scope === 'voiceChat' && binding.mode === 'edit') {
-          const saved = this.chats.getConfig(binding.voiceChatRef);
+          const saved = await this.chats.getConfig(binding.voiceChatRef);
           if (!saved || saved.configRevision !== binding.expectedRevision) throw new VoiceConfigConflict();
           // Compare the supplied fixed part before a plugin could fill omitted values with new defaults.
           if (
@@ -485,23 +489,23 @@ export class PluginConfigService {
         );
         this.requireRunning();
         if (!(await this.matches(operation, identityRequest))) return this.failure(binding.dialogId, 'ID_CONFLICT');
-        this.requireActiveDialog(context);
+        await this.requireActiveDialog(context);
         if (operation.result) return operation.result;
       }
       if (!operation.plan) throw new VoiceConfigConflict();
-      const attempt = this.repository.beginAttempt(operation.id);
+      const attempt = await this.repository.beginAttempt(operation.id);
       commit = attempt.commit;
       for (const [slot, account] of Object.entries(attempt.accounts)) {
-        this.requireActiveDialog(context);
+        await this.requireActiveDialog(context);
         const change = changes[slot];
         if (change.action !== 'replace') throw new VoiceConfigConflict();
         await this.secrets.writeVoiceVersion(account, change.value);
         this.requireRunning();
-        this.repository.readyCredential(commit, account);
+        await this.repository.readyCredential(commit, account);
       }
       const config = operation.plan.config;
       if (binding.scope === 'pluginDefaults') {
-        this.repository.saveDefaults(
+        await this.repository.saveDefaults(
           defaultsKey(binding),
           binding.expectedRevision,
           config,
@@ -510,26 +514,26 @@ export class PluginConfigService {
         );
       } else if (binding.mode === 'create') {
         const { configRevision: _revision, ...canonical } = config;
-        const result = this.chats.create(
+        const result = await this.chats.create(
           { createId: binding.createId, projectRef: binding.projectRef, title: binding.title, config: canonical },
           commit,
         );
         if (result.kind !== 'created') throw new VoiceConfigConflict();
       } else {
         const { configRevision: _revision, ...canonical } = config;
-        const result = this.chats.updateConfig(
+        const result = await this.chats.updateConfig(
           { voiceChatRef: binding.voiceChatRef, expectedRevision: binding.expectedRevision, config: canonical },
           commit,
         );
         if (result.kind !== 'updated') throw new VoiceConfigConflict();
       }
-      const completed = this.repository.getOperation(operation.id)?.result;
+      const completed = (await this.repository.getOperation(operation.id))?.result;
       if (!completed) throw new VoiceConfigConflict();
       return completed;
     } catch (error) {
       if (commit && !this.stopping) {
         try {
-          this.repository.abandon(commit);
+          await this.repository.abandon(commit);
         } catch {
           /* Durable pending accounts remain recoverable. */
         }
@@ -548,23 +552,23 @@ export class PluginConfigService {
     replacements: boolean,
   ): Promise<ConfigOperation> {
     this.requireRunning();
-    if (!replacements) return this.repository.claim(id, digest(input), undefined, plan);
-    const account = this.repository.reserveIdentity(id);
+    if (!replacements) return await this.repository.claim(id, digest(input), undefined, plan);
+    const account = await this.repository.reserveIdentity(id);
     try {
       const key = randomBytes(32).toString('hex');
       await this.secrets.writeVoiceVersion(account, key);
       this.requireRunning();
-      this.repository.readyIdentity(account);
-      return this.repository.claim(id, mac(input, key), account, plan);
+      await this.repository.readyIdentity(account);
+      return await this.repository.claim(id, mac(input, key), account, plan);
     } catch (error) {
-      if (!this.stopping) this.repository.retireIdentity(account);
+      if (!this.stopping) await this.repository.retireIdentity(account);
       throw error;
     }
   }
 
-  private requireActiveDialog(context: DialogContext): void {
+  private async requireActiveDialog(context: DialogContext): Promise<void> {
     this.requireRunning();
-    if (!this.repository.dialogActive(context.binding.dialogId, context.token)) throw new VoiceConfigConflict();
+    if (!(await this.repository.dialogActive(context.binding.dialogId, context.token))) throw new VoiceConfigConflict();
   }
 
   private async matches(operation: ConfigOperation, input: unknown): Promise<boolean> {
@@ -576,10 +580,10 @@ export class PluginConfigService {
     return sameFingerprint(operation.fingerprint, fingerprint);
   }
 
-  /** Startup recovery is synchronous and durable, and never initiates native credential operations. */
-  recover(): void {
+  /** Startup recovery is awaited and durable, and never initiates native credential operations. */
+  async recover(): Promise<void> {
     this.requireRunning();
-    this.repository.recover();
+    await this.repository.recover();
   }
 
   /** One-way fence. Close host handles first; after return no continuation may access the database. */
@@ -594,8 +598,8 @@ export class PluginConfigService {
 
   /** Compatibility wrapper: one bounded maintenance pass, not a promise to drain all tombstones. */
   async cleanup(recover = false): Promise<VoiceCleanupResult> {
-    if (recover) this.recover();
-    return this.cleanupBatch();
+    if (recover) await this.recover();
+    return await this.cleanupBatch();
   }
 
   /** waitMs bounds asynchronous waiting/admission; JavaScript cannot preempt a synchronous native store call. */
@@ -623,7 +627,8 @@ export class PluginConfigService {
 
   private async runCleanupBatch(limit: number, waitMs: number): Promise<VoiceCleanupResult> {
     const deadline = performance.now() + waitMs;
-    const page = this.repository.claimCleanupBatch(this.cleanupCursor, limit);
+    const page = await this.repository.claimCleanupBatch(this.cleanupCursor, limit);
+    this.requireRunning();
     this.cleanupCursor.operationAfter = page.operationAfter;
     const selected = new Map<string, NativeDeletion>();
     let index = 0;
