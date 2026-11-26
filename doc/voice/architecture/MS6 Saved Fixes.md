@@ -154,3 +154,28 @@ The normal build's initial two TypeScript narrowing errors were corrected by
 re-reading the existing declared mutable AcceptedWorkTurn field. All prerequisite
 outputs remain valid; the final backend target is forced fresh for this source
 checkpoint with normal typechecking, followed by API/SDK export and packaging.
+
+
+## Windows package result
+
+The final normal backend target passed with full typechecking after the source
+checkpoint. Renderer AOT, desktop and both CLIs passed normal production builds;
+fresh full OpenAPI/SDK generation and byte consistency passed. The unsigned
+Windows x64 package and exact built revision/hashes are recorded in
+[MS6 Windows Test Package.md](MS6%20Windows%20Test%20Package.md).
+
+The first direct electron-builder invocation omitted the repository config and
+began preparing root SQLite. Only its verified owned process tree was stopped;
+no output folder had been created. The affected Windows x64 native retained its
+Nov25 timestamp and SHA-256 `e8898fd92aebbecdc946c14e2a9f9c481946de3cbde1ebc3c647c02892640598`,
+matching the validated staged original. No extra local build native existed,
+and a Node24 in-memory SQLite query passed. Source, versions, lock and patches
+were unchanged. The corrected builder explicitly imported the repository config,
+kept `directories.app=dist/package`, `npmRebuild=false` and the existing afterPack
+hook, and overrode only the separate output and unsigned test resource setting.
+It passed; all 28 packaged native hashes match the pre-pack tree, contract
+manifest matches, and ASAR metadata/entries match the staged shell.
+No incorrect partial output was mixed in, and no application UI was launched.
+
+The original saved-fixes stash `cf4aa72` remains retained. Graphify stash
+`5e7be1f` remains deferred to MS7, after joint acceptance; it was not restored.
