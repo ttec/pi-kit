@@ -1,20 +1,11 @@
 import { Body, ConflictException, Controller, Get, HttpCode, Inject, Param, Post } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import {
-  type QueueSnapshot,
-  type TrackedQueueEdit,
-  QueueSnapshotSchema,
-  QueueTargetSchema,
-  TrackedQueueEditSchema,
-} from '@pi-kit/protocol';
+import { type QueueSnapshot, QueueSnapshotSchema, QueueTargetSchema } from '@pi-kit/protocol';
 import type { z } from 'zod';
-import { WorkDeliveryService } from '../agui/work-delivery.service';
 import { Fails, Responds, ThreadIdParam, Remote } from '../contract';
-import { WorkDeliveryRejected } from '../db/work-deliveries.schema';
 import { PiSessionService, QueueStaleError } from '../pi/pi-session.service';
 
 const STALE = 'The queue changed since the client read it: the message is no longer where it was.';
-const TRACKED_CONFLICT = 'The queue changed or the requested messages can no longer be safely edited.';
 
 /**
  * The queue of messages that wait for the running turn. Queuing itself is a run request (`streamingBehavior`);
@@ -26,10 +17,7 @@ const TRACKED_CONFLICT = 'The queue changed or the requested messages can no lon
 @ThreadIdParam()
 @Controller()
 export class QueueController {
-  constructor(
-    @Inject(PiSessionService) private readonly sessions: PiSessionService,
-    @Inject(WorkDeliveryService) private readonly workDelivery: WorkDeliveryService,
-  ) {}
+  constructor(@Inject(PiSessionService) private readonly sessions: PiSessionService) {}
 
   @Remote()
   @Get('threads/:id/queue')
@@ -100,29 +88,6 @@ export class QueueController {
   @Responds(QueueSnapshotSchema)
   async clear(@Param('id') id: string): Promise<QueueSnapshot> {
     return await this.guard(async () => await this.sessions.clearQueued(id));
-  }
-
-  @Remote()
-  @Post('threads/:id/queue/tracked')
-  @HttpCode(200)
-  @ApiOperation({
-    summary: 'Edit tracked queue entries',
-    description:
-      'Requires the exact current queue entry and revision. Replace and merge durably supersede the excluded entries.',
-  })
-  @Responds(QueueSnapshotSchema)
-  @Fails({ 409: TRACKED_CONFLICT })
-  async trackedEdit(
-    @Param('id') id: string,
-    @Body({ schema: TrackedQueueEditSchema }) change: TrackedQueueEdit,
-  ): Promise<QueueSnapshot> {
-    try {
-      return await this.sessions.editTrackedQueue(id, change, this.workDelivery.queueEditor());
-    } catch (error) {
-      if (error instanceof QueueStaleError || error instanceof WorkDeliveryRejected)
-        throw new ConflictException(TRACKED_CONFLICT);
-      throw error;
-    }
   }
 
   private async guard<T>(run: () => Promise<T>): Promise<T> {

@@ -197,43 +197,19 @@ export class AguiService {
       rejectHandoff = reject;
     });
     let began = false;
-    let entered = false;
     let submitted = false;
     let resultObserver: TrackedWorkResultObserver | undefined;
-    const abort = () => {
-      // Preparation must exit before proving noninvocation. After entry, pi owns its work
-      // and the retired/aborted SDK gate excludes further tracked submission and proof.
-      if (entered) rejectHandoff(signal.reason);
-    };
+    const abort = () => rejectHandoff(signal.reason);
     const agent = this.agent.cloneForWork({
       ...work,
       began: () => {
         began = true;
       },
       ended: (error) => (error === undefined ? resolveHandoff() : rejectHandoff(error)),
-      claim: (artifact) => {
-        const invocation = work.claim(artifact);
-        if (!invocation) return;
-        return {
-          ...invocation,
-          enterSdk: () => {
-            invocation.enterSdk();
-            entered = true;
-          },
-          submitted: () => {
-            invocation.submitted();
-            submitted = true;
-            resolveHandoff();
-          },
-          accepted: () => {
-            invocation.accepted();
-            resolveHandoff();
-          },
-          handled: () => {
-            invocation.handled();
-            resolveHandoff();
-          },
-        };
+      accepted: (status) => {
+        work.accepted(status);
+        submitted = status === 'submitted';
+        resolveHandoff();
       },
     });
     agent.observeSessionEvents((event) => resultObserver?.noteSessionEvent(event));
@@ -260,10 +236,9 @@ export class AguiService {
             observed?.events.complete();
             if (!began) resolveHandoff();
             // Even after the runner admits a run, a race at the SDK can turn its input into a queue entry.
-            const result =
-              !entered || submitted
-                ? resultObserver?.result(submitted, () => this.sessions.pendingDialogs(threadId))
-                : undefined;
+            const result = submitted
+              ? resultObserver?.result(submitted, () => this.sessions.pendingDialogs(threadId))
+              : undefined;
             if (result) this.publishTrackedWorkResult(result);
           },
         });

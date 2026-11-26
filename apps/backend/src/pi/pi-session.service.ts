@@ -33,7 +33,7 @@ import type { ChipResources } from '../agui/chip-expansion';
 import type { CoordinationHook } from './coordination-extension';
 import type { AgentsHook } from '../bg-agents/agent-tools';
 import type { BrowserHook } from './browser-extension';
-import { assertWorkDeliverySdkAvailable, loadPi } from './load-pi';
+import { loadPi } from './load-pi';
 import { PiHistoryFileError, readHistoryFile } from './history-file-reader';
 import { matchesPersistedHistory } from './history-persistence';
 import { PiPluginService } from './pi-plugin.service';
@@ -50,13 +50,9 @@ import { type SkillUse, skillsUsedBy } from './skill-use';
 import { TrustService } from './trust.service';
 import type { DialogAnswer } from './ui-bridge';
 import type { SessionUiHooks } from './session-ui';
-import type { PiWorkInvocation } from './work-sdk-session';
-import type { PiQueueChange, PiQueueEditor } from './work-sdk-queue';
 import { ThreadProtectionService } from './thread-protection.service';
 
 export { loadPi };
-export type { PiWorkInvocation } from './work-sdk-session';
-export type { PiQueueChange, PiQueueEditor, PiQueueIdentity } from './work-sdk-queue';
 export type { PiThreadInfo } from './session-lifecycle';
 export type { PiDiscoveredCommand } from './session-resources';
 export type { NewPiSession } from './session-files';
@@ -279,10 +275,6 @@ export class PiSessionService implements OnModuleDestroy {
       },
       protection,
     );
-  }
-
-  assertWorkDeliveryAvailable(): void {
-    assertWorkDeliverySdkAvailable();
   }
 
   /** The backend's answers for the coordination extension every session carries; sessions read it when they run, so it may arrive after they open. */
@@ -684,35 +676,20 @@ export class PiSessionService implements OnModuleDestroy {
    * may be a long time after the AG-UI run that started it ended, if an extension dialog interrupted it.
    * It is also kept as `whenPromptDone()`, so the run that resumes the dialog can wait for the same thing.
    */
-  prompt(
+  async prompt(
     threadId: string,
     text: string,
-    options: {
-      images?: PiImage[];
-      invocation?: PiWorkInvocation;
-      delivery?: 'steer' | 'followUp';
-      recordMetadata?: () => void;
-    } = {},
+    options: { images?: PiImage[]; delivery?: 'steer' | 'followUp'; onAccepted?: () => void } = {},
   ): Promise<void> {
-    this.protection.assertAdmitted(threadId);
+    await this.protection.assertAdmitted(threadId);
     const thread = this.lifecycle.get(threadId);
-    const { session } = thread;
-    if (!options.invocation) this.noteSkills(threadId, text, thread);
-    const promptOptions = {
+    await this.noteSkills(threadId, text, thread);
+    const pending = thread.session.prompt(text, {
       images: options.images?.map((image) => ({ type: 'image' as const, ...image })),
-      // A prompt that arrives mid-run is a steering message unless the caller specified a delivery mode.
-      streamingBehavior: session.isStreaming ? (options.delivery ?? ('steer' as const)) : options.delivery,
-    };
-    const recordMetadata =
-      options.recordMetadata || this.skillUseListeners.size > 0
-        ? () => {
-            this.noteSkills(threadId, text, thread);
-            options.recordMetadata?.();
-          }
-        : undefined;
-    if (!options.invocation) return this.track(thread, session.prompt(text, promptOptions));
-    if (!thread.workSdk) throw new Error('The loaded pi session does not support tracked delivery.');
-    return this.track(thread, thread.workSdk.callPrompt(text, promptOptions, options.invocation, recordMetadata));
+      streamingBehavior: thread.session.isStreaming ? (options.delivery ?? 'steer') : options.delivery,
+    });
+    options.onAccepted?.();
+    return this.track(thread, pending);
   }
 
   /**
@@ -766,36 +743,17 @@ export class PiSessionService implements OnModuleDestroy {
     return this.lifecycle.threads.get(threadId)?.prompting;
   }
 
-  steer(
-    threadId: string,
-    text: string,
-    images: PiImage[] = [],
-    invocation?: PiWorkInvocation,
-  ): Promise<'queued' | 'handled'> {
-    return this.enqueue(threadId, 'steer', text, images, invocation);
-  }
-
-  followUp(
-    threadId: string,
-    text: string,
-    images: PiImage[] = [],
-    invocation?: PiWorkInvocation,
-  ): Promise<'queued' | 'handled'> {
-    return this.enqueue(threadId, 'followUp', text, images, invocation);
-  }
-
-  private enqueue(
-    threadId: string,
-    kind: 'steer' | 'followUp',
-    text: string,
-    images: PiImage[],
-    invocation?: PiWorkInvocation,
-  ): Promise<'queued' | 'handled'> {
+  async steer(threadId: string, text: string, images: PiImage[] = []): Promise<'queued' | 'handled'> {
+    await this.protection.assertAdmitted(threadId);
     const thread = this.lifecycle.get(threadId);
-    if (!invocation) this.noteSkills(threadId, text, thread);
-    const recordMetadata =
-      invocation && this.skillUseListeners.size > 0 ? () => this.noteSkills(threadId, text, thread) : undefined;
-    return thread.queue.enqueue(kind, text, images, invocation, recordMetadata);
+    await this.noteSkills(threadId, text, thread);
+    return thread.queue.enqueue('steer', text, images);
+  }
+  async followUp(threadId: string, text: string, images: PiImage[] = []): Promise<'queued' | 'handled'> {
+    await this.protection.assertAdmitted(threadId);
+    const thread = this.lifecycle.get(threadId);
+    await this.noteSkills(threadId, text, thread);
+    return thread.queue.enqueue('followUp', text, images);
   }
 
   // ---- the queue of messages that wait for the running turn
@@ -819,12 +777,6 @@ export class PiSessionService implements OnModuleDestroy {
 
   clearQueued(threadId: string): Promise<QueueSnapshot> {
     return this.lifecycle.get(threadId).queue.clear();
-  }
-
-  editTrackedQueue(threadId: string, change: PiQueueChange, editor: PiQueueEditor): Promise<QueueSnapshot> {
-    const thread = this.lifecycle.threads.get(threadId);
-    if (!thread || change.target.threadRef.threadId !== threadId) return Promise.reject(new QueueStaleError());
-    return thread.queue.editTracked(change, editor);
   }
 
   /**

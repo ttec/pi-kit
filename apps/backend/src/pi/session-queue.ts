@@ -1,8 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { AgentSession } from '@earendil-works/pi-coding-agent' with { 'resolution-mode': 'import' };
 import { mergeQueue, type QueueKind, type QueueSnapshot, type QueueTarget } from '@pi-kit/protocol';
-import type { PiWorkInvocation, WorkSdkSession } from './work-sdk-session';
-import type { PiQueueChange, PiQueueEditor } from './work-sdk-queue';
 
 export interface PiImage {
   data: string;
@@ -24,7 +22,7 @@ type Inputs = { steering: QueuedInput[]; followUp: QueuedInput[] };
 
 /** Queue edits and image ownership for one SDK session; the SDK owns canonical texts and delivery. */
 export class SessionQueue {
-  private entries: Inputs | undefined = { steering: [], followUp: [] };
+  private entries: Inputs = { steering: [], followUp: [] };
   /** Edits (clear and requeue) run one after the other; a message waits for the edits requested before it, never the other way round. */
   private editing: Promise<unknown> = Promise.resolve();
   /**
@@ -35,10 +33,7 @@ export class SessionQueue {
    */
   private readonly sending = new AsyncLocalStorage<{ key: keyof Inputs; images: PiImage[] }>();
 
-  constructor(
-    private readonly session: AgentSession,
-    private readonly workSdk?: WorkSdkSession,
-  ) {
+  constructor(private readonly session: AgentSession) {
     this.observe(this.snapshot());
     session.subscribe((event) => {
       if (event.type === 'queue_update') this.observe(event);
@@ -46,39 +41,12 @@ export class SessionQueue {
   }
 
   snapshot(): QueueSnapshot {
-    if (!this.entries) this.entries = this.workSdk?.queueInputs();
-    const metadata = this.workSdk?.queueMetadata();
-    const blocked = !this.entries || (!metadata && this.workSdk?.hasTrackedQueue());
-    return {
-      steering: [...this.session.getSteeringMessages()],
-      followUp: [...this.session.getFollowUpMessages()],
-      ...(blocked ? { editingBlocked: true } : metadata),
-    };
+    return { steering: [...this.session.getSteeringMessages()], followUp: [...this.session.getFollowUpMessages()] };
   }
 
-  async enqueue(
-    kind: QueueKind,
-    text: string,
-    images: PiImage[],
-    invocation?: PiWorkInvocation,
-    recordMetadata?: () => void,
-  ): Promise<'queued' | 'handled'> {
-    await this.waitForEdit(invocation?.signal);
-    invocation?.signal.throwIfAborted();
-    return this.send(kind, { text, images }, undefined, invocation, recordMetadata);
-  }
-
-  private waitForEdit(signal?: AbortSignal): Promise<unknown> {
-    if (!signal) return this.editing;
-    signal.throwIfAborted();
-    let abort!: () => void;
-    const cancelled = new Promise<never>((_, reject) => {
-      abort = () => reject(signal.reason);
-      signal.addEventListener('abort', abort, { once: true });
-    });
-    // A previously admitted edit belongs to the session. Cancelling this wait leaves
-    // that edit alone and prevents its eventual completion from releasing a late send.
-    return Promise.race([this.editing, cancelled]).finally(() => signal.removeEventListener('abort', abort));
+  async enqueue(kind: QueueKind, text: string, images: PiImage[]): Promise<'queued' | 'handled'> {
+    await this.editing;
+    return this.send(kind, { text, images });
   }
 
   promote(target: QueueTarget): Promise<QueueSnapshot> {
@@ -113,49 +81,19 @@ export class SessionQueue {
     return this.edit(() => ({ steering: [], followUp: [] }));
   }
 
-  editTracked(change: PiQueueChange, editor: PiQueueEditor): Promise<QueueSnapshot> {
-    const result = this.editing.then(() => {
-      if (!this.workSdk) throw new QueueStaleError();
-      let changed: boolean;
-      try {
-        changed = this.workSdk.editQueue(change, editor);
-      } finally {
-        // A rejected edit can already have excluded an object. Only exact SDK inputs may seed a rebuild.
-        this.entries = undefined;
-        this.entries = this.workSdk.queueInputs();
-      }
-      if (changed) this.workSdk.announceQueueEdit();
-      return this.snapshot();
-    });
-    this.editing = result.catch(() => undefined);
-    return result;
-  }
-
-  private send(
-    kind: QueueKind,
-    input: QueuedInput,
-    source?: 'extension',
-    invocation?: PiWorkInvocation,
-    recordMetadata?: () => void,
-  ): Promise<'queued' | 'handled'> {
+  private send(kind: QueueKind, input: QueuedInput, source?: 'extension'): Promise<'queued' | 'handled'> {
     const images = input.images.length
       ? input.images.map((image) => ({ type: 'image' as const, ...image }))
       : undefined;
     const sent = { key: kind === 'steer' ? ('steering' as const) : ('followUp' as const), images: input.images };
-    return this.sending.run(sent, () => {
-      if (!invocation) return this.session[kind](input.text, images, source ? { source } : undefined);
-      if (!this.workSdk) throw new Error('The loaded pi session does not support tracked delivery.');
-      return this.workSdk.callQueue(kind, input.text, images, invocation, recordMetadata);
-    });
+    return this.sending.run(sent, () => this.session[kind](input.text, images, source ? { source } : undefined));
   }
 
   /** The SDK appends one queued input or consumes inputs in delivery order; identical text is not an identity. */
   private observe(queue: { steering: readonly string[]; followUp: readonly string[] }): void {
-    const previous = this.entries;
-    if (!previous) return;
     const sent = this.sending.getStore();
     const sync = (key: keyof Inputs): QueuedInput[] => {
-      const before = previous[key];
+      const before = this.entries[key];
       const texts = queue[key];
       const consumed = Math.max(0, before.length - texts.length);
       return texts.map((text, index) => ({
@@ -168,16 +106,12 @@ export class SessionQueue {
 
   private edit(change: (queue: Inputs) => Inputs, target?: QueueTarget): Promise<QueueSnapshot> {
     const result = this.editing.then(async () => {
-      if (this.workSdk?.hasTrackedQueue()) throw new QueueStaleError();
-      const entries = this.entries ?? this.workSdk?.queueInputs();
-      if (!entries) throw new QueueStaleError();
-      this.entries = entries;
       if (target) {
-        const list = target.kind === 'steer' ? entries.steering : entries.followUp;
+        const list = target.kind === 'steer' ? this.entries.steering : this.entries.followUp;
         if (list[target.index]?.text !== target.text) throw new QueueStaleError();
       }
       // Capture complete inputs before clearQueue emits its empty state; rebuilds never look attachments up by text.
-      const after = change(entries);
+      const after = change(this.entries);
       this.session.clearQueue();
       for (const input of after.steering) await this.send('steer', input, 'extension');
       for (const input of after.followUp) await this.send('followUp', input, 'extension');

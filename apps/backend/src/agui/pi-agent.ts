@@ -32,6 +32,7 @@ import { type PiImage, type PiThreadInfo, PiSessionService } from '../pi/pi-sess
 import type { DialogAnswer } from '../pi/ui-bridge';
 import { expandChips } from './chip-expansion';
 import { expandFileRefs, fileRefsOf } from './file-refs';
+import { workAgentInput } from './work-agent-input';
 import type { WorkRuntimeRun } from './work-delivery.service';
 
 export interface PiAgentWork extends WorkRuntimeRun {
@@ -416,23 +417,24 @@ export class PiAgent extends AbstractAgent {
           checkWork();
           this.options.threads.sessionOpened(threadId, info);
 
-          const prepared = work?.artifact;
           const expandBody = async () => expandChips(chips, prompt.text, await this.sessions.chipResources(threadId));
-          const claim = (text: string, images: PiImage[]) =>
-            work?.claim({ text, images, options: work.intake.options });
 
           if (this.sessions.isStreaming(threadId)) {
             if (!behavior) return fail('This thread is already running.', 'busy');
             const queue = behavior === 'steer' ? this.sessions.steer : this.sessions.followUp;
             // Chips are expanded here too: pi expands only a leading `/skill:`, and the message is queued as text. A queued message
             // is not recorded as a `pi-kit.skills` entry (it would sit before the wrong prompt), so it reads as `/skill:name …` after a reload.
-            const body = !prepared && chips.length > 0 ? await expandBody() : prompt.text;
+            const body = chips.length > 0 ? await expandBody() : prompt.text;
             checkWork();
-            const queued = prepared?.text ?? expandFileRefs(info.cwd, fileRefsOf(input)) + body;
-            const images = prepared ? [...prepared.images] : prompt.images;
-            const invocation = claim(queued, images);
-            if (invocation) await queue.call(this.sessions, threadId, queued, images, invocation);
-            else if (!work) await queue.call(this.sessions, threadId, queued, images);
+            const queued = expandFileRefs(info.cwd, fileRefsOf(input)) + body;
+            const images = prompt.images;
+            await queue.call(
+              this.sessions,
+              threadId,
+              work?.source === 'voice' ? workAgentInput(work.intake, queued) : queued,
+              images,
+            );
+            work?.accepted('queued');
             return emit([finishedEvent(threadId, runId)]);
           }
 
@@ -443,10 +445,10 @@ export class PiAgent extends AbstractAgent {
           // Review comments: the structured batch goes into the session first, as a `custom` entry that pi
           // never sends to the model; the prompt carries the same comments as text. The transcript shows the batch as a chip.
           const review = reviewBatchOf(input.forwardedProps);
-          const recordReview = () => {
+          const recordReview = async () => {
             if (!review) return;
             try {
-              const entryId = this.sessions.appendReview(threadId, review);
+              const entryId = await this.sessions.appendReview(threadId, review);
               emit([reviewActivity(entryId, review.comments)]);
               await this.options.reviewRecorded?.(threadId);
             } catch (error) {
@@ -455,16 +457,16 @@ export class PiAgent extends AbstractAgent {
               );
             }
           };
-          if (!work) recordReview();
+          await recordReview();
 
           // Skill and prompt-template chips: pi gets one `<skill>` block per chip and then the sentence; the session records the chips
           // and the sentence as a `custom` entry, so the transcript draws the chips over the sentence instead of the instructions.
-          const body = !prepared && chips.length > 0 ? await expandBody() : prompt.text;
+          const body = chips.length > 0 ? await expandBody() : prompt.text;
           checkWork();
-          const recordSkills = () => {
-            if (chips.length > 0 && (prepared || body !== prompt.text)) {
+          const recordSkills = async () => {
+            if (chips.length > 0 && body !== prompt.text) {
               try {
-                const entryId = this.sessions.appendSkills(threadId, { chips, text: prompt.text.trim() });
+                const entryId = await this.sessions.appendSkills(threadId, { chips, text: prompt.text.trim() });
                 emit([skillsActivity(entryId, chips)]);
               } catch (error) {
                 logger.warn(
@@ -473,12 +475,10 @@ export class PiAgent extends AbstractAgent {
               }
             }
           };
-          if (!work) recordSkills();
+          await recordSkills();
 
-          const text = prepared?.text ?? expandFileRefs(info.cwd, fileRefsOf(input)) + body;
-          const images = prepared ? [...prepared.images] : prompt.images;
-          const invocation = claim(text, images);
-          if (work && !invocation) return emit([finishedEvent(threadId, runId)]);
+          const text = expandFileRefs(info.cwd, fileRefsOf(input)) + body;
+          const images = prompt.images;
           const mcpApp = this.sessions.mcpAppLookup(threadId);
           // The client already has what the user typed; a click on a surface made a prompt it has not seen, so pi's echo of it is shown.
           const ctx = createMapContext({
@@ -492,21 +492,8 @@ export class PiAgent extends AbstractAgent {
           const interrupt = attach(ctx);
           const pending = this.sessions.prompt(
             threadId,
-            text,
-            invocation && work
-              ? {
-                  images,
-                  invocation,
-                  delivery: work.intake.options.delivery,
-                  recordMetadata:
-                    review || chips.length
-                      ? () => {
-                          recordReview();
-                          recordSkills();
-                        }
-                      : undefined,
-                }
-              : { images },
+            work?.source === 'voice' ? workAgentInput(work.intake, text) : text,
+            { images, ...(work ? { onAccepted: () => work.accepted('submitted') } : {}) },
           );
           if (work) {
             // An AG-UI interrupt ends this stream while pi still owns the same prompt.

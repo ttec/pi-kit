@@ -345,3 +345,30 @@ successfully after MS1.1's vector normalization changes.
 
 This remains a partial integration commit: callers, SDK wrappers and profile
 transport are wired in subsequent MS1 steps. No complete application build claimed.
+
+## MS1.3 — Ordinary SDK path and request metadata
+
+Removed SDK session interception, per-effect fences, tracked queue proof/editor
+implementation, source attestation policy/build plugins, their registrations and
+obsolete tests. PiSession prompt/steer/follow-up now use the ordinary SDK methods
+and await main's protection admission. The runner retains upstream background
+routing, run exclusion, stop behavior and asynchronous logging; only its obsolete
+strict known-ID gate was removed. The host's retired outbox drain/replacement
+scheduler and SDK-verification readiness gate are gone. Legacy witness/startup
+readiness is deliberately retained for MS2, so readiness is not yet established.
+
+Voice assignments carry a host metadata object (source, request ID, exact thread
+and repeated-ID instruction) alongside a separate text field through ordinary
+prompt/queue input. Stored original text is unchanged. Ordinary composer input
+keeps its original input format. Acceptance callbacks report submitted or queued;
+no append evidence, execution or completion guarantee is synthesized.
+
+Verification: four controlled PiAgent tests and five existing loadPi path tests
+passed. They verify exact metadata/text/destination, busy steer and follow-up with
+the same ID, and cancellation before handoff. Production SDK/proof reference scan
+and `git diff --check` passed. The eight existing installed-SDK queue/attachment
+cases were attempted but cannot open a session because the installed
+`@earendil-works/pi-coding-agent` package entry cannot resolve. Those ordinary tests
+are retained; no passing real-SDK queue run is claimed. This remains a partial,
+non-runnable integration until callers/profile transport and later sprint storage
+and startup work are complete.

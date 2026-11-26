@@ -1,6 +1,4 @@
-export type PiModule = typeof import('@earendil-works/pi-coding-agent', { with: { 'resolution-mode': 'import' } }) & {
-  readonly workDeliveryVerified?: boolean;
-};
+export type PiModule = typeof import('@earendil-works/pi-coding-agent', { with: { 'resolution-mode': 'import' } });
 export type PiMcpModule = typeof import('@earendil-works/pi-mcp', { with: { 'resolution-mode': 'import' } });
 
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -12,7 +10,6 @@ import type { PiResolution, PiSdkRange } from '@pi-kit/protocol';
 import rootPackage from '../../../../package.json';
 import { agentDirOf, bundledPiDir, piMcpEntry, resolvePi } from './pi-resolution';
 import { createApiKeyOnlyRuntime } from './anthropic-api-key-policy';
-import { inspectWorkSdk, observeWorkSdkImport, verifyWorkSdk } from './work-sdk-verification';
 
 /**
  * `@earendil-works/pi-coding-agent` is ESM-only (its `exports` map has no `require` condition) and
@@ -29,7 +26,6 @@ let piModule: Promise<PiModule> | undefined;
 let piMcpModule: Promise<PiMcpModule> | undefined;
 let piInternals: Promise<PiInternals> | undefined;
 let resolution: PiResolution | undefined;
-let loadedWorkSdk: boolean | undefined;
 
 /** Preserve the SDK's per-session credential/model paths when supplying our runtime. */
 export function sessionRuntimeOptions(agentDir?: string): Parameters<PiModule['ModelRuntime']['create']>[0] {
@@ -91,13 +87,7 @@ export function resetPiResolution(): void {
   resolution = undefined;
   piModule = undefined;
   piMcpModule = undefined;
-  loadedWorkSdk = undefined;
   piInternals = undefined;
-}
-
-export function assertWorkDeliverySdkAvailable(): void {
-  if (!(loadedWorkSdk ?? verifyWorkSdk(piResolution())))
-    throw new Error('The selected pi SDK does not support durable work delivery.');
 }
 
 /** pi's MCP client package (a dependency of pi); the transports in it are what pi's own MCP extension connects with. */
@@ -150,10 +140,8 @@ export function loadPiInternals(): Promise<PiInternals> {
 export function loadPi(): Promise<PiModule> {
   if (piModule) return piModule;
   const selected = piResolution();
-  const source = inspectWorkSdk(selected);
   const entry = pathToFileURL(join(selected.packageDir, 'dist', 'index.js')).href;
-  piModule = observeWorkSdkImport(source, () => nativeImport<PiModule>(entry)).then(({ module: pi, verified }) => {
-    loadedWorkSdk = verified;
+  piModule = nativeImport<PiModule>(entry).then((pi) => {
     try {
       // Extensions read `ctx.ui.theme`; pi's own RPC mode has the same global to hand them.
       pi.initTheme('dark', false);
@@ -168,7 +156,6 @@ export function loadPi(): Promise<PiModule> {
     });
     return {
       ...pi,
-      workDeliveryVerified: verified,
       ModelRuntime: PolicyModelRuntime,
       createAgentSession: async (options: Parameters<PiModule['createAgentSession']>[0] = {}) =>
         pi.createAgentSession({

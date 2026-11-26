@@ -27,7 +27,6 @@ import { SessionQueue } from './session-queue';
 import { createSessionUi, type SessionUiHooks } from './session-ui';
 import type { TrustService } from './trust.service';
 import type { UiBridge } from './ui-bridge';
-import { WorkSdkSession } from './work-sdk-session';
 import type { ThreadProtectionService } from './thread-protection.service';
 import { type ReadOnlyMode, ReadOnlyTools } from './read-only-tools';
 import { RoomTools, type RoomToolsHook } from './room-tools';
@@ -66,7 +65,6 @@ export interface OpenThread {
   /** The turn in flight, if any (`PiSessionService` keeps it): a prompt's promise, or one for a turn pi started by itself. It stays pending while an extension waits for an answer. */
   prompting?: Promise<void>;
   queue: SessionQueue;
-  workSdk?: WorkSdkSession;
   /** The `!command` shell of a sandboxed thread. */
   bash?: BashOperations;
   diagnostics: SessionDiagnostic[];
@@ -151,7 +149,6 @@ export class SessionLifecycle {
   }
 
   private release(thread: OpenThread): void {
-    thread.workSdk?.retire();
     // The session's plugin requests end first: what they started is aborted and their callers answered, before pi's session goes.
     this.plugins.unbind(thread.info.threadId);
     thread.ui.cancelAll();
@@ -350,12 +347,10 @@ export class SessionLifecycle {
       session.dispose();
       throw error;
     }
-    const workSdk = pi.workDeliveryVerified ? WorkSdkSession.attach(pi, session, threadId) : undefined;
     const thread: OpenThread = {
       ui,
       bus,
-      queue: new SessionQueue(session, workSdk),
-      workSdk,
+      queue: new SessionQueue(session),
       tap,
       mcp: new SessionMcp(session, tap, () => this.protection.assertSessionCurrent(threadId, generation, false)),
       session,
