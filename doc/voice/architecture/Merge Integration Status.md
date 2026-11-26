@@ -669,3 +669,23 @@ Two focused integration cases passed: real storage receipt rollback and successf
 placement across close/reopen, and controlled async Voice discovery without session
 opening. Prettier passed for the changed source. Older synchronous broad fixtures
 remain integration debt; no installed-SDK run or full build is claimed here.
+
+
+## MS4.2 — Shared session helpers and navigation
+
+The session facade delegates fork/clone/name operations to main's extracted
+session-files helpers, carrying Voice's reserved copy ID and checked project/
+worktree destination. Removed duplicate facade implementations and obsolete queue
+proof projections; ordinary editingBlocked behavior remains. The unused broken
+summary alias now refers to the existing session index summary type. Navigation
+holds its existing in-process exclusion while awaiting the saved generation;
+failed metadata writes prevent SDK navigation, and successful navigation emits
+one tree notification for both ordinary and extension callers.
+
+Three controlled cases passed for reserved fork ID/worktree clone placement,
+awaited navigation with one notification, and failed storage leaving the SDK leaf
+unchanged. The existing 32 runner cases passed in the same invocation (35 total),
+covering async event ordering, live reconnect state, queue/stop and replay. Focused
+production diagnostics now show no thread/worktree/AG-UI integration errors; the
+remaining session errors are missing installed SDK declarations and dependent
+implicit callback types. Log: tmp/merge-integration/ms4-production-types.txt.

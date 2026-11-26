@@ -120,9 +120,15 @@ export async function importHistory(
 }
 
 /** `/fork` outside the TUI: a new session in `targetCwd` with the source's full history. */
-export async function forkSession(sourcePath: string, targetCwd: string): Promise<NewPiSession> {
+export async function forkSession(
+  sourcePath: string,
+  targetCwd: string,
+  id?: string,
+  assertCurrent?: () => void,
+): Promise<NewPiSession> {
   const pi = await loadPi();
-  const manager = pi.SessionManager.forkFrom(sourcePath, targetCwd);
+  assertCurrent?.();
+  const manager = pi.SessionManager.forkFrom(sourcePath, targetCwd, undefined, id ? { id } : undefined);
   return { id: manager.getSessionId(), path: manager.getSessionFile() as string, cwd: targetCwd };
 }
 
@@ -130,9 +136,21 @@ export async function forkSession(sourcePath: string, targetCwd: string): Promis
  * `/clone`: a new session file holding the path from the root to `entryId` (default: the current leaf). Done on a
  * throwaway manager, because `createBranchedSession` switches its manager over to the new file.
  */
-export async function cloneSession(sourcePath: string, entryId?: string): Promise<NewPiSession> {
+export async function cloneSession(
+  sourcePath: string,
+  entryId?: string,
+  assertCurrent?: () => void,
+  destination?: { expectedCwd: string; projectCwd: string },
+): Promise<NewPiSession> {
   const pi = await loadPi();
-  const source = pi.SessionManager.open(sourcePath);
+  assertCurrent?.();
+  const sessionDir =
+    destination && destination.expectedCwd !== destination.projectCwd
+      ? pi.SessionManager.create(destination.projectCwd).getSessionDir()
+      : undefined;
+  const source = pi.SessionManager.open(sourcePath, sessionDir, sessionDir && destination?.projectCwd);
+  if (destination && source.getHeader()?.cwd !== destination.expectedCwd)
+    throw new Error('The work session belongs to another project.');
   const leaf = entryId ?? source.getLeafId();
   if (!leaf) throw new Error('The session has no entries to clone.');
   const path = source.createBranchedSession(leaf);
@@ -142,9 +160,10 @@ export async function cloneSession(sourcePath: string, entryId?: string): Promis
 }
 
 /** Writes `session_info` (what `/name` does); false if there is no file to write to yet. */
-export async function nameSession(sessionPath: string, name: string): Promise<boolean> {
+export async function nameSession(sessionPath: string, name: string, assertCurrent?: () => void): Promise<boolean> {
   if (!existsSync(sessionPath)) return false;
   const pi = await loadPi();
+  assertCurrent?.();
   pi.SessionManager.open(sessionPath).appendSessionInfo(name);
   return true;
 }

@@ -1,5 +1,4 @@
-import { spawnSync } from 'node:child_process';
-import { type BigIntStats, existsSync, statSync, unlinkSync } from 'node:fs';
+import { type BigIntStats, existsSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { Inject, Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import type { ReadOnlyMode } from './read-only-tools';
@@ -65,7 +64,7 @@ export interface DialogAnswered {
   answer: DialogAnswer;
 }
 /** An event delivered by `session.subscribe()`. */
-export type PiSessionEvent = AgentSessionEvent & Pick<QueueSnapshot, 'tracked' | 'trackedRows' | 'editingBlocked'>;
+export type PiSessionEvent = AgentSessionEvent & Pick<QueueSnapshot, 'editingBlocked'>;
 
 export interface BashRun {
   output: string;
@@ -75,7 +74,7 @@ export interface BashRun {
 }
 
 /** What `SessionManager.listAll()` knows about one session file. Times are epoch milliseconds. */
-export type PiSessionSummary = files.PiSessionSummary;
+export type PiSessionSummary = import('./session-index').SessionSummary;
 
 /** A session file read through `SessionManager`: the active branch, root to leaf. */
 export interface PiSessionContents {
@@ -373,38 +372,16 @@ export class PiSessionService implements OnModuleDestroy {
     id?: string,
     assertCurrent?: () => void,
   ): Promise<NewPiSession> {
-    const pi = await loadPi();
-    assertCurrent?.();
-    const manager = pi.SessionManager.forkFrom(sourcePath, targetCwd, undefined, id ? { id } : undefined);
-    return { id: manager.getSessionId(), path: manager.getSessionFile() as string, cwd: targetCwd };
+    return files.forkSession(sourcePath, targetCwd, id, assertCurrent);
   }
 
-  /**
-   * `/clone`: a new session file holding the path from the root to `entryId` (default: the current
-   * leaf). Done on a throwaway manager, because `createBranchedSession` switches its manager over to
-   * the new file and the source must stay as it is.
-   */
-  async cloneSession(
+  cloneSession(
     sourcePath: string,
     entryId?: string,
     assertCurrent?: () => void,
     destination?: { expectedCwd: string; projectCwd: string },
   ): Promise<NewPiSession> {
-    const pi = await loadPi();
-    assertCurrent?.();
-    const sessionDir =
-      destination && destination.expectedCwd !== destination.projectCwd
-        ? pi.SessionManager.create(destination.projectCwd).getSessionDir()
-        : undefined;
-    const source = pi.SessionManager.open(sourcePath, sessionDir, sessionDir && destination?.projectCwd);
-    if (destination && source.getHeader()?.cwd !== destination.expectedCwd)
-      throw new Error('The work session belongs to another project.');
-    const leaf = entryId ?? source.getLeafId();
-    if (!leaf) throw new Error('The session has no entries to clone.');
-    const path = source.createBranchedSession(leaf);
-    if (!path) throw new Error('pi did not create a session file.');
-    const clone = pi.SessionManager.open(path);
-    return { id: clone.getSessionId(), path, cwd: clone.getCwd() };
+    return files.cloneSession(sourcePath, entryId, assertCurrent, destination);
   }
 
   /**
@@ -418,11 +395,7 @@ export class PiSessionService implements OnModuleDestroy {
       open.session.setSessionName(name);
       return true;
     }
-    if (!existsSync(sessionPath)) return false;
-    const pi = await loadPi();
-    assertCurrent?.();
-    pi.SessionManager.open(sessionPath).appendSessionInfo(name);
-    return true;
+    return files.nameSession(sessionPath, name, assertCurrent);
   }
 
   // ---- the session tree
@@ -540,7 +513,6 @@ export class PiSessionService implements OnModuleDestroy {
       ...(options.instructions ? { customInstructions: options.instructions } : {}),
     });
     const leafId = session.sessionManager.getLeafId();
-    if (!result.cancelled) this.treeChanged.emit(threadId);
     return {
       cancelled: result.cancelled,
       leafId,
@@ -558,16 +530,16 @@ export class PiSessionService implements OnModuleDestroy {
     session: AgentSession,
     targetId: string,
     options: Parameters<AgentSession['navigateTree']>[1],
-  ): ReturnType<AgentSession['navigateTree']> {
+  ): Promise<Awaited<ReturnType<AgentSession['navigateTree']>>> {
     if (this.isNavigatingTree(threadId)) throw new Error('Wait for the current tree navigation to finish.');
     if (!this.historyMetadata) throw new Error('Tree navigation storage is unavailable.');
     // Record the intent before the SDK can change the leaf, even if an extension subsequently cancels.
     // A failed write must stop navigation; a best-effort UI notification cannot provide this guarantee.
-    this.historyMetadata.bumpGeneration(threadId);
     this.navigatingTrees.add(threadId);
     try {
+      await this.historyMetadata.bumpGeneration(threadId);
       const result = await session.navigateTree(targetId, options);
-      if (!result.cancelled) this.emitTreeChanged(threadId);
+      if (!result.cancelled) this.treeChanged.emit(threadId);
       return result;
     } finally {
       this.navigatingTrees.delete(threadId);
@@ -1047,10 +1019,10 @@ export class PiSessionService implements OnModuleDestroy {
     const thread = this.lifecycle.get(threadId);
     return thread.session.subscribe((event) => {
       if (event.type !== 'queue_update') return listener(event);
-      const { tracked, trackedRows, editingBlocked } = thread.queue.snapshot();
+      const { editingBlocked } = thread.queue.snapshot();
       listener({
         ...event,
-        ...(editingBlocked ? { editingBlocked } : tracked && trackedRows ? { tracked, trackedRows } : {}),
+        ...(editingBlocked ? { editingBlocked } : {}),
       });
     });
   }
@@ -1067,7 +1039,6 @@ export class PiSessionService implements OnModuleDestroy {
     return {
       dialogsChanged: () => this.dialogsChanged.emit(threadId),
       unattached: (event) => this.unattachedUi.emit(threadId, event),
-      treeChanged: () => this.treeChanged.emit(threadId),
       toolStarting: (toolName, args) => this.toolStart.emit({ threadId, cwd, toolName, args }),
       navigateTree: (session, targetId, options) => this.navigateSessionTree(threadId, session, targetId, options),
     };
