@@ -1,6 +1,7 @@
 import {
   Injectable,
   Inject,
+  Logger,
   ServiceUnavailableException,
   ConflictException,
   ForbiddenException,
@@ -232,6 +233,7 @@ export interface VoiceRuntimeLease {
 /** Owns live runtime provenance and asynchronous lifetime; durable ownership remains in T12. */
 @Injectable()
 export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(VoiceLiveService.name);
   private readonly voiceDebug = new VoiceDebugTrace();
   private readonly runtimes = new Map<string, Runtime>();
   private readonly reservations = new Map<string, SurfaceReservation>();
@@ -239,6 +241,7 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
   private timer?: ReturnType<typeof setInterval>;
   private ready = false;
   private workResults?: Subscription;
+  private workTargets?: Subscription;
   private readonly workEventCursor = new WeakMap<Runtime, number>();
   private readonly workEventInFlight = new WeakMap<Runtime, { eventId: string; sequence: number }>();
 
@@ -278,6 +281,19 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
     this.ready = true;
     this.workResults = this.agui?.trackedWorkResults$.subscribe((result) => {
       void this.routeWorkResult(result).catch(() => undefined);
+    });
+    this.workTargets = this.routing.targetChanges$?.subscribe(({ source, target }) => {
+      for (const runtime of this.runtimes.values()) {
+        const ref = runtime.authority.session.voiceChatRef;
+        if (ref.instanceId !== source.instanceId || ref.voiceChatId !== source.voiceChatId) continue;
+        void runtime.adapter
+          ?.workTargetChanged?.({
+            ...target,
+            title: this.workDisplayText(runtime, target.title, 200),
+            project: this.workDisplayText(runtime, target.project, 200),
+          })
+          .catch(() => undefined);
+      }
     });
     this.timer = setInterval(() => {
       void this.maintain().catch(() => undefined);
@@ -636,11 +652,14 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
       nativeWorkActions: this.plugins.get(snapshot.config)?.nativeWorkActions === true,
     };
     this.runtimes.set(session.sessionId, runtime);
+    let stage: 'plugin' | 'checkpoint' | 'history' | 'bootstrap' = 'plugin';
     const boot = Promise.resolve().then(async () => {
       this.assertRuntime(runtime);
       const plugin = this.plugins.get(runtime.config);
       if (!plugin) throw new LiveRuntimeError('PLUGIN_UNAVAILABLE');
+      stage = 'checkpoint';
       const state = await this.states.load(session.voiceChatRef, runtime.authority, plugin.stateFormats);
+      stage = 'history';
       const historyAnchor = await this.historyRecords.resumeAnchor(session.voiceChatRef);
       const page = await this.readHistory(
         runtime,
@@ -660,6 +679,7 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
       if (currentAnchor.head !== historyAnchor.head || currentAnchor.revision !== historyAnchor.revision)
         throw new LiveRuntimeError('HISTORY_CHANGED');
       runtime.expectedReadyHistorySeq = historyAnchor.head;
+      stage = 'bootstrap';
       const bootstrap = VoiceSessionBootstrapSchema.parse({
         session,
         effectiveConfig: {
@@ -678,13 +698,17 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
       try {
         await runtime.adapter.start(bootstrap);
       } catch {
-        if (!runtime.fenced) await this.endRuntime(runtime, 'failure');
+        if (!runtime.fenced) {
+          this.logger.warn('Voice session could not start (transport).');
+          await this.endRuntime(runtime, 'failure');
+        }
       }
     });
     this.track(
       runtime,
       boot.catch(async () => {
         if (!runtime.fenced && !runtime.ending) {
+          this.logger.warn(`Voice session could not start (${stage}).`);
           await this.endRuntime(runtime, 'failure');
         }
       }),
@@ -1205,10 +1229,25 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
   ): Promise<NativeWorkDecision | VoiceProfileWorkActionResult> {
     const realtime = usesRealtimeWorkActions(runtime);
     const evidence = action.evidence ?? '';
+    const questionHandoff = action.name === 'sendWorkMessage' && action.question === true;
     if (!realtime && (!evidence.trim() || !turn.text.includes(evidence))) return { status: 'instructionRequired' };
     if (realtime && (('reference' in action && action.reference) || ('continuation' in action && action.continuation)))
       return { status: 'instructionRequired' };
     if ('thread' in action && action.thread !== undefined) return { status: 'instructionRequired' };
+    if (action.name === 'sendWorkMessage' && questionHandoff) {
+      if (
+        action.text !== undefined ||
+        action.targetRef ||
+        action.project ||
+        action.targetUnresolved ||
+        action.clarificationId ||
+        action.continuation ||
+        action.reference ||
+        action.propose
+      )
+        return { status: 'instructionRequired' };
+      action = { ...action, text: turn.text };
+    }
     if (action.name === 'resolveProposedSend') {
       if (!realtime && evidence.trim() !== turn.text.trim()) return { status: 'instructionRequired' };
       const pending = runtime.workClarification;
@@ -1397,7 +1436,7 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
       };
     }
     const pending = runtime.workClarification;
-    if (realtime && !action.targetRef && !action.clarificationId && !continuation?.pinned)
+    if (realtime && !questionHandoff && !action.targetRef && !action.clarificationId && !continuation?.pinned)
       return { status: 'instructionRequired' };
     const proven = action.targetRef && runtime.provenWorkTargets.get(this.workTargetKey(action.targetRef));
     if (action.targetRef && (!proven || proven.expiresAt <= Date.now() || action.targetUnresolved))
@@ -1547,6 +1586,7 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
       !this.hasSecret(runtime, turn.previousText);
     if (
       !realtime &&
+      !questionHandoff &&
       !earlier &&
       (action.reference ? !referenced : action.text && !containsSeparateSpans(turn.text, evidence, action.text))
     )
@@ -2124,7 +2164,10 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
         this.track(
           runtime,
           this.flush(runtime).catch(async () => {
-            if (!runtime.fenced) await this.endRuntime(runtime, 'failure');
+            if (!runtime.fenced) {
+              this.logger.warn('Voice session could not start (transport).');
+              await this.endRuntime(runtime, 'failure');
+            }
           }),
         );
       }
@@ -2231,6 +2274,7 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
   async onModuleDestroy(): Promise<void> {
     this.ready = false;
     this.workResults?.unsubscribe();
+    this.workTargets?.unsubscribe();
     this.surfaces.stop();
     if (this.timer) clearInterval(this.timer);
     for (const reservation of this.reservations.values()) await this.abandonAdmission(reservation);

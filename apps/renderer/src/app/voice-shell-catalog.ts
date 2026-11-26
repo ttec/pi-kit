@@ -9,6 +9,12 @@ import {
 } from '@pi-kit/protocol';
 import type { VoiceConversationDetails } from '@pi-kit/chat/feature-voice';
 
+const pipecatModules: Readonly<Record<string, string>> = {
+  modular: 'Modular',
+  'gpt-live': 'GPT-Live',
+  'openai-realtime': 'OpenAI Realtime',
+};
+
 @Injectable({ providedIn: 'root' })
 export class VoiceShellCatalog {
   private readonly api = inject(ApiClient);
@@ -63,10 +69,14 @@ export class VoiceShellCatalog {
     return {
       title: row.title,
       profile: this.profileLabel(row),
+      pluginName: row.pluginId === 'pipecat' ? 'Pipecat' : row.pluginId,
+      moduleName: (row.pluginId === 'pipecat' && pipecatModules[row.profileId]) || row.profileId,
       hasPriorSession: row.status !== 'inactive',
       canStart: row.profileAvailable && this.paired(),
       fixedFields,
       nextSessionPolicy: row.nextSessionPolicy,
+      hostPreferences: row.hostPreferences,
+      retentionDays: row.retentionDays,
       ...(row.pluginId === 'pipecat' && row.profileId === 'gpt-live' ? { durationBilling: true } : {}),
     };
   }

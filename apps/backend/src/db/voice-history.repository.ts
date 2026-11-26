@@ -389,6 +389,34 @@ export class VoiceHistoryRepository {
   }
 
   /** Trusted delivery-proof update only: T17 owns monotonic delivery transitions, this enforces revision CAS. */
+  async appendWorkTargetChange(
+    connection: AsyncSqlite,
+    authority: VoicePluginAuthority,
+    change: NonNullable<HistoryItem['workTargetChange']>,
+  ): Promise<void> {
+    this.guard.assertConnection(connection);
+    const { session, surfaceId, pluginId, fixedConfigHash } = authority;
+    await this.guard.assertAllowed(connection, {
+      request: { category: 'newWork', session, pluginId, fixedConfigHash },
+      surfaceId,
+    });
+    const receipt = await this.reserve(connection, session);
+    const item = HistoryItemSchema.parse({
+      id: receipt.messageId,
+      sourceEntryId: receipt.messageId,
+      type: 'visible_note',
+      role: 'system',
+      text: change.previous
+        ? `Work target changed from ${change.previous} to ${change.next}.`
+        : `Work target set to ${change.next}.`,
+      workTargetChange: change,
+      timestamp: new Date(this.guard.now()).toISOString(),
+    });
+    await connection
+      .prepare("UPDATE voice_history SET state = 'final', item_json = ? WHERE chat_id = ? AND history_seq = ?")
+      .run(JSON.stringify(item), session.voiceChatRef.voiceChatId, receipt.historySeq);
+  }
+
   async updateHandoffStatus(
     connection: AsyncSqlite,
     ref: VoiceChatRef,

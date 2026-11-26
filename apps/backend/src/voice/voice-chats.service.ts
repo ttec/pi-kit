@@ -8,11 +8,15 @@ import {
   VoicePluginConfigSnapshotSchema,
   VoicePluginPolicyInputSchema,
   VoicePluginPolicySchema,
+  VoiceHostPreferencesSchema,
+  VOICE_ROUTING_LIMITS,
+  effectiveVoicePolicy,
   VoiceRevisionSchema,
   type ProjectRef,
   type VoiceChatRef,
   type VoicePluginConfigSnapshot,
   type VoicePluginPolicyInput,
+  type VoiceHostPreferences,
 } from '@pi-kit/protocol';
 import { z } from 'zod';
 import { InstanceRepository } from '../db/instance.repository';
@@ -130,6 +134,39 @@ export class VoiceChatsService {
     const policy = VoicePluginPolicyInputSchema.parse(input);
     await this.meta.setSetting(policyKey(pluginId), policy);
     return policy;
+  }
+
+  async getRetentionDays(): Promise<number> {
+    return (
+      VoiceHostPreferencesSchema.shape.retentionDays.parse(await this.meta.getSetting('voice:retentionDays')) ??
+      VOICE_ROUTING_LIMITS.inactiveAfterDays
+    );
+  }
+
+  async setRetentionDays(days: number): Promise<void> {
+    await this.meta.setSetting(
+      'voice:retentionDays',
+      VoiceHostPreferencesSchema.shape.retentionDays.unwrap().parse(days),
+    );
+  }
+
+  async getHostPreferences(ref: VoiceChatRef): Promise<VoiceHostPreferences> {
+    return VoiceHostPreferencesSchema.parse(
+      (await this.meta.getSetting(`voice-chat-preferences:${ref.voiceChatId}`)) ?? {},
+    );
+  }
+
+  async setHostPreferences(ref: VoiceChatRef, preferences: VoiceHostPreferences): Promise<boolean> {
+    if (!(await this.get(ref))) return false;
+    await this.meta.setSetting(
+      `voice-chat-preferences:${ref.voiceChatId}`,
+      VoiceHostPreferencesSchema.parse(preferences),
+    );
+    return true;
+  }
+
+  async nextSessionPolicy(ref: VoiceChatRef, pluginId: string) {
+    return effectiveVoicePolicy(await this.getPluginPolicy(pluginId), await this.getHostPreferences(ref));
   }
 
   private visible(row: NonNullable<Awaited<ReturnType<VoiceChatsRepository['get']>>>): VisibleVoiceChat {

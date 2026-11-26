@@ -1046,6 +1046,11 @@ export type HistoryItem = {
         threadRef: VoiceThreadRef;
         status: DeliveryStatus;
     };
+    workTargetChange?: {
+        previous?: string;
+        next: string;
+        origin: 'ui' | 'model';
+    };
     toolOutputs?: Array<{
         entryId: VoiceId;
         toolName: string;
@@ -4312,6 +4317,7 @@ export type VoiceCatalogChat = {
     pluginId: VoiceId;
     profileId: VoiceId;
     configSchemaVersion: number;
+    missingCredential?: true;
     voiceChatRef: VoiceChatRef;
     projectRef: ProjectRef;
     title: VoiceId;
@@ -4323,19 +4329,39 @@ export type VoiceCatalogChat = {
         reasoningEffort?: 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh';
     };
     nextSessionPolicy: VoicePluginPolicy;
+    hostPreferences?: VoiceHostPreferences;
+    retentionDays?: number;
 };
 
 export type VoiceCatalogPage = {
     chats: Array<VoiceCatalogChat>;
     profiles: Array<VoiceCatalogProfile>;
     paired: boolean;
+    retentionDays?: number;
+    pluginPolicies?: {
+        [key in VoiceId]?: VoicePluginPolicy;
+    };
     next?: string;
+};
+
+export type VoiceCatalogPreferences = {
+    scope: 'defaults';
+    retentionDays: number;
+} | {
+    scope: 'plugin';
+    pluginId: VoiceId;
+    policy: VoicePluginPolicyInput;
+} | {
+    scope: 'chat';
+    voiceChatRef: VoiceChatRef;
+    preferences: VoiceHostPreferences;
 };
 
 export type VoiceCatalogProfile = {
     pluginId: VoiceId;
     profileId: VoiceId;
     configSchemaVersion: number;
+    missingCredential?: true;
 };
 
 export type VoiceCatalogRequest = {
@@ -4625,6 +4651,12 @@ export type VoiceEndSessionResult = {
     };
 };
 
+export type VoiceHostPreferences = {
+    retentionDays?: number;
+    inactivity?: number | 'off';
+    countdownSeconds?: number;
+};
+
 export type VoiceId = string;
 
 export type VoiceInstancesPage = {
@@ -4682,6 +4714,13 @@ export type VoicePluginConfigValues = {
 export type VoicePluginPolicy = {
     inactivitySeconds: number;
     countdownSeconds: number;
+    inactivityDisabled?: true;
+};
+
+export type VoicePluginPolicyInput = {
+    inactivitySeconds?: number;
+    countdownSeconds?: number;
+    inactivityDisabled?: true;
 };
 
 export type VoicePluginSecretChanges = {
@@ -13558,6 +13597,30 @@ export type VoiceCatalogListResponses = {
 };
 
 export type VoiceCatalogListResponse = VoiceCatalogListResponses[keyof VoiceCatalogListResponses];
+
+export type VoiceCatalogUpdatePreferencesData = {
+    body: VoiceCatalogPreferences;
+    path?: never;
+    query?: never;
+    url: '/api/voice-catalog/preferences';
+};
+
+export type VoiceCatalogUpdatePreferencesErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * A local owner is required.
+     */
+    401: Problem;
+    /**
+     * Voice chat not found.
+     */
+    404: Problem;
+};
+
+export type VoiceCatalogUpdatePreferencesError = VoiceCatalogUpdatePreferencesErrors[keyof VoiceCatalogUpdatePreferencesErrors];
 
 export type VoiceRoutingReadData = {
     body: VoiceRoutingRead;

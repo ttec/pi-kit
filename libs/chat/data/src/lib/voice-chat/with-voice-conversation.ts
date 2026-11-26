@@ -263,7 +263,13 @@ export function withVoiceConversation<_>() {
       function updateInactivity(run: Conversation): boolean {
         if (live !== run) return false;
         clearTimeout(run.inactivity);
-        if (run.ending || run.activityAt === undefined || run.pausedAt !== undefined || store.phase() !== 'connected') {
+        if (
+          run.policy.inactivityDisabled ||
+          run.ending ||
+          run.activityAt === undefined ||
+          run.pausedAt !== undefined ||
+          store.phase() !== 'connected'
+        ) {
           patchState(store, { countdownSeconds: undefined });
           return false;
         }

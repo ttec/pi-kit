@@ -99,6 +99,10 @@ export class PipecatLiveAdapter implements VoiceLiveAdapter {
     return this.send({ v: 2, kind: 'workEvent', event, context });
   }
 
+  workTargetChanged(target: Parameters<NonNullable<VoiceLiveAdapter['workTargetChanged']>>[0]): Promise<void> {
+    return this.send({ v: 2, kind: 'workTargetChanged', target });
+  }
+
   flush(input: Parameters<VoiceLiveAdapter['flush']>[0]): Promise<unknown> {
     this.ending = true;
     return this.request({ v: 2, kind: 'flush', callId: randomUUID(), ...input }, 'flushed');

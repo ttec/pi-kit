@@ -7,6 +7,10 @@ from collections import deque
 
 WORK_COMMAND_HELP = (
     "Only the user's own instruction can start a native work action. "
+    "When the user's question needs project context or work you cannot provide directly, hand the question to "
+    "the Current Work Thread. Ask which thread to use if the tool needs a destination. When accepted, briefly say "
+    "you will check and wait for the returned result. "
+    "A host work-target update supersedes earlier implicit destinations. "
     "Wait for the host's result before reporting success or failure. A discovery result cannot establish a work outcome. "
     "For read-only discovery, use find_work_threads for work thread or chat names and find_projects for project folders. "
     "Omit the query in find_work_threads when asked to list threads. Ask a short question if the target is ambiguous. "

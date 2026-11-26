@@ -13,6 +13,7 @@ import type {
   VoiceProfileWorkReadCall,
   VoiceProfileWorkReadReply,
   VoiceProfileWorkContext,
+  VoiceProfileWorkTargetUpdate,
   VoiceProfileWorkAction,
   VoiceProfileWorkActionTurn,
   VoiceProfileWorkActionResult,
@@ -50,6 +51,7 @@ export interface VoiceLiveHost {
 export interface VoiceLiveAdapter {
   onHostEvent?(event: VoiceHostSessionEvent): void;
   workEvent?(event: VoiceProfileWorkEvent, context: VoiceProfileWorkContext): Promise<void>;
+  workTargetChanged?(target: VoiceProfileWorkTargetUpdate): Promise<void>;
   start(bootstrap: VoiceSessionBootstrap): Promise<void>;
   input(input: VoiceSubmitTextResult & { text: string }): Promise<unknown>;
   flush(input: {

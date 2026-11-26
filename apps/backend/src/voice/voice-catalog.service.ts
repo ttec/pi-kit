@@ -2,6 +2,8 @@ import { Injectable } from '@nestjs/common';
 import { VOICE_CATALOG_PAGE_SIZE, VoiceCatalogPageSchema } from '@pi-kit/protocol';
 import { DatabaseService } from '../db/database.service';
 import { InstanceRepository } from '../db/instance.repository';
+import { PluginConfigRepository } from '../db/plugin-config.repository';
+import { defaultsKey } from './plugin-config.service';
 import { MetaRepository } from '../db/meta.repository';
 import { VoiceSessionRepository } from '../db/voice-session.repository';
 import { AudioSessionService } from './audio-session.service';
@@ -20,6 +22,7 @@ export class VoiceCatalogService {
     private readonly installed: VoicePluginRegistry,
     private readonly live: VoiceLivePluginRegistry,
     private readonly audio: AudioSessionService,
+    private readonly configurations: PluginConfigRepository,
   ) {}
 
   async list(after?: string) {
@@ -41,9 +44,19 @@ export class VoiceCatalogService {
         configSchemaVersion: number;
         fixedConfig: string;
       }>(after ?? '', VOICE_CATALOG_PAGE_SIZE + 1);
+    const retentionDays = await this.chats.getRetentionDays();
+    const profiles = await Promise.all(
+      this.installed.listProfiles().map(async (profile) => {
+        const registration = this.installed.get(profile.pluginId, profile.profileId, profile.configSchemaVersion);
+        const references = await this.configurations.getReferences(defaultsKey(profile));
+        const missing = registration?.profile.requiredSecretSlots?.some((slot) => !references[slot]);
+        return { ...profile, ...(missing ? { missingCredential: true as const } : {}) };
+      }),
+    );
     const chats = await Promise.all(
       rows.slice(0, VOICE_CATALOG_PAGE_SIZE).map(async ({ id, cwd, title, fixedConfig, ...profile }) => {
         const voiceChatRef = { instanceId, voiceChatId: id };
+        const hostPreferences = await this.chats.getHostPreferences(voiceChatRef);
         const validator = this.installed.get(profile.pluginId, profile.profileId, profile.configSchemaVersion)?.profile;
         const modelMetadata = validator?.modelMetadata?.(JSON.parse(fixedConfig));
         return {
@@ -54,13 +67,24 @@ export class VoiceCatalogService {
           status: (await this.sessions.status(voiceChatRef))?.state ?? 'inactive',
           profileAvailable: !!this.live.get(profile),
           ...(modelMetadata ? { modelMetadata } : {}),
-          nextSessionPolicy: await this.chats.getPluginPolicy(profile.pluginId),
+          nextSessionPolicy: await this.chats.nextSessionPolicy(voiceChatRef, profile.pluginId),
+          hostPreferences,
+          retentionDays: hostPreferences.retentionDays ?? retentionDays,
         };
       }),
     );
     return VoiceCatalogPageSchema.parse({
       chats,
-      profiles: this.installed.listProfiles(),
+      profiles,
+      retentionDays,
+      pluginPolicies: Object.fromEntries(
+        await Promise.all(
+          [...new Set(profiles.map(({ pluginId }) => pluginId))].map(async (id) => [
+            id,
+            await this.chats.getPluginPolicy(id),
+          ]),
+        ),
+      ),
       paired: this.audio.isPaired(),
       ...(rows.length > VOICE_CATALOG_PAGE_SIZE ? { next: chats.at(-1)?.voiceChatRef.voiceChatId } : {}),
     });

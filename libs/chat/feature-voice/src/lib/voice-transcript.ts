@@ -106,6 +106,26 @@ import { deliveryLabels, workChat } from './voice-work-presentation';
                     }
                   </div>
                 </details>
+              } @else if (row.item.workTargetChange; as change) {
+                <div class="my-3 text-sm" data-testid="voice-work-target-change">
+                  <span class="font-medium">{{ 'chat.voiceConversationView.view.targetChanged' | transloco }}</span>
+                  <span>
+                    ·
+                    @if (change.previous) {
+                      {{ change.previous }} →
+                    }
+                    {{ change.next }}</span
+                  >
+                  <span class="text-muted">
+                    ·
+                    {{
+                      (change.origin === 'ui'
+                        ? 'chat.voiceConversationView.view.targetChangedByUser'
+                        : 'chat.voiceConversationView.view.targetChangedByModel'
+                      ) | transloco
+                    }}</span
+                  >
+                </div>
               } @else {
                 <div class="my-4 text-sm">
                   <p class="font-medium">

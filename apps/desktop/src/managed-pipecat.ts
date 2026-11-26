@@ -66,6 +66,7 @@ function launchPython({ executable, pluginDir }: PipecatRuntime): Child {
       /^(SystemRoot|WINDIR|TEMP|TMP|TMPDIR|HOME|USERPROFILE|APPDATA|LOCALAPPDATA|LANG|LC_ALL)$/i.test(key),
     ),
   );
+  if (process.argv.includes('--realtime-local-vad')) env['PI_KIT_REALTIME_LOCAL_VAD'] = '1';
   return spawn(executable, ['-I', '-B', '-c', bootstrap, pluginDir, '--profiles', '--managed'], {
     cwd: pluginDir,
     env,
@@ -77,6 +78,12 @@ function launchPython({ executable, pluginDir }: PipecatRuntime): Child {
 const workDiagnostic =
   /^PI_KIT_WORK_ACTION (modular|gpt-live) (?:(?:bindingNoEvent|bindingCrossedTurn|bindingNoUserTurn|bindingMissingTimes|bindingTimingMismatch|bindingSnapshotMismatch|bindingAccepted|bindingFinalIneligible) -|(?:catalog|generationBound|generationUnbound|callBindingMissing|callSuperseded|profileInactive|finalIneligible|selected|unbound|invalidArguments|transportUnavailable|verificationUnavailable|receiptUnknown|receipt_(?:done|queued|delivered|placementPending|instructionRequired|unavailable|ambiguous|unknown|confirmationRequired|cancelled|stale|useApp|conflict)) (?:resolveWorkRequest|createWorkThread|sendWorkMessage|renameWorkThread|focusWorkThread|forkWorkThread|cloneWorkThread|restoreWorkThread|archiveWorkThread|deleteWorkThread|syncWorktree|mergeWorktree|moveWorkThreadIntoWorktree|createWorktreeBranch|handOffWorkThreadToLocal|confirmWorkAction|cancelWorkAction|answerWorkQuestion))$/u;
 
+const realtimeStartupDiagnostic =
+  /^PI_KIT_REALTIME_START (?:connect|configuration|history|receive|closed|provider_auth|provider_model|provider_invalid_request|provider_error)(?: (?:session|history|connection)\/(?:missing|unknown|invalid|unsupported|other)\/(?:audio|transcription|vad|voice|tools|tokens|history|session|other))?$/u;
+
+const realtimeInterruptionDiagnostic =
+  /^PI_KIT_REALTIME_INTERRUPT (?:speech \d{13} \d{1,12} \d{1,12}|(?:provider|local) \d{13})$/u;
+
 function readWorkDiagnostics(stderr: Readable, publish: (line: string) => void): void {
   let pending = '';
   let oversized = false;
@@ -84,7 +91,13 @@ function readWorkDiagnostics(stderr: Readable, publish: (line: string) => void):
     for (const [index, part] of chunk.toString('utf8').split('\n').entries()) {
       if (index > 0) {
         const line = pending.replace(/\r$/u, '');
-        if (!oversized && workDiagnostic.test(line)) publish(line);
+        if (
+          !oversized &&
+          (workDiagnostic.test(line) ||
+            realtimeStartupDiagnostic.test(line) ||
+            realtimeInterruptionDiagnostic.test(line))
+        )
+          publish(line);
         pending = '';
         oversized = false;
       }

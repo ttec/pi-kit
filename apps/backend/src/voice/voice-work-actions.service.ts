@@ -468,6 +468,7 @@ export class VoiceWorkActions {
         connectionId: lease.surfaceId,
         assertCurrent,
         selectionRecorded,
+        selectionOrigin: 'model',
       },
     );
     return reply.ok;

@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import type { AsyncSqlite } from './async-sqlite';
 import { VoiceWorkAssignmentSchema, type VoiceChatRef, type VoiceWorkAssignment } from '@pi-kit/protocol';
 import { DatabaseService } from './database.service';
 import type { VoicePluginAuthority } from './voice-session.repository';
@@ -63,7 +64,7 @@ export class VoiceWorkAssignmentsRepository {
     chat: WorkChat,
     action: 'select' | 'read',
     assertCurrent: () => void | Promise<void>,
-    recorded?: () => void | Promise<void>,
+    recorded?: (connection: AsyncSqlite) => void | Promise<void>,
   ): Promise<void> {
     const { db } = this.database;
     const source = authority.session.voiceChatRef.voiceChatId;
@@ -124,7 +125,7 @@ export class VoiceWorkAssignmentsRepository {
                 Number(select),
                 revision,
               );
-            await recorded?.();
+            await recorded?.(db);
           })
           .immediate(),
     );

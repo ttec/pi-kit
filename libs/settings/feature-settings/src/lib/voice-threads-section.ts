@@ -1,13 +1,18 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { ApiClient, unwrap, voiceCatalogList } from '@pi-kit/api';
 import { EnvironmentsStore } from '@pi-kit/data-access';
 import { Language, TranslocoPipe } from '@pi-kit/i18n';
-import { VoiceCatalogPageSchema, type VoiceCatalogProfile } from '@pi-kit/protocol';
-import { VoicePluginDialog, VoiceSettingsSources, type VoiceSettingsSource } from '@pi-kit/settings/api';
+import { VoiceCatalogPageSchema, type VoiceCatalogProfile, type VoicePluginPolicy } from '@pi-kit/protocol';
+import {
+  VoiceHostPreferencesEditor,
+  VoicePluginDialog,
+  VoiceSettingsSources,
+  type VoiceSettingsSource,
+} from '@pi-kit/settings/api';
 
 @Component({
   selector: 'pk-voice-threads-section',
-  imports: [TranslocoPipe, VoicePluginDialog],
+  imports: [TranslocoPipe, VoiceHostPreferencesEditor, VoicePluginDialog],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section class="pk-group" [attr.aria-label]="'settings.voiceThreads.title' | transloco">
@@ -17,30 +22,63 @@ import { VoicePluginDialog, VoiceSettingsSources, type VoiceSettingsSource } fro
         <p role="status">{{ 'shell.voiceSetup.catalogUnavailable' | transloco }}</p>
         <button class="btn btn-sm" type="button" (click)="load()">{{ 'shell.voiceSetup.refresh' | transloco }}</button>
       } @else {
-        <ul class="space-y-2">
-          @for (profile of profiles(); track profileKey(profile)) {
-            <li>
-              <button
-                class="btn btn-sm"
-                type="button"
-                [attr.aria-label]="('shell.voiceSetup.editDefaults' | transloco) + ' · ' + profileLabel(profile)"
-                [disabled]="opening()"
-                (click)="open(profile)"
-              >
-                {{ profileLabel(profile) }}
-              </button>
-            </li>
-          } @empty {
-            <li>{{ 'shell.voiceSetup.noProfiles' | transloco }}</li>
-          }
-        </ul>
+        @if (retentionDays(); as days) {
+          <h3 class="font-semibold">{{ 'settings.voiceThreads.generalDefaults' | transloco }}</h3>
+          <pk-voice-host-preferences
+            [scope]="{ kind: 'defaults' }"
+            [preferences]="{ retentionDays: days }"
+            (saved)="load()"
+          />
+        }
+        @for (plugin of plugins(); track plugin.id) {
+          <section class="mt-4 grid gap-2">
+            <h3 class="font-semibold">{{ plugin.id === 'pipecat' ? 'Pipecat' : plugin.id }}</h3>
+            @if (pluginPolicies()[plugin.id]; as policy) {
+              <pk-voice-host-preferences
+                [scope]="{ kind: 'plugin', pluginId: plugin.id }"
+                [preferences]="{
+                  inactivity: policy.inactivityDisabled ? 'off' : policy.inactivitySeconds,
+                  countdownSeconds: policy.countdownSeconds,
+                }"
+                [effectivePolicy]="policy"
+                (saved)="load()"
+              />
+            }
+            <h4 class="font-medium">{{ 'settings.voiceThreads.modules' | transloco }}</h4>
+            <ul class="space-y-2">
+              @for (profile of plugin.profiles; track profileKey(profile)) {
+                <li class="grid gap-1">
+                  <span>{{
+                    plugin.id === 'pipecat' ? profileLabel(profile).replace('Pipecat ', '') : profile.profileId
+                  }}</span>
+                  @if (profile.missingCredential) {
+                    <span class="text-sm text-warning">{{
+                      'settings.voiceThreads.missingCredential' | transloco
+                    }}</span>
+                  }
+                  <button
+                    class="btn btn-sm justify-self-start"
+                    type="button"
+                    [disabled]="opening()"
+                    [attr.aria-label]="('shell.voiceSetup.editDefaults' | transloco) + ' · ' + profileLabel(profile)"
+                    (click)="open(profile)"
+                  >
+                    {{ 'shell.voiceSetup.editDefaults' | transloco }}
+                  </button>
+                </li>
+              }
+            </ul>
+          </section>
+        } @empty {
+          <p>{{ 'shell.voiceSetup.noProfiles' | transloco }}</p>
+        }
       }
       @if (failed()) {
         <p role="alert">{{ 'shell.voiceSetup.defaultsFailed' | transloco }}</p>
       }
     </section>
     @if (source(); as editor) {
-      <pk-voice-plugin-dialog [source]="editor" (closed)="source.set(undefined)" />
+      <pk-voice-plugin-dialog [source]="editor" (closed)="source.set(undefined); load()" />
     }
   `,
 })
@@ -51,6 +89,17 @@ export class VoiceThreadsSection {
   private readonly settings = inject(VoiceSettingsSources);
   private readonly lifetime = new AbortController();
   protected readonly profiles = signal<readonly VoiceCatalogProfile[]>([]);
+  protected readonly retentionDays = signal<number | undefined>(undefined);
+  protected readonly pluginPolicies = signal<Readonly<Record<string, VoicePluginPolicy>>>({});
+  protected readonly plugins = computed(() => {
+    const byPlugin = new Map<string, VoiceCatalogProfile[]>();
+    for (const profile of this.profiles()) {
+      const profiles = byPlugin.get(profile.pluginId) ?? [];
+      profiles.push(profile);
+      byPlugin.set(profile.pluginId, profiles);
+    }
+    return [...byPlugin].map(([id, profiles]) => ({ id, profiles }));
+  });
   protected readonly phase = signal<'loading' | 'ready' | 'unavailable'>('loading');
   protected readonly source = signal<VoiceSettingsSource | undefined>(undefined);
   protected readonly opening = signal(false);
@@ -83,6 +132,8 @@ export class VoiceThreadsSection {
       );
       signal.throwIfAborted();
       this.profiles.set(page.profiles);
+      this.retentionDays.set(page.retentionDays);
+      this.pluginPolicies.set(page.pluginPolicies ?? {});
       this.phase.set('ready');
     } catch {
       if (!this.lifetime.signal.aborted) this.phase.set('unavailable');
@@ -98,7 +149,9 @@ export class VoiceThreadsSection {
       if (!instanceId) throw new Error('The local instance is unavailable.');
       const editor = await this.settings.open({
         kind: 'defaults',
-        ...profile,
+        pluginId: profile.pluginId,
+        profileId: profile.profileId,
+        configSchemaVersion: profile.configSchemaVersion,
         instanceId,
         uiLanguage: this.language.code(),
       });

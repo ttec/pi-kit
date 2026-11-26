@@ -8,11 +8,6 @@ type TargetResult = Awaited<ReturnType<VoiceWorkRouting['setPersistentTarget']>>
 class WorkPanelState {
   readonly targetResult = signal<TargetResult | undefined>(undefined);
   pendingTarget: VoiceWorkRef | undefined;
-  readonly oneOffChoice = signal('');
-  readonly draft = signal('');
-  draftVersion = 0;
-  readonly sendingWork = signal(false);
-  readonly sendResult = signal<'sendingWork' | 'sendUnavailable' | 'sendUnknown' | undefined>(undefined);
 }
 
 @Injectable({ providedIn: 'root' })

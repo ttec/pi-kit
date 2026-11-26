@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import os
 import uuid
 from collections import deque
 
@@ -120,6 +121,8 @@ class ProfileSession:
                     self.work_event_queue.append((parsed["event"], parsed["context"]))
                     if self.work_event_task is None or self.work_event_task.done():
                         self.work_event_task = self._task(group, self._drain_work_events())
+                elif kind == "workTargetChanged" and self.ready and not self.ending:
+                    await self.pipeline.work_target_changed(parsed["target"])
                 else:
                     raise ContractError("Unexpected profile command.")
             except (ValueError, RecursionError):
@@ -219,8 +222,13 @@ class ProfileSession:
             if item["type"] == "message" and item["role"] in {"user", "assistant"} and item["text"]
         ]
         self.snapshot = self.checkpoint = None
+        options = (
+            {"local_turn_detection": True}
+            if self.profile_id == "openai-realtime" and os.environ.get("PI_KIT_REALTIME_LOCAL_VAD") == "1"
+            else {}
+        )
         try:
-            async with open_pipeline(config, message.pop("credential"), messages, self) as pipeline:
+            async with open_pipeline(config, message.pop("credential"), messages, self, **options) as pipeline:
                 self.pipeline = pipeline
                 self.current()
                 self.runner = WorkerRunner(handle_sigint=False, handle_sigterm=False)

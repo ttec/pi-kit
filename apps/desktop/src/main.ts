@@ -415,6 +415,10 @@ function createWindow(bootstrap?: NativeWorkbenchBootstrap): BrowserWindow {
   if (voiceDebug) {
     const id = win.webContents.id;
     voiceDebugWindow = id;
+    win.webContents.on('console-message', ({ frame, message }) => {
+      if (frame === win.webContents.mainFrame && /^PI_KIT_VOICE_INTERRUPT player \d{13}$/u.test(message))
+        mainLog?.line(message);
+    });
     win.once('closed', () => {
       if (voiceDebugWindow === id) voiceDebugWindow = undefined;
     });

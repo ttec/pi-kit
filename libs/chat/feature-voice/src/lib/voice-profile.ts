@@ -13,18 +13,27 @@ import {
 } from '@angular/core';
 import { TranslocoPipe } from '@pi-kit/i18n';
 import type { VoiceChatRef } from '@pi-kit/protocol';
-import { VoicePluginDialog, type VoiceSettingsSource } from '@pi-kit/settings/api';
+import { VoiceHostPreferencesEditor, VoicePluginDialog, type VoiceSettingsSource } from '@pi-kit/settings/api';
 import { VoiceOutputBuffer } from './voice-output-buffer';
 import type { VoiceConversationDetails, VoiceSettingsOpener } from './voice-view-ports';
+import { VoiceConversationPresentation } from './voice-view-ports';
 
 @Component({
   selector: 'pk-voice-profile',
-  imports: [TranslocoPipe, VoiceOutputBuffer, VoicePluginDialog],
+  imports: [TranslocoPipe, VoiceHostPreferencesEditor, VoiceOutputBuffer, VoicePluginDialog],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section [attr.aria-label]="'chat.voiceConversationView.profile.heading' | transloco">
-      <p class="mt-2 text-sm font-medium wrap-anywhere">{{ details().profile }}</p>
-      <p class="mt-1 text-sm opacity-80">{{ 'chat.voiceConversationView.profile.fixed' | transloco }}</p>
+      <dl class="mt-2 grid gap-2">
+        <div>
+          <dt class="text-xs text-muted">{{ 'chat.voiceConversationView.profile.plugin' | transloco }}</dt>
+          <dd class="font-semibold wrap-anywhere">{{ details().pluginName }}</dd>
+        </div>
+        <div>
+          <dt class="text-xs text-muted">{{ 'chat.voiceConversationView.profile.module' | transloco }}</dt>
+          <dd class="font-semibold wrap-anywhere">{{ details().moduleName }}</dd>
+        </div>
+      </dl>
       @if (details().fixedFields.length) {
         <dl class="mt-2 space-y-2 text-sm">
           @for (field of details().fixedFields; track $index) {
@@ -35,7 +44,16 @@ import type { VoiceConversationDetails, VoiceSettingsOpener } from './voice-view
           }
         </dl>
       }
-      @if (details().nextSessionPolicy; as policy) {
+      <h3 class="mt-4 font-semibold">{{ 'chat.voiceConversationView.profile.settings' | transloco }}</h3>
+      @if (details().hostPreferences; as preferences) {
+        <pk-voice-host-preferences
+          class="mt-2 block"
+          [scope]="{ kind: 'chat', voiceChatRef: ref() }"
+          [preferences]="preferences"
+          [effectivePolicy]="details().nextSessionPolicy"
+          (saved)="presentation?.refresh?.()"
+        />
+      } @else if (details().nextSessionPolicy; as policy) {
         <details class="mt-4 text-sm">
           <summary class="cursor-pointer font-medium">
             {{ 'chat.voiceConversationView.profile.advanced' | transloco }}
@@ -94,6 +112,7 @@ import type { VoiceConversationDetails, VoiceSettingsOpener } from './voice-view
   `,
 })
 export class VoiceProfile {
+  protected readonly presentation = inject(VoiceConversationPresentation, { optional: true });
   readonly ref = input.required<VoiceChatRef>();
   readonly details = input.required<VoiceConversationDetails>();
   readonly opener = input<VoiceSettingsOpener>();

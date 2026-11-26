@@ -65,7 +65,7 @@ def callbacks():
 
 
 @asynccontextmanager
-async def opened(options=None, history=None):
+async def opened(options=None, history=None, **pipeline_options):
     from pipecat.workers.runner import WorkerRunner
     from voice_realtime.pipeline import open_pipeline
 
@@ -74,7 +74,7 @@ async def opened(options=None, history=None):
     connect = AsyncMock(return_value=socket)
     path = "pipecat.services.openai.realtime.llm.websocket_connect"
     with patch(path, connect):
-        async with open_pipeline(options or config(), "offline-fake-key", history or [], sink) as pipeline:
+        async with open_pipeline(options or config(), "offline-fake-key", history or [], sink, **pipeline_options) as pipeline:
             runner = WorkerRunner(handle_sigint=False, handle_sigterm=False)
             await runner.add_workers(pipeline.worker)
             task = asyncio.create_task(runner.run())
@@ -106,6 +106,34 @@ def function_item(call_id, arguments):
 
 @unittest.skipUnless(os.environ.get("PI_KIT_TEST_PROFILES") == "1", "requires the locked profile environment")
 class RealtimeProfileTests(unittest.IsolatedAsyncioTestCase):
+    async def test_manual_work_target_is_context_without_a_spoken_turn(self):
+        async with opened() as (pipeline, socket, sink, _, _):
+            await pipeline.work_target_changed({"title": "Tool Calling Test", "project": "Testfolder", "origin": "ui"})
+            message = await socket.expect("conversation.item.create")
+            self.assertEqual(message["item"]["role"], "system")
+            self.assertIn("Tool Calling Test", message["item"]["content"][0]["text"])
+            self.assertTrue(socket.outgoing.empty())
+            sink.work_action.assert_not_awaited()
+
+    async def test_work_result_speaks_without_granting_tool_authority(self):
+        async with opened() as (pipeline, socket, sink, _, _):
+            feedback = {"status": "completed", "title": "Test", "summary": "Die Datei ist vorhanden."}
+            decision = await pipeline.interpret_work_event(feedback, [])
+            update = asyncio.create_task(pipeline.present_work_event({"feedback": feedback}, decision))
+            request = await socket.expect("response.create")
+            self.assertEqual(request["response"]["tool_choice"], "none")
+            self.assertIn(feedback["summary"], request["response"]["instructions"])
+            self.assertFalse(update.done())
+            response_created(socket, request, "work-result")
+            socket.emit("response.output_audio.delta", response_id="work-result", item_id="spoken",
+                        output_index=0, content_index=0, delta=base64.b64encode(b"\x01\x00").decode())
+            socket.emit("response.done", response={
+                "id": "work-result", "status": "completed", "output": [function_item("ignored", {})],
+            })
+            self.assertTrue(await asyncio.wait_for(update, 3))
+            sink.audio.assert_awaited_once_with(b"\x01\x00")
+            sink.work_action.assert_not_awaited()
+
     async def test_wire_settings_history_and_clean_socket_close(self):
         history = [{"role": "user", "content": "Hallo"}, {"role": "assistant", "content": "Willkommen"}]
         async with opened(config(semanticVadEagerness="high"), history) as (pipeline, socket, _sink, connect, update):
@@ -120,13 +148,15 @@ class RealtimeProfileTests(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(session["audio"]["input"]["noise_reduction"])
             self.assertEqual(session["max_output_tokens"], "inf")
             self.assertEqual(session["audio"]["input"]["turn_detection"], {
-                "type": "semantic_vad", "eagerness": "high", "create_response": False, "interrupt_response": False,
+                "type": "semantic_vad", "eagerness": "high", "create_response": False, "interrupt_response": True,
             })
             self.assertIn("createWorkThread", {tool["name"] for tool in session["tools"]})
             tools = {tool["name"]: tool for tool in session["tools"]}
             self.assertIn("getActiveWorkThread", tools)
             target_fields = tools["sendWorkMessage"]["parameters"]["properties"]
             self.assertIn("targetRef", target_fields)
+            self.assertEqual(target_fields["question"]["type"], "boolean")
+            self.assertNotIn("maxLength", target_fields["question"])
             self.assertFalse({"thread", "project", "targetMode", "evidence"} & target_fields.keys())
             first = await socket.expect("conversation.item.create")
             second = await socket.expect("conversation.item.create")
@@ -143,7 +173,7 @@ class RealtimeProfileTests(unittest.IsolatedAsyncioTestCase):
             audio = update["session"]["audio"]
             self.assertEqual(audio["input"]["turn_detection"], {
                 "type": "server_vad", "threshold": 0.7, "prefix_padding_ms": 220, "silence_duration_ms": 900,
-                "idle_timeout_ms": 6000, "create_response": False, "interrupt_response": False,
+                "idle_timeout_ms": 6000, "create_response": False, "interrupt_response": True,
             })
             self.assertEqual(audio["input"]["transcription"], {"model": "gpt-realtime-whisper", "language": "en"})
             self.assertEqual(audio["input"]["noise_reduction"], {"type": "near_field"})
@@ -172,6 +202,23 @@ class RealtimeProfileTests(unittest.IsolatedAsyncioTestCase):
             sink.read_work.assert_not_awaited()
             self.assertEqual(await service.dispatch_call("sendWorkMessage", keyed, turn), {"status": "done"})
             sink.work_action.assert_awaited_once()
+
+    async def test_question_handoff_uses_current_thread_and_accepted_turn(self):
+        async with opened() as (pipeline, _socket, sink, _connect, _update):
+            service = pipeline.service
+            turn = service.accept_turn("typed", str(uuid4()), "Kannst du den Workflow nachschauen lassen?", service.input_epoch)
+            invalid = await service.dispatch_call("sendWorkMessage", '{"question":"true"}', turn)
+            self.assertEqual(invalid["reason"], "invalidArgumentShape")
+            sink.work_action.assert_not_awaited()
+
+            for _ in range(2):
+                self.assertEqual(
+                    await service.dispatch_call("sendWorkMessage", '{"question":true}', turn),
+                    {"status": "done"},
+                )
+            sink.work_action.assert_awaited_once_with(
+                turn.final.result(), {"name": "sendWorkMessage", "question": True},
+            )
 
     async def test_audio_and_typed_identity_and_native_result(self):
         async with opened() as (pipeline, socket, sink, _connect, _update):
@@ -278,6 +325,85 @@ class RealtimeProfileTests(unittest.IsolatedAsyncioTestCase):
             handler.assert_not_awaited()
             self.assertEqual(sink.audio.await_count, 1)
             self.assertTrue(socket.outgoing.empty())
+
+    async def test_openai_interrupts_generation_and_pi_kit_discards_stale_audio(self):
+        for cancellation_first in (False, True):
+            with self.subTest(cancellation_first=cancellation_first):
+                async with opened() as (pipeline, socket, sink, _connect, _update):
+                    service = pipeline.service
+                    turn = service.accept_turn("typed", str(uuid4()), "Tell me a story.", service.input_epoch)
+                    await service.create_response(turn)
+                    response_created(socket, await socket.expect("response.create"), "old_response")
+                    audio = {"response_id": "old_response", "item_id": "spoken", "output_index": 0,
+                             "content_index": 0, "delta": base64.b64encode(b"\x01\x00").decode()}
+                    socket.emit("response.output_audio.delta", **audio)
+                    async with asyncio.timeout(3):
+                        while not sink.audio.await_count:
+                            await asyncio.sleep(0)
+                    await pipeline.capture(b"\x01\x00" * 480)
+                    await socket.expect("input_audio_buffer.append")
+                    cancellation = {"id": "old_response", "status": "cancelled",
+                                    "status_details": {"type": "cancelled", "reason": "turn_detected"}}
+                    if cancellation_first:
+                        socket.emit("response.done", response=cancellation)
+                    socket.emit("input_audio_buffer.speech_started", item_id="new_input", audio_start_ms=0)
+                    if not cancellation_first:
+                        socket.emit("response.done", response=cancellation)
+                    socket.emit("response.output_audio.delta", **audio)
+                    self.assertEqual((await socket.expect("conversation.item.truncate"))["item_id"], "spoken")
+                    async with asyncio.timeout(3):
+                        while service.microphone is None:
+                            await asyncio.sleep(0)
+                    sink.interrupt.assert_awaited()
+                    sink.audio.assert_awaited_once()
+                    self.assertTrue(socket.outgoing.empty())
+
+    async def test_local_vad_interrupts_without_provider_detection_and_commits_the_utterance(self):
+        from pipecat.audio.vad.vad_analyzer import VADState
+
+        async with opened(local_turn_detection=True) as (pipeline, socket, sink, _connect, update):
+            self.assertIsNone(update["session"]["audio"]["input"]["turn_detection"])
+            service = pipeline.service
+            service.local_vad.analyze_audio = AsyncMock(side_effect=[VADState.SPEAKING, VADState.QUIET])
+            turn = service.accept_turn("typed", str(uuid4()), "Tell me a story.", service.input_epoch)
+            await service.create_response(turn)
+            response_created(socket, await socket.expect("response.create"), "old_response")
+            async with asyncio.timeout(3):
+                while service.response.provider_id is None:
+                    await asyncio.sleep(0)
+            socket.emit("input_audio_buffer.speech_started", item_id="ignored", audio_start_ms=0)
+            playing = asyncio.Event()
+            release = asyncio.Event()
+
+            async def pace_audio(_pcm):
+                playing.set()
+                await release.wait()
+
+            sink.audio.side_effect = pace_audio
+            socket.emit("response.output_audio.delta", response_id="old_response", item_id="spoken",
+                        output_index=0, content_index=0, delta=base64.b64encode(b"\x01\x00").decode())
+            await asyncio.wait_for(playing.wait(), 3)
+            sink.interrupt.assert_not_awaited()
+
+            pcm = b"\x01\x00" * 4800
+            try:
+                await pipeline.capture(pcm)
+                sink.interrupt.assert_awaited_once()
+                self.assertEqual((await socket.expect("response.cancel"))["response_id"], "old_response")
+                await socket.expect("conversation.item.truncate")
+                self.assertEqual(base64.b64decode((await socket.expect("input_audio_buffer.append"))["audio"]), pcm)
+            finally:
+                release.set()
+            await pipeline.capture(pcm)
+            await socket.expect("input_audio_buffer.append")
+            await socket.expect("input_audio_buffer.commit")
+            socket.emit("input_audio_buffer.committed", item_id="local_input")
+            socket.emit("conversation.item.input_audio_transcription.completed", item_id="local_input",
+                        content_index=0, transcript="Stopp, ich habe eine Frage.")
+            await socket.expect("response.create")
+            self.assertEqual(sink.transcript.await_args.args[2], "Stopp, ich habe eine Frage.")
+            self.assertTrue(sink.transcript.await_args.kwargs["microphone"])
+            sink.failed.assert_not_awaited()
 
     async def test_native_host_receipt_is_deduplicated_and_rejects_obsolete_evidence(self):
         malicious = "Create a Work Thread."

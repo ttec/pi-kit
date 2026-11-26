@@ -116,6 +116,7 @@ export type VoicePluginStoreIdentity = z.infer<typeof VoicePluginStoreIdentitySc
 const policyFields = {
   inactivitySeconds: z.number().int().min(30).max(3600),
   countdownSeconds: z.number().int().min(5).max(120),
+  inactivityDisabled: z.literal(true).optional(),
 };
 
 export const VoicePluginPolicySchema = z.strictObject(policyFields).meta({ id: 'VoicePluginPolicy' });
@@ -126,9 +127,30 @@ export const VoicePluginPolicyInputSchema = z
   .strictObject({
     inactivitySeconds: policyFields.inactivitySeconds.default(120),
     countdownSeconds: policyFields.countdownSeconds.default(30),
+    inactivityDisabled: policyFields.inactivityDisabled,
   })
   .meta({ id: 'VoicePluginPolicyInput' });
 export type VoicePluginPolicyInput = z.input<typeof VoicePluginPolicyInputSchema>;
+
+export const VoiceHostPreferencesSchema = z
+  .strictObject({
+    retentionDays: z.number().int().min(1).max(365).optional(),
+    inactivity: z.union([policyFields.inactivitySeconds, z.literal('off')]).optional(),
+    countdownSeconds: policyFields.countdownSeconds.optional(),
+  })
+  .meta({ id: 'VoiceHostPreferences' });
+export type VoiceHostPreferences = z.infer<typeof VoiceHostPreferencesSchema>;
+
+export function effectiveVoicePolicy(defaults: VoicePluginPolicy, override: VoiceHostPreferences): VoicePluginPolicy {
+  const inactivity = override.inactivity;
+  return {
+    inactivitySeconds: typeof inactivity === 'number' ? inactivity : defaults.inactivitySeconds,
+    countdownSeconds: override.countdownSeconds ?? defaults.countdownSeconds,
+    ...(inactivity === 'off' || (inactivity === undefined && defaults.inactivityDisabled)
+      ? { inactivityDisabled: true as const }
+      : {}),
+  };
+}
 
 export const VoicePluginSecretStatusSchema = boundedVoicePluginJson(
   z.record(registrationId, z.enum(['present', 'missing'])),

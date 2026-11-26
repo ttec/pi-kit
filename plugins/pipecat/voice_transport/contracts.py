@@ -18,12 +18,12 @@ PINS = {
             "ae178391c3c006b283aa5f7f152c104c9a8b7e2ee713bf1c1637572fce0ce68f"),
     "C-A": ("704c05bc550acda9cb228c70c9d1a6ffc748f2eca63cf138da8ae0eac8c4c49a",
             "e4f7aafbee81c426800f767b6a740aa73f65221e421e13271021d086674cd24c"),
-    "C-H": ("dff6f7044b889e801aca885425b6043a04dda3d5c9c3b682954cc763dad1d686",
-            "e795aa4c26ffabf7541f32b4bb67e0537e273fe483b55ac53d03a4aa69a0315d"),
-    "C-L": ("6384e1c3d47db5c466a63434c9363e63715f0d0ba07042dce5867b5e697d28fe",
-            "673d52f5760b42ffe5820d1a9c92ea2e1720f9e1e2b000ff5ad6b12cf0c0b428"),
-    "C-P": ("482445349236d8158b38fa0c6a78a3971a36181fc114c6a4121030113ac9d90a",
-            "e94b7a47d2162f0e44e7231b97759421cc4a74b0a1378b26b99cdba61134bbd8"),
+    "C-H": ("fb19b16da4b8bdc20ce99c69f850c8e091d769dad89782f827742aab9b20a37f",
+            "5cb6146d1ce4eb0c64e5157e21cce7814b75a4e2f99a87eae62c6c92cf16fb66"),
+    "C-L": ("d090f9a01d08f5d28b9772831f4e41c5f9ecfa1d9a0be2b7da729ec96eab50ea",
+            "d7cf8974a2b89ed5a2eee5f0ea337ec37f897824c034a6ca4e38ff789ef13027"),
+    "C-P": ("b266230ad9399ec46c526cf10a767e0d15369d2b7376329743c96ba19958cf9c",
+            "d36cb330aa4250deb2f903b14b3090ae658d6ef8b7b4741f42cbac7643c6818c"),
 }
 AUDIO_SCHEMAS = frozenset({
     "VoiceAudioConnection", "VoiceAudioHandshake", "VoiceAudioHeader", "VoiceAudioStreamControl",

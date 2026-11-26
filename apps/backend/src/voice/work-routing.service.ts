@@ -28,7 +28,9 @@ import {
   type VoiceChatRef,
   type ThreadRef,
   type VoiceWorkAssignment,
+  type VoiceProfileWorkTargetUpdate,
 } from '@pi-kit/protocol';
+import { Subject } from 'rxjs';
 import { z } from 'zod';
 import { WorkDeliveryHost } from '../agui/work-delivery-host';
 import { WorkDeliveryService } from '../agui/work-delivery.service';
@@ -88,6 +90,7 @@ export interface WorkRoutingContext {
   readonly live?: VoicePluginAuthority;
   readonly allowRemote?: boolean;
   readonly includeArchivedWork?: boolean;
+  readonly selectionOrigin?: 'ui' | 'model';
   readonly selectionRecorded?: () => void | Promise<void>;
   readonly deviceId?: string;
   assertCurrent(): void | Promise<void>;
@@ -128,6 +131,8 @@ const parsedEnvelope = z.object({ callId: z.uuid(), op: z.keyof(z.object(replies
 @Injectable()
 export class WorkRoutingService {
   private cursors?: HistoryCursorStore;
+  private readonly targetChanges = new Subject<{ source: VoiceChatRef; target: VoiceProfileWorkTargetUpdate }>();
+  readonly targetChanges$ = this.targetChanges.asObservable();
 
   constructor(
     private readonly instance: InstanceRepository,
@@ -217,8 +222,35 @@ export class WorkRoutingService {
         const authority = await this.selectionAuthority(context);
         const { threadRef } = call.params;
         const current = await this.targetAccess(threadRef, context);
+        const source = authority.session.voiceChatRef;
+        const previous = (await this.assignments.current(source))?.chat;
+        const revision = await this.currentTargetRevision(source);
         const chat = await this.resolveWorkChat(threadRef, context);
-        await this.assignments.record(authority, chat, 'select', current, context.selectionRecorded);
+        const assertSelection = async () => {
+          await current();
+          if ((await this.currentTargetRevision(source)) !== revision) throw this.targetUnavailable();
+        };
+        await assertSelection();
+        if (previous?.chatRef.instanceId === threadRef.instanceId && previous.chatRef.threadId === threadRef.threadId) {
+          await context.selectionRecorded?.();
+          return { threadRef };
+        }
+        const patterns = (await this.redaction?.extraPatterns()) ?? [];
+        const safeTitle = (value: string) => redactText(value, patterns).text.slice(0, 200);
+        const target = {
+          title: safeTitle(chat.title),
+          project: safeTitle(chat.projectName),
+          origin: context.selectionOrigin ?? 'ui',
+        } as const;
+        await this.assignments.record(authority, chat, 'select', assertSelection, async (connection) => {
+          await this.history?.appendWorkTargetChange(connection, authority, {
+            ...(previous ? { previous: safeTitle(previous.title) } : {}),
+            next: target.title,
+            origin: target.origin,
+          });
+          await context.selectionRecorded?.();
+        });
+        this.targetChanges.next({ source, target });
         return { threadRef };
       }
       case 'getChatStatus': {

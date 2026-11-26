@@ -196,18 +196,18 @@ export class PanelSwitcher {
     this.voice()
       ? [
           {
-            id: 'voice-profile' as const,
-            icon: 'settings' as const,
-            label: this.i18n.t('chat.voiceConversationView.controls.profile'),
-            tip: this.i18n.t('chat.voiceConversationView.controls.profile'),
-            disabled: false,
-            unavailable: '',
-          },
-          {
             id: 'voice-work' as const,
             icon: 'conversations' as const,
             label: this.i18n.t('threads.voiceSidebar.workThreads'),
             tip: this.i18n.t('threads.voiceSidebar.workThreads'),
+            disabled: false,
+            unavailable: '',
+          },
+          {
+            id: 'voice-profile' as const,
+            icon: 'settings' as const,
+            label: this.i18n.t('chat.voiceConversationView.controls.profile'),
+            tip: this.i18n.t('chat.voiceConversationView.controls.profile'),
             disabled: false,
             unavailable: '',
           },

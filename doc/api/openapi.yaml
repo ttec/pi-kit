@@ -9103,6 +9103,38 @@ paths:
       summary: Read saved local voice chats and installed profile choices
       tags:
         - voice catalog
+  /api/voice-catalog/preferences:
+    post:
+      operationId: VoiceCatalog_updatePreferences
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VoiceCatalogPreferences'
+      responses:
+        '400':
+          description: 'The request is not valid. `message` lists each problem as `path: reason`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: A local owner is required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Voice chat not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      summary: Save local voice defaults or overrides for a saved voice chat
+      tags:
+        - voice catalog
   /api/voice-routing/read:
     post:
       operationId: VoiceRouting_read
@@ -18126,6 +18158,24 @@ components:
             - requestId
             - threadRef
             - status
+          additionalProperties: false
+        workTargetChange:
+          type: object
+          properties:
+            previous:
+              type: string
+              maxLength: 200
+            next:
+              type: string
+              maxLength: 200
+            origin:
+              type: string
+              enum:
+                - ui
+                - model
+          required:
+            - next
+            - origin
           additionalProperties: false
         toolOutputs:
           type: array
@@ -28792,6 +28842,10 @@ components:
           type: integer
           minimum: 1
           maximum: 9007199254740991
+        missingCredential:
+          type: boolean
+          enum:
+            - true
         voiceChatRef:
           $ref: '#/components/schemas/VoiceChatRef'
         projectRef:
@@ -28833,6 +28887,12 @@ components:
           additionalProperties: false
         nextSessionPolicy:
           $ref: '#/components/schemas/VoicePluginPolicy'
+        hostPreferences:
+          $ref: '#/components/schemas/VoiceHostPreferences'
+        retentionDays:
+          type: integer
+          minimum: 1
+          maximum: 365
       required:
         - pluginId
         - profileId
@@ -28859,6 +28919,17 @@ components:
             $ref: '#/components/schemas/VoiceCatalogProfile'
         paired:
           type: boolean
+        retentionDays:
+          type: integer
+          minimum: 1
+          maximum: 365
+        pluginPolicies:
+          type: object
+          propertyNames:
+            pattern: ^[A-Za-z][A-Za-z0-9._-]*$
+            $ref: '#/components/schemas/VoiceId'
+          additionalProperties:
+            $ref: '#/components/schemas/VoicePluginPolicy'
         next:
           type: string
           format: uuid
@@ -28868,6 +28939,53 @@ components:
         - profiles
         - paired
       additionalProperties: false
+    VoiceCatalogPreferences:
+      oneOf:
+        - type: object
+          properties:
+            scope:
+              type: string
+              enum:
+                - defaults
+            retentionDays:
+              type: integer
+              minimum: 1
+              maximum: 365
+          required:
+            - scope
+            - retentionDays
+          additionalProperties: false
+        - type: object
+          properties:
+            scope:
+              type: string
+              enum:
+                - plugin
+            pluginId:
+              pattern: ^[A-Za-z][A-Za-z0-9._-]*$
+              $ref: '#/components/schemas/VoiceId'
+            policy:
+              $ref: '#/components/schemas/VoicePluginPolicyInput'
+          required:
+            - scope
+            - pluginId
+            - policy
+          additionalProperties: false
+        - type: object
+          properties:
+            scope:
+              type: string
+              enum:
+                - chat
+            voiceChatRef:
+              $ref: '#/components/schemas/VoiceChatRef'
+            preferences:
+              $ref: '#/components/schemas/VoiceHostPreferences'
+          required:
+            - scope
+            - voiceChatRef
+            - preferences
+          additionalProperties: false
     VoiceCatalogProfile:
       type: object
       properties:
@@ -28881,6 +28999,10 @@ components:
           type: integer
           minimum: 1
           maximum: 9007199254740991
+        missingCredential:
+          type: boolean
+          enum:
+            - true
       required:
         - pluginId
         - profileId
@@ -30028,6 +30150,26 @@ components:
             - endId
             - status
           additionalProperties: false
+    VoiceHostPreferences:
+      type: object
+      properties:
+        retentionDays:
+          type: integer
+          minimum: 1
+          maximum: 365
+        inactivity:
+          anyOf:
+            - type: integer
+              minimum: 30
+              maximum: 3600
+            - type: string
+              enum:
+                - off
+        countdownSeconds:
+          type: integer
+          minimum: 5
+          maximum: 120
+      additionalProperties: false
     VoiceId:
       type: string
       minLength: 1
@@ -30189,9 +30331,31 @@ components:
           type: integer
           minimum: 5
           maximum: 120
+        inactivityDisabled:
+          type: boolean
+          enum:
+            - true
       required:
         - inactivitySeconds
         - countdownSeconds
+      additionalProperties: false
+    VoicePluginPolicyInput:
+      type: object
+      properties:
+        inactivitySeconds:
+          default: 120
+          type: integer
+          minimum: 30
+          maximum: 3600
+        countdownSeconds:
+          default: 30
+          type: integer
+          minimum: 5
+          maximum: 120
+        inactivityDisabled:
+          type: boolean
+          enum:
+            - true
       additionalProperties: false
     VoicePluginSecretChanges:
       type: object

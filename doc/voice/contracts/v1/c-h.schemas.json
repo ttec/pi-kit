@@ -367,7 +367,17 @@
                 },
                 "type": "array"
               },
-              "type": { "enum": ["message", "agent_report", "visible_note", "handoff"], "type": "string" }
+              "type": { "enum": ["message", "agent_report", "visible_note", "handoff"], "type": "string" },
+              "workTargetChange": {
+                "additionalProperties": false,
+                "properties": {
+                  "next": { "maxLength": 200, "type": "string" },
+                  "origin": { "enum": ["ui", "model"], "type": "string" },
+                  "previous": { "maxLength": 200, "type": "string" }
+                },
+                "required": ["next", "origin"],
+                "type": "object"
+              }
             },
             "required": ["id", "sourceEntryId", "type", "role", "text"],
             "type": "object"
@@ -598,7 +608,17 @@
                 },
                 "type": "array"
               },
-              "type": { "enum": ["message", "agent_report", "visible_note", "handoff"], "type": "string" }
+              "type": { "enum": ["message", "agent_report", "visible_note", "handoff"], "type": "string" },
+              "workTargetChange": {
+                "additionalProperties": false,
+                "properties": {
+                  "next": { "maxLength": 200, "type": "string" },
+                  "origin": { "enum": ["ui", "model"], "type": "string" },
+                  "previous": { "maxLength": 200, "type": "string" }
+                },
+                "required": ["next", "origin"],
+                "type": "object"
+              }
             },
             "required": ["id", "sourceEntryId", "type", "role", "text"],
             "type": "object"
@@ -1636,7 +1656,17 @@
                 },
                 "type": "array"
               },
-              "type": { "enum": ["message", "agent_report", "visible_note", "handoff"], "type": "string" }
+              "type": { "enum": ["message", "agent_report", "visible_note", "handoff"], "type": "string" },
+              "workTargetChange": {
+                "additionalProperties": false,
+                "properties": {
+                  "next": { "maxLength": 200, "type": "string" },
+                  "origin": { "enum": ["ui", "model"], "type": "string" },
+                  "previous": { "maxLength": 200, "type": "string" }
+                },
+                "required": ["next", "origin"],
+                "type": "object"
+              }
             },
             "required": ["id", "sourceEntryId", "type", "role", "text"],
             "type": "object"
@@ -1710,7 +1740,17 @@
                 },
                 "type": "array"
               },
-              "type": { "enum": ["message", "agent_report", "visible_note", "handoff"], "type": "string" }
+              "type": { "enum": ["message", "agent_report", "visible_note", "handoff"], "type": "string" },
+              "workTargetChange": {
+                "additionalProperties": false,
+                "properties": {
+                  "next": { "maxLength": 200, "type": "string" },
+                  "origin": { "enum": ["ui", "model"], "type": "string" },
+                  "previous": { "maxLength": 200, "type": "string" }
+                },
+                "required": ["next", "origin"],
+                "type": "object"
+              }
             },
             "required": ["id", "sourceEntryId", "type", "role", "text"],
             "type": "object"
@@ -1787,7 +1827,17 @@
                 },
                 "type": "array"
               },
-              "type": { "enum": ["message", "agent_report", "visible_note", "handoff"], "type": "string" }
+              "type": { "enum": ["message", "agent_report", "visible_note", "handoff"], "type": "string" },
+              "workTargetChange": {
+                "additionalProperties": false,
+                "properties": {
+                  "next": { "maxLength": 200, "type": "string" },
+                  "origin": { "enum": ["ui", "model"], "type": "string" },
+                  "previous": { "maxLength": 200, "type": "string" }
+                },
+                "required": ["next", "origin"],
+                "type": "object"
+              }
             },
             "required": ["id", "sourceEntryId", "type", "role", "text"],
             "type": "object"
@@ -1906,7 +1956,17 @@
                 },
                 "type": "array"
               },
-              "type": { "enum": ["message", "agent_report", "visible_note", "handoff"], "type": "string" }
+              "type": { "enum": ["message", "agent_report", "visible_note", "handoff"], "type": "string" },
+              "workTargetChange": {
+                "additionalProperties": false,
+                "properties": {
+                  "next": { "maxLength": 200, "type": "string" },
+                  "origin": { "enum": ["ui", "model"], "type": "string" },
+                  "previous": { "maxLength": 200, "type": "string" }
+                },
+                "required": ["next", "origin"],
+                "type": "object"
+              }
             },
             "required": ["id", "sourceEntryId", "type", "role", "text"],
             "type": "object"
@@ -2447,7 +2507,17 @@
                 },
                 "type": "array"
               },
-              "type": { "enum": ["message", "agent_report", "visible_note", "handoff"], "type": "string" }
+              "type": { "enum": ["message", "agent_report", "visible_note", "handoff"], "type": "string" },
+              "workTargetChange": {
+                "additionalProperties": false,
+                "properties": {
+                  "next": { "maxLength": 200, "type": "string" },
+                  "origin": { "enum": ["ui", "model"], "type": "string" },
+                  "previous": { "maxLength": 200, "type": "string" }
+                },
+                "required": ["next", "origin"],
+                "type": "object"
+              }
             },
             "required": ["id", "sourceEntryId", "type", "role", "text"],
             "type": "object"
@@ -2692,7 +2762,17 @@
                 },
                 "type": "array"
               },
-              "type": { "enum": ["message", "agent_report", "visible_note", "handoff"], "type": "string" }
+              "type": { "enum": ["message", "agent_report", "visible_note", "handoff"], "type": "string" },
+              "workTargetChange": {
+                "additionalProperties": false,
+                "properties": {
+                  "next": { "maxLength": 200, "type": "string" },
+                  "origin": { "enum": ["ui", "model"], "type": "string" },
+                  "previous": { "maxLength": 200, "type": "string" }
+                },
+                "required": ["next", "origin"],
+                "type": "object"
+              }
             },
             "required": ["id", "sourceEntryId", "type", "role", "text"],
             "type": "object"
@@ -3107,7 +3187,17 @@
                 },
                 "type": "array"
               },
-              "type": { "enum": ["message", "agent_report", "visible_note", "handoff"], "type": "string" }
+              "type": { "enum": ["message", "agent_report", "visible_note", "handoff"], "type": "string" },
+              "workTargetChange": {
+                "additionalProperties": false,
+                "properties": {
+                  "next": { "maxLength": 200, "type": "string" },
+                  "origin": { "enum": ["ui", "model"], "type": "string" },
+                  "previous": { "maxLength": 200, "type": "string" }
+                },
+                "required": ["next", "origin"],
+                "type": "object"
+              }
             },
             "required": ["id", "sourceEntryId", "type", "role", "text"],
             "type": "object"
@@ -3240,7 +3330,17 @@
                 },
                 "type": "array"
               },
-              "type": { "enum": ["message", "agent_report", "visible_note", "handoff"], "type": "string" }
+              "type": { "enum": ["message", "agent_report", "visible_note", "handoff"], "type": "string" },
+              "workTargetChange": {
+                "additionalProperties": false,
+                "properties": {
+                  "next": { "maxLength": 200, "type": "string" },
+                  "origin": { "enum": ["ui", "model"], "type": "string" },
+                  "previous": { "maxLength": 200, "type": "string" }
+                },
+                "required": ["next", "origin"],
+                "type": "object"
+              }
             },
             "required": ["id", "sourceEntryId", "type", "role", "text"],
             "type": "object"

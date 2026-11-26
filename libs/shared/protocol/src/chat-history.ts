@@ -136,6 +136,13 @@ export const HistoryItemSchema = z
     hasNonText: z.literal(true).optional(),
     agent: z.object({ id: VoiceIdSchema, name: z.string().optional() }).strict().optional(),
     handoff: handoff.optional(),
+    workTargetChange: z
+      .strictObject({
+        previous: z.string().max(200).optional(),
+        next: z.string().max(200),
+        origin: z.enum(['ui', 'model']),
+      })
+      .optional(),
     toolOutputs: z.array(storedToolOutput).optional(),
   })
   .strict()

@@ -3,6 +3,7 @@ import type {
   DeliveryResult,
   VoiceChatRef,
   VoiceDebugEntry,
+  VoiceHostPreferences,
   VoicePluginPolicy,
   VoiceWorkAssignment,
   VoiceWorkProposal,
@@ -11,17 +12,22 @@ import type {
 export interface VoiceConversationDetails {
   readonly title: string;
   readonly profile: string;
+  readonly pluginName: string;
+  readonly moduleName: string;
   readonly hasPriorSession: boolean;
   readonly canStart?: boolean;
   /** Already authorized, display-safe fields. Configuration payloads belong in the isolated dialog. */
   readonly fixedFields: readonly { label: string; value: string }[];
   readonly nextSessionPolicy?: VoicePluginPolicy;
+  readonly hostPreferences?: VoiceHostPreferences;
+  readonly retentionDays?: number;
   readonly durationBilling?: true;
 }
 
 /** Reads the display metadata for the exact saved or active conversation. */
 export abstract class VoiceConversationPresentation {
   abstract details(ref: VoiceChatRef): VoiceConversationDetails | undefined;
+  refresh?(): void;
 }
 
 /** Provided only for an explicitly marked desktop startup. */

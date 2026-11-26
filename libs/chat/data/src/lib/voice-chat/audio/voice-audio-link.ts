@@ -319,6 +319,8 @@ export class VoiceAudioLink {
       if (control.kind === 'advanceEpoch' && control.direction === 'playback' && this.playback) {
         const next = advanceVoiceAudioEpoch(this.playback, control);
         this.events.clearPlayback();
+        if (typeof window !== 'undefined' && window.piKit?.voiceDebug === true)
+          console.info(`PI_KIT_VOICE_INTERRUPT player ${Date.now()}`);
         this.playback = next;
         this.muted = false;
         return;

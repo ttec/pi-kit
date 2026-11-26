@@ -121,6 +121,7 @@ export const VoiceProfileWorkActionSchema = z.discriminatedUnion('name', [
   z.strictObject({
     name: z.literal('sendWorkMessage'),
     evidence: actionEvidence,
+    question: z.literal(true).optional(),
     ...workTarget,
     ...workAssignment,
     continuation: z
@@ -282,6 +283,12 @@ const workContext = z
   .array(z.strictObject({ role: z.enum(['user', 'assistant']), text: z.string().min(1).max(1000) }))
   .max(12);
 export type VoiceProfileWorkContext = z.infer<typeof workContext>;
+const workTargetUpdate = z.strictObject({
+  title: z.string().max(200),
+  project: z.string().max(200),
+  origin: z.enum(['ui', 'model']),
+});
+export type VoiceProfileWorkTargetUpdate = z.infer<typeof workTargetUpdate>;
 const workDecision = z.strictObject({
   relevance: z.enum(['quiet', 'important']),
   speech: z.string().min(1).max(1500).optional(),
@@ -352,6 +359,7 @@ export const VoiceProfileHostMessageSchema = z
     op('workReadReply', { reply: VoiceProfileWorkReadReplySchema }),
     op('workActionReply', { callId: id, result: VoiceProfileWorkActionResultSchema }),
     op('workEvent', { event: VoiceProfileWorkEventSchema, context: workContext }),
+    op('workTargetChanged', { target: workTargetUpdate }),
     op('workEventsReply', { callId: id, result: VoiceProfileWorkEventsResultSchema }),
     op('flush', {
       callId: id,

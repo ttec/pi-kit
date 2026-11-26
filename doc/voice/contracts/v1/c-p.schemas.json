@@ -1192,6 +1192,7 @@
             "additionalProperties": false,
             "properties": {
               "countdownSeconds": { "maximum": 120, "minimum": 5, "type": "integer" },
+              "inactivityDisabled": { "const": true, "type": "boolean" },
               "inactivitySeconds": { "maximum": 3600, "minimum": 30, "type": "integer" }
             },
             "required": ["inactivitySeconds", "countdownSeconds"],
@@ -1207,6 +1208,7 @@
             "additionalProperties": false,
             "properties": {
               "countdownSeconds": { "maximum": 120, "minimum": 5, "type": "integer" },
+              "inactivityDisabled": { "const": true, "type": "boolean" },
               "inactivitySeconds": { "maximum": 3600, "minimum": 30, "type": "integer" }
             },
             "required": ["inactivitySeconds", "countdownSeconds"],
@@ -1224,6 +1226,7 @@
             "additionalProperties": false,
             "properties": {
               "countdownSeconds": { "default": 30, "maximum": 120, "minimum": 5, "type": "integer" },
+              "inactivityDisabled": { "const": true, "type": "boolean" },
               "inactivitySeconds": { "default": 120, "maximum": 3600, "minimum": 30, "type": "integer" }
             },
             "type": "object"
@@ -1238,6 +1241,7 @@
             "additionalProperties": false,
             "properties": {
               "countdownSeconds": { "default": 30, "maximum": 120, "minimum": 5, "type": "integer" },
+              "inactivityDisabled": { "const": true, "type": "boolean" },
               "inactivitySeconds": { "default": 120, "maximum": 3600, "minimum": 30, "type": "integer" }
             },
             "required": ["inactivitySeconds", "countdownSeconds"],

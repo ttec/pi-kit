@@ -1,10 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import {
+  effectiveVoicePolicy,
   SessionRefSchema,
   VoiceChatRefSchema,
+  VoiceHostPreferencesSchema,
   VoiceEndSessionParamsSchema,
   VoiceFinishSessionParamsSchema,
   VoicePluginConfigSnapshotSchema,
+  VoicePluginPolicyInputSchema,
   VoicePluginSessionEventSchema,
   VoiceStartSessionParamsSchema,
   VOICE_SESSION_LIMITS,
@@ -577,6 +580,9 @@ export class VoiceSessionRepository {
     const policy = (await this.database.db
       .prepare('SELECT value_json FROM settings WHERE key = ?')
       .get(`voice-plugin-policy:${snapshot.pluginId}`)) as { value_json: string } | undefined;
+    const preferences = await this.database.db
+      .prepare('SELECT value_json FROM settings WHERE key = ?')
+      .get<{ value_json: string }>(`voice-chat-preferences:${request.voiceChatRef.voiceChatId}`);
     const ending = (await this.database.db
       .prepare('SELECT value_json FROM settings WHERE key = ?')
       .get('voice:endingSeconds')) as { value_json: string } | undefined;
@@ -586,7 +592,10 @@ export class VoiceSessionRepository {
       ...(surfaceAdmission ? { surfaceAdmission } : {}),
       config: snapshot,
       policy: {
-        ...(policy ? JSON.parse(policy.value_json) : {}),
+        ...effectiveVoicePolicy(
+          VoicePluginPolicyInputSchema.parse(policy ? JSON.parse(policy.value_json) : {}),
+          VoiceHostPreferencesSchema.parse(preferences ? JSON.parse(preferences.value_json) : {}),
+        ),
         ...(ending ? { endingSeconds: JSON.parse(ending.value_json) } : {}),
       },
     });
