@@ -86,3 +86,27 @@ These checks do not establish Windows package readiness or audible quality. The
 older async fixtures and manual checks remain separate MS6 obligations. Git's hook
 shell cannot locate pnpm; the established local hook skip accompanies explicit
 scoped formatting/verification. No runtime guard was bypassed.
+
+## Async fixture verification
+
+Verified storage/configuration/thread fixtures and the restored UI specs are saved
+in `408385f`. They retain wrong-connection and rollback checks, real old/new data
+fixtures, session-file and worktree compatibility, controlled concurrency, access
+revocation and cancellation. Temporary Git repositories set their own LF option;
+no global Git settings changed. The old encrypted in-place-upgrade test was
+replaced with non-destructive refusal and plain-profile migration/data retention.
+
+The question integration uses main's existing one-run-per-thread admission seam.
+After the first answer consumes its dialog, another concurrent observation can
+report unavailable; C-L does not promise a retained identical answer receipt. The
+original run, interrupt, question and Voice destination remain asserted, with one
+runner admission and one answer. Async work-event publication is awaited before
+checking replay/presentation. All three event integration cases pass across the
+focused runs (`ms6-event-final-recheck.txt`, `ms6-answer-exclusion-recheck.txt`, and
+the foreign/stale case in `ms6-final-four-groups.txt`).
+
+A real expiry test found that main's AsyncSqlite does not enable FK cascades for
+Voice receipt pruning. Source fix `9f0963b` explicitly removes orphan receipts;
+its expiry test passed (`ms6-prune-test.txt`). No global DB setting or API changed.
+
+Live fixtures and the final normal Windows build remain under verification.
