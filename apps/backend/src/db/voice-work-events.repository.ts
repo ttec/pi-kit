@@ -414,7 +414,8 @@ export class VoiceWorkEventsRepository {
          SELECT sequence FROM (
            SELECT sequence, ROW_NUMBER() OVER (PARTITION BY request_id ORDER BY sequence DESC) AS position FROM voice_work_events
          ) WHERE position > ${maxEventsPerRequest}
-       )`,
+       );
+       DELETE FROM voice_work_event_receipts WHERE event_id NOT IN (SELECT event_id FROM voice_work_events)`,
     );
   }
 }
