@@ -1,6 +1,6 @@
 import type { SessionRef, VoicePluginSessionEvent } from '@pi-kit/protocol';
 import { SessionRefSchema, VoiceFinishSessionParamsSchema, VoiceRevisionSchema } from '@pi-kit/protocol';
-import type Database from 'better-sqlite3-multiple-ciphers';
+import type { AsyncSqlite } from './async-sqlite';
 import { z } from 'zod';
 
 export const voiceStoredPositionsSchema = z.strictObject({
@@ -22,11 +22,11 @@ export type VoiceLifecycleEvent = Extract<VoicePluginSessionEvent, { type: 'plug
  * Closed history includes every reserved position; events cover every received sequence, including the tail.
  */
 export abstract class VoiceSessionReceiptReader {
-  abstract completeLifecycle(connection: Database.Database, session: SessionRef, event: VoiceLifecycleEvent): void;
-  abstract positions(connection: Database.Database, session: SessionRef): z.infer<typeof voiceStoredPositionsSchema>;
+  abstract completeLifecycle(connection: AsyncSqlite, session: SessionRef, event: VoiceLifecycleEvent): Promise<void>;
+  abstract positions(connection: AsyncSqlite, session: SessionRef): Promise<z.infer<typeof voiceStoredPositionsSchema>>;
   abstract finishReceipt(
-    connection: Database.Database,
+    connection: AsyncSqlite,
     session: SessionRef,
     claim: VoiceFinishClaim,
-  ): z.infer<typeof voiceFinishReceiptSchema> | undefined;
+  ): Promise<z.infer<typeof voiceFinishReceiptSchema> | undefined>;
 }

@@ -9,7 +9,7 @@ import {
   type VoiceChatRef,
   type VoicePluginSessionEvent,
 } from '@pi-kit/protocol';
-import type Database from 'better-sqlite3-multiple-ciphers';
+import type { AsyncSqlite } from './async-sqlite';
 import { z } from 'zod';
 import { DatabaseService } from './database.service';
 import {
@@ -56,131 +56,132 @@ export class VoiceHistoryRepository {
     private readonly guard: VoiceSessionWriteGuard,
   ) {}
 
-  transcript(authority: VoicePluginAuthority, input: unknown, event?: VoicePluginSessionEvent) {
+  async transcript(authority: VoicePluginAuthority, input: unknown, event?: VoicePluginSessionEvent) {
     const update = VoiceTranscriptUpdateSchema.parse(input);
-    return this.database.durable(() =>
-      this.database.db
-        .transaction(() => {
-          const connection = this.database.db;
-          const {
-            sessionId,
-            voiceChatRef: { voiceChatId },
-          } = authority.session;
-          const binding = {
-            surfaceId: authority.surfaceId,
-            request: {
-              category: 'finalTranscript' as const,
-              session: authority.session,
-              pluginId: authority.pluginId,
-              fixedConfigHash: authority.fixedConfigHash,
-              utteranceId: update.utteranceId,
-            },
-          };
-          let prior = connection
-            .prepare('SELECT * FROM voice_utterances WHERE session_id = ? AND utterance_id = ?')
-            .get(sessionId, update.utteranceId) as UtteranceRow | undefined;
-          if (!prior) {
-            this.guard.admit(connection, binding);
-            const echo =
-              update.role === 'user' && update.inputId
-                ? (connection
-                    .prepare('SELECT history_seq FROM voice_inputs WHERE chat_id = ? AND input_id = ?')
-                    .get(voiceChatId, update.inputId) as { history_seq: number } | undefined)
-                : undefined;
-            if (update.role === 'user' && update.inputId && !echo) throw new VoiceRecordConflict('INPUT_NOT_FOUND');
-            this.guard.assertAllowed(connection, binding);
-            const seq = echo?.history_seq ?? this.reserve(connection, authority.session).historySeq;
-            this.guard.assertAllowed(connection, binding);
-            connection
-              .prepare('INSERT INTO voice_utterances VALUES (?, ?, ?, ?, ?, ?, ?, NULL)')
-              .run(
-                sessionId,
-                update.utteranceId,
-                voiceChatId,
-                seq,
-                update.role,
-                update.role === 'user' ? (update.inputId ?? null) : null,
-                update.revision,
-              );
-            prior = {
-              history_seq: seq,
-              role: update.role,
-              input_id: update.role === 'user' ? (update.inputId ?? null) : null,
-              partial_revision: update.revision,
-              final_json: null,
+    return await this.database.durable(
+      async () =>
+        await this.database.db
+          .transaction(async () => {
+            const connection = this.database.db;
+            const {
+              sessionId,
+              voiceChatRef: { voiceChatId },
+            } = authority.session;
+            const binding = {
+              surfaceId: authority.surfaceId,
+              request: {
+                category: 'finalTranscript' as const,
+                session: authority.session,
+                pluginId: authority.pluginId,
+                fixedConfigHash: authority.fixedConfigHash,
+                utteranceId: update.utteranceId,
+              },
             };
-          }
-          const allowed = this.guard.assertAllowed(connection, binding);
-          if (update.phase === 'partial' && allowed.state !== 'connected') throw new VoiceWriteRejected('inactive');
-          if (
-            prior.role !== update.role ||
-            prior.input_id !== (update.role === 'user' ? (update.inputId ?? null) : null)
-          )
-            throw new VoiceRecordConflict('ID_CONFLICT');
-          const row = this.row(connection, voiceChatId, prior.history_seq);
-          if (prior.final_json) {
-            if (update.phase === 'partial') throw new VoiceRecordConflict('ID_CONFLICT');
-            if (update.phase === 'final' && prior.final_json !== canonicalVoiceJson(update))
-              throw new VoiceRecordConflict('ID_CONFLICT');
-          } else if (update.phase === 'final') {
-            if (update.revision < prior.partial_revision || row.state === 'discarded')
-              throw new VoiceRecordConflict('ID_CONFLICT');
-            if (!prior.input_id) {
-              const item = HistoryItemSchema.parse({
-                id: row.message_id,
-                sourceEntryId: row.message_id,
-                type: 'message',
+            let prior = (await connection
+              .prepare('SELECT * FROM voice_utterances WHERE session_id = ? AND utterance_id = ?')
+              .get(sessionId, update.utteranceId)) as UtteranceRow | undefined;
+            if (!prior) {
+              await this.guard.admit(connection, binding);
+              const echo =
+                update.role === 'user' && update.inputId
+                  ? ((await connection
+                      .prepare('SELECT history_seq FROM voice_inputs WHERE chat_id = ? AND input_id = ?')
+                      .get(voiceChatId, update.inputId)) as { history_seq: number } | undefined)
+                  : undefined;
+              if (update.role === 'user' && update.inputId && !echo) throw new VoiceRecordConflict('INPUT_NOT_FOUND');
+              await this.guard.assertAllowed(connection, binding);
+              const seq = echo?.history_seq ?? (await this.reserve(connection, authority.session)).historySeq;
+              await this.guard.assertAllowed(connection, binding);
+              await connection
+                .prepare('INSERT INTO voice_utterances VALUES (?, ?, ?, ?, ?, ?, ?, NULL)')
+                .run(
+                  sessionId,
+                  update.utteranceId,
+                  voiceChatId,
+                  seq,
+                  update.role,
+                  update.role === 'user' ? (update.inputId ?? null) : null,
+                  update.revision,
+                );
+              prior = {
+                history_seq: seq,
                 role: update.role,
-                text: update.text,
-                timestamp: new Date(this.guard.now()).toISOString(),
-              });
-              this.guard.assertAllowed(connection, binding);
-              connection
-                .prepare(
-                  "UPDATE voice_history SET state = 'final', item_json = ?, row_revision = ? WHERE chat_id = ? AND history_seq = ?",
-                )
-                .run(JSON.stringify(item), nextVoiceCounter(row.row_revision), voiceChatId, prior.history_seq);
+                input_id: update.role === 'user' ? (update.inputId ?? null) : null,
+                partial_revision: update.revision,
+                final_json: null,
+              };
             }
-            this.guard.assertAllowed(connection, binding);
-            connection
-              .prepare('UPDATE voice_utterances SET final_json = ? WHERE session_id = ? AND utterance_id = ?')
-              .run(canonicalVoiceJson(update), sessionId, update.utteranceId);
-          } else if (update.revision > prior.partial_revision) {
-            if (this.guard.assertAllowed(connection, binding).state !== 'connected')
-              throw new VoiceWriteRejected('inactive');
-            connection
-              .prepare('UPDATE voice_utterances SET partial_revision = ? WHERE session_id = ? AND utterance_id = ?')
-              .run(update.revision, sessionId, update.utteranceId);
-          }
-          if (event) {
-            this.guard.assertAllowed(connection, binding);
-            completeVoiceEvent(connection, authority.session, event, 'transcriptUpdated', update);
-          }
-          const revision = prior.final_json
-            ? VoiceTranscriptUpdateSchema.parse(JSON.parse(prior.final_json)).revision
-            : Math.max(update.revision, prior.partial_revision);
-          return {
-            utteranceId: update.utteranceId,
-            revision,
-            messageId: row.message_id,
-            historySeq: prior.history_seq,
-            ...(event ? { freshFinal: update.phase === 'final' && prior.final_json === null } : {}),
-          };
-        })
-        .immediate(),
+            const allowed = await this.guard.assertAllowed(connection, binding);
+            if (update.phase === 'partial' && allowed.state !== 'connected') throw new VoiceWriteRejected('inactive');
+            if (
+              prior.role !== update.role ||
+              prior.input_id !== (update.role === 'user' ? (update.inputId ?? null) : null)
+            )
+              throw new VoiceRecordConflict('ID_CONFLICT');
+            const row = await this.row(connection, voiceChatId, prior.history_seq);
+            if (prior.final_json) {
+              if (update.phase === 'partial') throw new VoiceRecordConflict('ID_CONFLICT');
+              if (update.phase === 'final' && prior.final_json !== canonicalVoiceJson(update))
+                throw new VoiceRecordConflict('ID_CONFLICT');
+            } else if (update.phase === 'final') {
+              if (update.revision < prior.partial_revision || row.state === 'discarded')
+                throw new VoiceRecordConflict('ID_CONFLICT');
+              if (!prior.input_id) {
+                const item = HistoryItemSchema.parse({
+                  id: row.message_id,
+                  sourceEntryId: row.message_id,
+                  type: 'message',
+                  role: update.role,
+                  text: update.text,
+                  timestamp: new Date(this.guard.now()).toISOString(),
+                });
+                await this.guard.assertAllowed(connection, binding);
+                await connection
+                  .prepare(
+                    "UPDATE voice_history SET state = 'final', item_json = ?, row_revision = ? WHERE chat_id = ? AND history_seq = ?",
+                  )
+                  .run(JSON.stringify(item), nextVoiceCounter(row.row_revision), voiceChatId, prior.history_seq);
+              }
+              await this.guard.assertAllowed(connection, binding);
+              await connection
+                .prepare('UPDATE voice_utterances SET final_json = ? WHERE session_id = ? AND utterance_id = ?')
+                .run(canonicalVoiceJson(update), sessionId, update.utteranceId);
+            } else if (update.revision > prior.partial_revision) {
+              if ((await this.guard.assertAllowed(connection, binding)).state !== 'connected')
+                throw new VoiceWriteRejected('inactive');
+              await connection
+                .prepare('UPDATE voice_utterances SET partial_revision = ? WHERE session_id = ? AND utterance_id = ?')
+                .run(update.revision, sessionId, update.utteranceId);
+            }
+            if (event) {
+              await this.guard.assertAllowed(connection, binding);
+              await completeVoiceEvent(connection, authority.session, event, 'transcriptUpdated', update);
+            }
+            const revision = prior.final_json
+              ? VoiceTranscriptUpdateSchema.parse(JSON.parse(prior.final_json)).revision
+              : Math.max(update.revision, prior.partial_revision);
+            return {
+              utteranceId: update.utteranceId,
+              revision,
+              messageId: row.message_id,
+              historySeq: prior.history_seq,
+              ...(event ? { freshFinal: update.phase === 'final' && prior.final_json === null } : {}),
+            };
+          })
+          .immediate(),
     );
   }
 
   /** Db-owned method for the atomic input transaction; this lower-level entry also enforces input authority. */
-  appendInput(connection: Database.Database, authority: VoicePluginAuthority, text: string) {
-    this.guard.assertTransaction(connection);
+  async appendInput(connection: AsyncSqlite, authority: VoicePluginAuthority, text: string) {
+    this.guard.assertConnection(connection);
     VoiceSubmitTextParamsSchema.shape.text.parse(text);
     const { session } = authority;
-    this.guard.assertAllowed(connection, {
+    await this.guard.assertAllowed(connection, {
       surfaceId: authority.surfaceId,
       request: { category: 'newInput', session, surfaceId: authority.surfaceId },
     });
-    const receipt = this.reserve(connection, session);
+    const receipt = await this.reserve(connection, session);
     const item = HistoryItemSchema.parse({
       id: receipt.messageId,
       sourceEntryId: receipt.messageId,
@@ -189,57 +190,57 @@ export class VoiceHistoryRepository {
       text,
       timestamp: new Date(this.guard.now()).toISOString(),
     });
-    connection
+    await connection
       .prepare("UPDATE voice_history SET state = 'final', item_json = ? WHERE chat_id = ? AND history_seq = ?")
       .run(JSON.stringify(item), session.voiceChatRef.voiceChatId, receipt.historySeq);
     return receipt;
   }
 
-  positions(connection: Database.Database, session: SessionRef) {
-    this.guard.assertTransaction(connection);
+  async positions(connection: AsyncSqlite, session: SessionRef) {
+    this.guard.assertConnection(connection);
     const chatId = session.voiceChatRef.voiceChatId;
-    const head = this.reservedHead(connection, chatId);
-    const firstOpen = connection
+    const head = await this.reservedHead(connection, chatId);
+    const firstOpen = (await connection
       .prepare("SELECT MIN(history_seq) AS n FROM voice_history WHERE chat_id = ? AND state = 'reserved'")
-      .get(chatId) as { n: number | null };
+      .get(chatId)) as { n: number | null };
     return { closedThroughSeq: firstOpen.n === null ? head : firstOpen.n - 1, reservedThroughSeq: head };
   }
 
   /** Local-owner metadata only; transcript content remains on the budgeted history path. */
-  head(input: VoiceChatRef): number {
+  async head(input: VoiceChatRef): Promise<number> {
     const ref = VoiceChatRefSchema.parse(input);
-    this.assertLocalChat(ref);
-    return this.reservedHead(this.database.db, ref.voiceChatId);
+    await this.assertLocalChat(ref);
+    return await this.reservedHead(this.database.db, ref.voiceChatId);
   }
 
-  resumeAnchor(input: VoiceChatRef) {
+  async resumeAnchor(input: VoiceChatRef) {
     const ref = VoiceChatRefSchema.parse(input);
-    this.assertLocalChat(ref);
-    return this.database.db
+    await this.assertLocalChat(ref);
+    return (await this.database.db
       .prepare(
         'SELECT COALESCE(MAX(history_seq), 0) AS head, CAST(COALESCE(SUM(row_revision), 0) AS TEXT) AS revision FROM voice_history WHERE chat_id = ?',
       )
-      .get(ref.voiceChatId) as { head: number; revision: string };
+      .get(ref.voiceChatId)) as { head: number; revision: string };
   }
 
-  private reservedHead(connection: Database.Database, chatId: string): number {
+  private async reservedHead(connection: AsyncSqlite, chatId: string): Promise<number> {
     return (
-      connection
+      (await connection
         .prepare('SELECT COALESCE(MAX(history_seq), 0) AS n FROM voice_history WHERE chat_id = ?')
-        .get(chatId) as { n: number }
+        .get(chatId)) as { n: number }
     ).n;
   }
 
-  read(input: VoiceChatRef, check: (entries: number, bytes: number) => void = () => undefined) {
+  async read(input: VoiceChatRef, check: (entries: number, bytes: number) => void = () => undefined) {
     const ref = VoiceChatRefSchema.parse(input);
-    this.assertLocalChat(ref);
+    await this.assertLocalChat(ref);
     const entries: VoiceHistoryEntry[] = [];
     let bytes = 0;
-    for (const row of this.database.db
+    for (const row of await this.database.db
       .prepare(
         'SELECT history_seq, message_id, state, row_revision, item_json FROM voice_history WHERE chat_id = ? ORDER BY history_seq',
       )
-      .iterate(ref.voiceChatId) as Iterable<HistoryRow>) {
+      .all<HistoryRow>(ref.voiceChatId)) {
       bytes += Buffer.byteLength(row.item_json ?? '');
       check(entries.length + 1, bytes);
       entries.push({
@@ -254,67 +255,73 @@ export class VoiceHistoryRepository {
   }
 
   /** Trusted recovery hook, called after T12 terminal closure. Does not complete events or change its outcome. */
-  discardClosedReservations(session: SessionRef): number {
-    return this.database.durable(() =>
-      this.database.db
-        .transaction(() => {
-          const raw = this.database.db
-            .prepare('SELECT record_json FROM voice_sessions WHERE session_id = ?')
-            .get(session.sessionId) as { record_json: string } | undefined;
-          const record = raw && sessionRecordSchema.parse(JSON.parse(raw.record_json));
-          if (
-            !record ||
-            !sameVoiceSession(record.status.session, session) ||
-            !['ended', 'failed'].includes(record.status.state)
-          )
-            throw new VoiceWriteRejected('inactive');
-          return this.database.db
-            .prepare(
-              "UPDATE voice_history SET state = 'discarded', row_revision = row_revision + 1 WHERE session_id = ? AND state = 'reserved'",
+  async discardClosedReservations(session: SessionRef): Promise<number> {
+    return await this.database.durable(
+      async () =>
+        await this.database.db
+          .transaction(async () => {
+            const raw = (await this.database.db
+              .prepare('SELECT record_json FROM voice_sessions WHERE session_id = ?')
+              .get(session.sessionId)) as { record_json: string } | undefined;
+            const record = raw && sessionRecordSchema.parse(JSON.parse(raw.record_json));
+            if (
+              !record ||
+              !sameVoiceSession(record.status.session, session) ||
+              !['ended', 'failed'].includes(record.status.state)
             )
-            .run(session.sessionId).changes;
-        })
-        .immediate(),
+              throw new VoiceWriteRejected('inactive');
+            return (
+              await this.database.db
+                .prepare(
+                  "UPDATE voice_history SET state = 'discarded', row_revision = row_revision + 1 WHERE session_id = ? AND state = 'reserved'",
+                )
+                .run(session.sessionId)
+            ).changes;
+          })
+          .immediate(),
     );
   }
 
   /** Startup sweep after T12 recover(), including terminal sessions no longer held by the current owner. */
-  discardTerminalReservations(): number {
-    return this.database.durable(() =>
-      this.database.db
-        .transaction(
-          () =>
-            this.database.db
-              .prepare(
-                `UPDATE voice_history
+  async discardTerminalReservations(): Promise<number> {
+    return await this.database.durable(
+      async () =>
+        await this.database.db
+          .transaction(
+            async () =>
+              (
+                await this.database.db
+                  .prepare(
+                    `UPDATE voice_history
         SET state = 'discarded', row_revision = row_revision + 1
         WHERE state = 'reserved' AND session_id IN (
           SELECT session_id FROM voice_sessions WHERE json_extract(record_json, '$.status.state') IN ('ended', 'failed')
         )`,
-              )
-              .run().changes,
-        )
-        .immediate(),
+                  )
+                  .run()
+              ).changes,
+          )
+          .immediate(),
     );
   }
 
-  handoffs(ref: VoiceChatRef) {
-    this.assertLocalChat(ref);
-    const rows = this.database.db
+  async handoffs(ref: VoiceChatRef) {
+    await this.assertLocalChat(ref);
+    const rows = await this.database.db
       .prepare(
         `SELECT v.item_json FROM voice_handoff_history h
          JOIN voice_history v ON v.chat_id = h.chat_id AND v.history_seq = h.history_seq
          WHERE h.chat_id = ? AND v.state = 'final' ORDER BY h.history_seq DESC`,
       )
-      .iterate(ref.voiceChatId) as Iterable<{ item_json: string }>;
+      .all<{ item_json: string }>(ref.voiceChatId);
     return Array.from(rows, ({ item_json }) => HistoryItemSchema.parse(JSON.parse(item_json)));
   }
 
-  captionPresentation(ref: VoiceChatRef, messageIds: readonly string[]) {
-    this.assertLocalChat(ref);
+  async captionPresentation(ref: VoiceChatRef, messageIds: readonly string[]) {
+    await this.assertLocalChat(ref);
     if (!messageIds.length) return [];
     const placeholders = messageIds.map(() => '?').join(',');
-    return this.database.db
+    return await this.database.db
       .prepare(
         `
       SELECT h.message_id AS messageId, h.session_id AS sessionId,
@@ -329,23 +336,23 @@ export class VoiceHistoryRepository {
       .all(ref.voiceChatId, ...messageIds);
   }
 
-  hasHandoff(ref: VoiceChatRef, requestId: string): boolean {
-    this.assertLocalChat(ref);
+  async hasHandoff(ref: VoiceChatRef, requestId: string): Promise<boolean> {
+    await this.assertLocalChat(ref);
     return Boolean(
-      this.database.db
+      await this.database.db
         .prepare('SELECT 1 FROM voice_handoff_history WHERE chat_id = ? AND request_id = ?')
         .get(ref.voiceChatId, requestId),
     );
   }
 
   /** T17 calls on its intake transaction. Safe presentation only; operational payload remains in its ledger. */
-  appendHandoff(connection: Database.Database, authority: VoicePluginAuthority, input: unknown) {
+  async appendHandoff(connection: AsyncSqlite, authority: VoicePluginAuthority, input: unknown) {
     const accepted = handoffSchema.parse(input);
     const { voiceChatId } = authority.session.voiceChatRef;
-    this.guard.assertTransaction(connection);
-    const prior = connection
+    this.guard.assertConnection(connection);
+    const prior = (await connection
       .prepare('SELECT history_seq, accepted_json FROM voice_handoff_history WHERE chat_id = ? AND request_id = ?')
-      .get(voiceChatId, accepted.handoff.requestId) as { history_seq: number; accepted_json: string } | undefined;
+      .get(voiceChatId, accepted.handoff.requestId)) as { history_seq: number; accepted_json: string } | undefined;
     const binding = {
       surfaceId: authority.surfaceId,
       request: {
@@ -355,13 +362,13 @@ export class VoiceHistoryRepository {
         fixedConfigHash: authority.fixedConfigHash,
       },
     };
-    this.guard.assertAllowed(connection, binding);
+    await this.guard.assertAllowed(connection, binding);
     if (prior) {
       if (prior.accepted_json !== canonicalVoiceJson(accepted)) throw new VoiceRecordConflict('ID_CONFLICT');
-      const row = this.row(connection, voiceChatId, prior.history_seq);
+      const row = await this.row(connection, voiceChatId, prior.history_seq);
       return { messageId: row.message_id, historySeq: row.history_seq };
     }
-    const receipt = this.reserve(connection, authority.session);
+    const receipt = await this.reserve(connection, authority.session);
     const item = HistoryItemSchema.parse({
       id: receipt.messageId,
       sourceEntryId: receipt.messageId,
@@ -370,77 +377,77 @@ export class VoiceHistoryRepository {
       ...accepted,
       timestamp: new Date(this.guard.now()).toISOString(),
     });
-    this.guard.assertAllowed(connection, binding);
-    connection
+    await this.guard.assertAllowed(connection, binding);
+    await connection
       .prepare("UPDATE voice_history SET state = 'final', item_json = ? WHERE chat_id = ? AND history_seq = ?")
       .run(JSON.stringify(item), voiceChatId, receipt.historySeq);
-    this.guard.assertAllowed(connection, binding);
-    connection
+    await this.guard.assertAllowed(connection, binding);
+    await connection
       .prepare('INSERT INTO voice_handoff_history VALUES (?, ?, ?, ?, 0)')
       .run(voiceChatId, accepted.handoff.requestId, receipt.historySeq, canonicalVoiceJson(accepted));
     return receipt;
   }
 
   /** Trusted delivery-proof update only: T17 owns monotonic delivery transitions, this enforces revision CAS. */
-  updateHandoffStatus(
-    connection: Database.Database,
+  async updateHandoffStatus(
+    connection: AsyncSqlite,
     ref: VoiceChatRef,
     requestId: string,
     expectedRevision: number,
     status: unknown,
-  ): number {
-    this.guard.assertTransaction(connection);
-    this.assertLocalChat(ref);
+  ): Promise<number> {
+    this.guard.assertConnection(connection);
+    await this.assertLocalChat(ref);
     const value = handoffSchema.shape.handoff.shape.status.parse(status);
-    const row = connection
+    const row = (await connection
       .prepare('SELECT history_seq, status_revision FROM voice_handoff_history WHERE chat_id = ? AND request_id = ?')
-      .get(ref.voiceChatId, requestId) as { history_seq: number; status_revision: number } | undefined;
+      .get(ref.voiceChatId, requestId)) as { history_seq: number; status_revision: number } | undefined;
     if (!row) throw new VoiceRecordConflict('INPUT_NOT_FOUND');
     if (row.status_revision !== expectedRevision)
       throw new VoiceRecordConflict('REVISION_CONFLICT', row.status_revision);
-    const history = this.row(connection, ref.voiceChatId, row.history_seq);
+    const history = await this.row(connection, ref.voiceChatId, row.history_seq);
     if (!history.item_json) throw new Error('Missing handoff presentation.');
     const item = HistoryItemSchema.parse(JSON.parse(history.item_json));
     if (!item.handoff) throw new Error('Missing handoff presentation.');
     if (item.handoff.status === value) return row.status_revision;
     const next = nextVoiceCounter(row.status_revision);
     item.handoff.status = value;
-    connection
+    await connection
       .prepare('UPDATE voice_history SET item_json = ?, row_revision = ? WHERE chat_id = ? AND history_seq = ?')
       .run(JSON.stringify(item), nextVoiceCounter(history.row_revision), ref.voiceChatId, row.history_seq);
-    connection
+    await connection
       .prepare('UPDATE voice_handoff_history SET status_revision = ? WHERE chat_id = ? AND request_id = ?')
       .run(next, ref.voiceChatId, requestId);
     return next;
   }
 
-  private reserve(connection: Database.Database, session: SessionRef) {
-    this.guard.assertTransaction(connection);
-    const historySeq = nextVoiceCounter(this.positions(connection, session).reservedThroughSeq);
+  private async reserve(connection: AsyncSqlite, session: SessionRef) {
+    this.guard.assertConnection(connection);
+    const historySeq = nextVoiceCounter((await this.positions(connection, session)).reservedThroughSeq);
     const messageId = `voice:${historySeq}`;
     // The globally unique storage identity includes the chat; public IDs are stable within the chat source.
     const storageId = `${session.voiceChatRef.voiceChatId}:${messageId}`;
-    connection
+    await connection
       .prepare("INSERT INTO voice_history VALUES (?, ?, ?, ?, 'reserved', 0, NULL)")
       .run(session.voiceChatRef.voiceChatId, historySeq, storageId, session.sessionId);
     return { historySeq, messageId: storageId };
   }
 
-  private row(connection: Database.Database, chatId: string, seq: number): HistoryRow {
-    const row = connection
+  private async row(connection: AsyncSqlite, chatId: string, seq: number): Promise<HistoryRow> {
+    const row = (await connection
       .prepare('SELECT * FROM voice_history WHERE chat_id = ? AND history_seq = ?')
-      .get(chatId, seq) as HistoryRow | undefined;
+      .get(chatId, seq)) as HistoryRow | undefined;
     if (!row) throw new Error('Missing reserved history position.');
     return row;
   }
 
-  private assertLocalChat(ref: VoiceChatRef): void {
+  private async assertLocalChat(ref: VoiceChatRef): Promise<void> {
     if (
-      !this.database.db
+      !(await this.database.db
         .prepare(
           'SELECT 1 FROM voice_chats c, instance_identity i WHERE c.id = ? AND i.singleton = 1 AND i.instance_id = ?',
         )
-        .get(ref.voiceChatId, ref.instanceId)
+        .get(ref.voiceChatId, ref.instanceId))
     )
       throw new VoiceWriteRejected('stale');
   }

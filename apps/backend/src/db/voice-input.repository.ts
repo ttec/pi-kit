@@ -33,23 +33,23 @@ export class VoiceInputRepository {
     private readonly history: VoiceHistoryRepository,
   ) {}
 
-  submit(authority: VoicePluginAuthority, input: unknown) {
+  async submit(authority: VoicePluginAuthority, input: unknown) {
     const request = VoiceSubmitTextParamsSchema.parse(input);
-    return this.write(() => {
+    return await this.write(async () => {
       const binding = {
         surfaceId: authority.surfaceId,
         request: { category: 'newInput' as const, session: authority.session, surfaceId: authority.surfaceId },
       };
-      this.guard.assertAllowed(this.database.db, binding);
-      const prior = this.get(authority, request.inputId);
+      await this.guard.assertAllowed(this.database.db, binding);
+      const prior = await this.get(authority, request.inputId);
       if (prior) {
         if (prior.text !== request.text) throw new VoiceRecordConflict('ID_CONFLICT');
         return this.receipt(prior);
       }
-      this.guard.assertAllowed(this.database.db, binding);
-      const message = this.history.appendInput(this.database.db, authority, request.text);
-      this.guard.assertAllowed(this.database.db, binding);
-      this.database.db
+      await this.guard.assertAllowed(this.database.db, binding);
+      const message = await this.history.appendInput(this.database.db, authority, request.text);
+      await this.guard.assertAllowed(this.database.db, binding);
+      await this.database.db
         .prepare("INSERT INTO voice_inputs VALUES (?, ?, ?, ?, ?, ?, 'stored', NULL)")
         .run(
           authority.session.voiceChatRef.voiceChatId,
@@ -64,16 +64,16 @@ export class VoiceInputRepository {
   }
 
   /** Commit before invoking the adapter. An unknown/applied input can never be automatically claimed again. */
-  claimApplication(authority: VoicePluginAuthority, inputId: string) {
+  async claimApplication(authority: VoicePluginAuthority, inputId: string) {
     z.uuid().parse(inputId);
-    return this.write(() => {
+    return await this.write(async () => {
       const binding = this.appliedAuthority(authority, inputId);
-      this.guard.assertAllowed(this.database.db, binding);
-      const row = this.required(authority, inputId);
+      await this.guard.assertAllowed(this.database.db, binding);
+      const row = await this.required(authority, inputId);
       if (row.status !== 'stored' || row.session_id !== authority.session.sessionId)
         return { claimed: false, ...this.receipt(row) };
-      this.guard.assertAllowed(this.database.db, binding);
-      this.database.db
+      await this.guard.assertAllowed(this.database.db, binding);
+      await this.database.db
         .prepare(
           "UPDATE voice_inputs SET status = 'unknown', attempt_session_id = ? WHERE chat_id = ? AND input_id = ?",
         )
@@ -82,58 +82,58 @@ export class VoiceInputRepository {
     });
   }
 
-  applied(authority: VoicePluginAuthority, input: unknown, event?: VoicePluginSessionEvent) {
+  async applied(authority: VoicePluginAuthority, input: unknown, event?: VoicePluginSessionEvent) {
     const request = appliedSchema.parse(input);
-    return this.write(() => {
+    return await this.write(async () => {
       const binding = this.appliedAuthority(authority, request.inputId);
-      this.guard.assertAllowed(this.database.db, binding);
-      const row = this.required(authority, request.inputId);
+      await this.guard.assertAllowed(this.database.db, binding);
+      const row = await this.required(authority, request.inputId);
       if (
         row.message_id !== request.messageId ||
         row.attempt_session_id !== authority.session.sessionId ||
         row.status === 'stored'
       )
         throw new VoiceRecordConflict('ID_CONFLICT');
-      this.guard.assertAllowed(this.database.db, binding);
-      this.database.db
+      await this.guard.assertAllowed(this.database.db, binding);
+      await this.database.db
         .prepare("UPDATE voice_inputs SET status = 'applied' WHERE chat_id = ? AND input_id = ?")
         .run(authority.session.voiceChatRef.voiceChatId, request.inputId);
       if (event) {
-        this.guard.assertAllowed(this.database.db, binding);
-        completeVoiceEvent(this.database.db, authority.session, event, 'inputApplied', request);
+        await this.guard.assertAllowed(this.database.db, binding);
+        await completeVoiceEvent(this.database.db, authority.session, event, 'inputApplied', request);
       }
       return this.receipt({ ...row, status: 'applied' });
     });
   }
 
   /** Restricted runtime reconstruction data, never a model-history source or permission to replay work. */
-  forResume(input: VoiceChatRef, afterHistorySeq = 0, limit = 100) {
+  async forResume(input: VoiceChatRef, afterHistorySeq = 0, limit = 100) {
     const ref = VoiceChatRefSchema.parse(input);
     VoiceRevisionSchema.parse(afterHistorySeq);
     z.number().int().min(1).max(100).parse(limit);
     if (
-      !this.database.db
+      !(await this.database.db
         .prepare(
           'SELECT 1 FROM instance_identity i, voice_chats c WHERE i.singleton = 1 AND i.instance_id = ? AND c.id = ?',
         )
-        .get(ref.instanceId, ref.voiceChatId)
+        .get(ref.instanceId, ref.voiceChatId))
     )
       throw new VoiceRecordConflict('INPUT_NOT_FOUND');
     return (
-      this.database.db
+      (await this.database.db
         .prepare('SELECT * FROM voice_inputs WHERE chat_id = ? AND history_seq > ? ORDER BY history_seq LIMIT ?')
-        .all(ref.voiceChatId, afterHistorySeq, limit) as InputRow[]
+        .all(ref.voiceChatId, afterHistorySeq, limit)) as InputRow[]
     ).map((row) => ({ ...this.receipt(row), text: row.text }));
   }
 
-  unconfirmedMessages(ref: VoiceChatRef, messageIds: readonly string[]): ReadonlySet<string> {
+  async unconfirmedMessages(ref: VoiceChatRef, messageIds: readonly string[]): Promise<ReadonlySet<string>> {
     if (!messageIds.length) return new Set<string>();
     const placeholders = messageIds.map(() => '?').join(',');
-    const rows = this.database.db
+    const rows = (await this.database.db
       .prepare(
         `SELECT message_id FROM voice_inputs WHERE chat_id = ? AND message_id IN (${placeholders}) AND status <> 'applied'`,
       )
-      .all(ref.voiceChatId, ...messageIds) as { message_id: string }[];
+      .all(ref.voiceChatId, ...messageIds)) as { message_id: string }[];
     return new Set(rows.map(({ message_id }) => message_id));
   }
 
@@ -149,13 +149,13 @@ export class VoiceInputRepository {
       },
     };
   }
-  private get(authority: VoicePluginAuthority, inputId: string): InputRow | undefined {
-    return this.database.db
+  private async get(authority: VoicePluginAuthority, inputId: string): Promise<InputRow | undefined> {
+    return (await this.database.db
       .prepare('SELECT * FROM voice_inputs WHERE chat_id = ? AND input_id = ?')
-      .get(authority.session.voiceChatRef.voiceChatId, inputId) as InputRow | undefined;
+      .get(authority.session.voiceChatRef.voiceChatId, inputId)) as InputRow | undefined;
   }
-  private required(authority: VoicePluginAuthority, inputId: string): InputRow {
-    const row = this.get(authority, inputId);
+  private async required(authority: VoicePluginAuthority, inputId: string): Promise<InputRow> {
+    const row = await this.get(authority, inputId);
     if (!row) throw new VoiceRecordConflict('INPUT_NOT_FOUND');
     return row;
   }
@@ -167,7 +167,7 @@ export class VoiceInputRepository {
       inputStatus: row.status,
     });
   }
-  private write<T>(operation: () => T): T {
-    return this.database.durable(() => this.database.db.transaction(operation).immediate());
+  private async write<T>(operation: () => Promise<T>): Promise<T> {
+    return await this.database.durable(async () => await this.database.db.transaction(operation).immediate());
   }
 }

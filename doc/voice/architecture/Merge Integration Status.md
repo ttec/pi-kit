@@ -549,3 +549,33 @@ SecretsService constructor call in the new fixture; both were corrected before
 this passing run (one case, no unhandled errors). Backend type diagnostics were
 collected once; synchronous older Voice tests and later repository/lifecycle
 callers still require their owning MS3 port. No integrated readiness is claimed.
+
+## MS3.3 — Async conversation/session persistence and event journal
+
+Ported Voice session, history, inputs, checkpoints, receipt readers, assignment
+and Work-event repositories to awaited AsyncSqlite queries and transaction bodies.
+History iteration now uses awaited rows. Completion/current-access/assignment
+callbacks await their actual work; event receipt mutations share one transaction.
+The cached history cursor key reads now await storage too. The old native
+inTransaction assertion is replaced by a connection-identity check; transaction
+ownership is provided by the existing AsyncSqlite caller scope.
+
+Work events read MS1's work_delivery_observations sender binding rather than the
+retired sender-intent proof journal. Removed the obsolete register-availability
+call and retired-target proof-table lookups; ordinary authenticated exact-target
+access checks remain. Legacy SQL tables/rows/migrations are preserved as history.
+Takeover, ending admission and heartbeat deadlines remain because existing live
+surfaces need orderly audio replacement, final transcript/checkpoint completion
+and sidecar-disconnect timeouts; they provide no Work delivery guarantee. No new
+mutex, ownership framework or automatic recovery/replay was added.
+
+One combined real-DB sequence passed: input/checkpoint saved, Work result bound to
+the actual MS1 request and accepted/decided/presented using async access callbacks,
+old partial transcript followed by recovery and delayed final rejection, new
+session generation, old audio/state/event access rejection, and saved history and
+checkpoint still readable. The fixture exposed an unawaited abstract receipt read
+in recovery; all four receipt-port calls now await before completing their scope.
+Focused type diagnostics exposed two cached cursor reads, the obsolete iterator
+and callback literal typing; those were fixed. Full backend diagnostics still
+contain unported Voice callers/tests and later-sprint merge work. The next step
+ports those callers; this checkpoint does not claim full integrated readiness.

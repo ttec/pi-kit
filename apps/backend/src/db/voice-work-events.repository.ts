@@ -20,9 +20,9 @@ export interface VoiceWorkEventAccess {
   /** Omit only for an explicitly resumed thread under its newly checked owner. */
   origin?: SessionRef;
   /** Global source/session authority. Failure is fatal even for an empty inbox. */
-  assertCurrent(): void;
+  assertCurrent(): void | Promise<void>;
   /** False only when the exact target is known to be retired or inaccessible. */
-  canReadTarget(threadRef: TrackedWorkRunRef['threadRef']): boolean;
+  canReadTarget(threadRef: TrackedWorkRunRef['threadRef']): boolean | Promise<boolean>;
   /** Must affirm current voice ownership and access to the exact work target. */
   assertAccess: WorkGuard<ReceiverScope>;
 }
@@ -85,7 +85,7 @@ export class VoiceWorkEventsRepository {
   ) {}
 
   /** Commit before notifying subscribers, including when no voice runtime is active. */
-  append(input: TrackedWorkResult): VoiceWorkEvent {
+  async append(input: TrackedWorkResult): Promise<VoiceWorkEvent> {
     const parsed = resultSchema.parse(input);
     const key = workJson([
       parsed.requestId,
@@ -94,50 +94,57 @@ export class VoiceWorkEventsRepository {
       parsed.status,
       parsed.status === 'inputNeeded' ? parsed.questions.map(({ interruptId }) => interruptId).sort() : [],
     ]);
-    return this.database.durable(() =>
-      this.database.db
-        .transaction(() => {
-          this.prune();
-          const existing = this.database.db
-            .prepare('SELECT * FROM voice_work_events WHERE identity_json = ?')
-            .get(key) as EventRow | undefined;
-          if (existing) return this.view(existing);
-          const result = this.safeResult(parsed);
-          const resultJson = workJson(result);
-          if (Buffer.byteLength(resultJson, 'utf8') > maxEventBytes)
-            throw new Error('Work event exceeds its byte limit.');
-          const questions =
-            result.status === 'inputNeeded'
-              ? result.questions.map(({ interruptId }) => ({ questionId: randomUUID(), interruptId }))
-              : [];
-          // Deterministic even when an old event has expired from retention.
-          const hash = createHash('sha256').update(key).digest();
-          hash[6] = (hash[6] & 15) | 80;
-          hash[8] = (hash[8] & 63) | 128;
-          const hex = hash.subarray(0, 16).toString('hex');
-          const eventId = [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join(
-            '-',
-          );
-          this.database.db
-            .prepare(
-              'INSERT INTO voice_work_events(event_id, request_id, run_id, identity_json, result_json, questions_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-            )
-            .run(eventId, result.requestId, result.runId, key, resultJson, workJson(questions), Date.now());
-          this.prune();
-          return this.view(
-            this.database.db.prepare('SELECT * FROM voice_work_events WHERE event_id = ?').get(eventId) as EventRow,
-          );
-        })
-        .immediate(),
+    return await this.database.durable(
+      async () =>
+        await this.database.db
+          .transaction(async () => {
+            await this.prune();
+            const existing = (await this.database.db
+              .prepare('SELECT * FROM voice_work_events WHERE identity_json = ?')
+              .get(key)) as EventRow | undefined;
+            if (existing) return this.view(existing);
+            const result = this.safeResult(parsed);
+            const resultJson = workJson(result);
+            if (Buffer.byteLength(resultJson, 'utf8') > maxEventBytes)
+              throw new Error('Work event exceeds its byte limit.');
+            const questions =
+              result.status === 'inputNeeded'
+                ? result.questions.map(({ interruptId }) => ({ questionId: randomUUID(), interruptId }))
+                : [];
+            // Deterministic even when an old event has expired from retention.
+            const hash = createHash('sha256').update(key).digest();
+            hash[6] = (hash[6] & 15) | 80;
+            hash[8] = (hash[8] & 63) | 128;
+            const hex = hash.subarray(0, 16).toString('hex');
+            const eventId = [
+              hex.slice(0, 8),
+              hex.slice(8, 12),
+              hex.slice(12, 16),
+              hex.slice(16, 20),
+              hex.slice(20),
+            ].join('-');
+            await this.database.db
+              .prepare(
+                'INSERT INTO voice_work_events(event_id, request_id, run_id, identity_json, result_json, questions_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+              )
+              .run(eventId, result.requestId, result.runId, key, resultJson, workJson(questions), Date.now());
+            await this.prune();
+            return this.view(
+              (await this.database.db
+                .prepare('SELECT * FROM voice_work_events WHERE event_id = ?')
+                .get(eventId)) as EventRow,
+            );
+          })
+          .immediate(),
     );
   }
 
   /** Unpresented events are oldest first, including already interpreted events. */
-  list(
+  async list(
     access: VoiceWorkEventAccess,
     options: { afterSequence?: number; pendingOnly?: boolean; limit?: number } = {},
-  ): VoiceWorkEvent[] {
-    this.assertCurrent(access);
+  ): Promise<VoiceWorkEvent[]> {
+    await this.assertCurrent(access);
     const source = workJson(VoiceChatRefSchema.parse(access.source));
     const after = z
       .number()
@@ -151,19 +158,19 @@ export class VoiceWorkEventsRepository {
       .min(1)
       .max(64)
       .parse(options.limit ?? 20);
-    const rows = this.database.db
+    const rows = (await this.database.db
       .prepare(
         `SELECT e.*, r.accepted_at, r.decision_json, r.presented_at FROM voice_work_events e
-         JOIN work_sender_intents s ON s.request_id = e.request_id
+         JOIN work_delivery_observations s ON s.request_id = e.request_id
          LEFT JOIN voice_work_event_receipts r ON r.event_id = e.event_id AND r.source_json = ?
-         WHERE s.voice_chat_ref_json = ? AND e.sequence > ? AND e.created_at >= ?
+         WHERE json_extract(s.sender_json, '$.authority.session.voiceChatRef') = ? AND e.sequence > ? AND e.created_at >= ?
          ${options.pendingOnly ? 'AND r.presented_at IS NULL' : ''}
          ORDER BY e.sequence ${options.pendingOnly ? 'ASC' : 'DESC'} LIMIT ?`,
       )
-      .all(source, source, after, Date.now() - retentionMs, maxEvents) as EventRow[];
+      .all(source, source, after, Date.now() - retentionMs, maxEvents)) as EventRow[];
     const events: VoiceWorkEvent[] = [];
     for (const row of rows) {
-      if (!this.authorized(access, row)) continue;
+      if (!(await this.authorized(access, row))) continue;
       events.push(this.view(row));
       if (events.length === limit) break;
     }
@@ -171,16 +178,16 @@ export class VoiceWorkEventsRepository {
   }
 
   /** Acceptance means retained by the profile, never proof that audio was heard. */
-  accept(access: VoiceWorkEventAccess, eventId: string): boolean {
-    return this.mark(access, eventId, { acceptedAt: Date.now() });
+  async accept(access: VoiceWorkEventAccess, eventId: string): Promise<boolean> {
+    return await this.mark(access, eventId, { acceptedAt: Date.now() });
   }
 
   /** Provider context/audio submission accepted. This never proves that audio was heard. */
-  presented(access: VoiceWorkEventAccess, eventId: string): boolean {
-    return this.mark(access, eventId, { presentedAt: Date.now() });
+  async presented(access: VoiceWorkEventAccess, eventId: string): Promise<boolean> {
+    return await this.mark(access, eventId, { presentedAt: Date.now() });
   }
 
-  decide(access: VoiceWorkEventAccess, eventId: string, decision: VoiceWorkEventDecision): boolean {
+  async decide(access: VoiceWorkEventAccess, eventId: string, decision: VoiceWorkEventDecision): Promise<boolean> {
     const parsed = z
       .object({
         relevance: z.enum(['quiet', 'important']),
@@ -188,25 +195,28 @@ export class VoiceWorkEventsRepository {
       })
       .strict()
       .parse(decision);
-    return this.mark(access, eventId, {
+    return await this.mark(access, eventId, {
       decision: { ...parsed, ...(parsed.speech ? { speech: this.text(parsed.speech, 1000) } : {}) },
     });
   }
 
   /** This mapping only identifies the question. Resume must still check the currently pending dialog. */
-  question(access: VoiceWorkEventAccess, questionId: string): (TrackedWorkRunRef & TrackedWorkQuestion) | undefined {
-    this.assertCurrent(access);
+  async question(
+    access: VoiceWorkEventAccess,
+    questionId: string,
+  ): Promise<(TrackedWorkRunRef & TrackedWorkQuestion) | undefined> {
+    await this.assertCurrent(access);
     z.uuid().parse(questionId);
     const source = workJson(VoiceChatRefSchema.parse(access.source));
-    const row = this.database.db
+    const row = (await this.database.db
       .prepare(
-        `SELECT e.* FROM voice_work_events e JOIN work_sender_intents s ON s.request_id = e.request_id
-         WHERE s.voice_chat_ref_json = ? AND e.created_at >= ? AND EXISTS (
+        `SELECT e.* FROM voice_work_events e JOIN work_delivery_observations s ON s.request_id = e.request_id
+         WHERE json_extract(s.sender_json, '$.authority.session.voiceChatRef') = ? AND e.created_at >= ? AND EXISTS (
            SELECT 1 FROM json_each(e.questions_json) q WHERE json_extract(q.value, '$.questionId') = ?
          ) LIMIT 1`,
       )
-      .get(source, Date.now() - retentionMs, questionId) as EventRow | undefined;
-    if (!row || !this.authorized(access, row)) return undefined;
+      .get(source, Date.now() - retentionMs, questionId)) as EventRow | undefined;
+    if (!row || !(await this.authorized(access, row))) return undefined;
     const event = this.view(row);
     const mapping = event.questions.find((item) => item.questionId === questionId);
     if (!mapping || event.result.status !== 'inputNeeded') return undefined;
@@ -222,22 +232,22 @@ export class VoiceWorkEventsRepository {
   }
 
   /** The thirteenth active question lets the host reject an incomplete twelve-question view. */
-  activeQuestions(
+  async activeQuestions(
     access: VoiceWorkEventAccess,
     isPending: (ref: TrackedWorkRunRef, interruptId: string) => boolean,
     limit = 13,
-  ): (TrackedWorkRunRef & TrackedWorkQuestion & { questionId: string })[] {
-    this.assertCurrent(access);
+  ): Promise<(TrackedWorkRunRef & TrackedWorkQuestion & { questionId: string })[]> {
+    await this.assertCurrent(access);
     z.number().int().min(1).max(13).parse(limit);
     const source = workJson(VoiceChatRefSchema.parse(access.source));
-    const rows = this.database.db
+    const rows = (await this.database.db
       .prepare(
-        `SELECT e.* FROM voice_work_events e JOIN work_sender_intents s ON s.request_id = e.request_id
-       WHERE s.voice_chat_ref_json = ? AND e.created_at >= ?
+        `SELECT e.* FROM voice_work_events e JOIN work_delivery_observations s ON s.request_id = e.request_id
+       WHERE json_extract(s.sender_json, '$.authority.session.voiceChatRef') = ? AND e.created_at >= ?
          AND json_extract(e.result_json, '$.status') = 'inputNeeded'
        ORDER BY e.sequence ASC LIMIT ?`,
       )
-      .all(source, Date.now() - retentionMs, maxEvents) as EventRow[];
+      .all(source, Date.now() - retentionMs, maxEvents)) as EventRow[];
     const candidates: (TrackedWorkRunRef & TrackedWorkQuestion & { questionId: string })[] = [];
     for (const row of rows) {
       const result = resultSchema.parse(JSON.parse(row.result_json));
@@ -252,10 +262,10 @@ export class VoiceWorkEventsRepository {
           })
           .map(({ interruptId }) => interruptId),
       );
-      if (!pending.size || !this.targetReadable(access, result)) continue;
+      if (!pending.size || !(await this.targetReadable(access, result))) continue;
       // Missing sender proof must not make an otherwise active question vanish
       // and make an ambiguous user answer appear unique.
-      if (!this.authorized(access, row)) throw new Error('Work question authority is unavailable.');
+      if (!(await this.authorized(access, row))) throw new Error('Work question authority is unavailable.');
       const event = this.view(row);
       if (event.result.status !== 'inputNeeded') continue;
       if ([...pending].some((interruptId) => !event.questions.some((item) => item.interruptId === interruptId))) {
@@ -272,93 +282,88 @@ export class VoiceWorkEventsRepository {
     return candidates;
   }
 
-  private mark(
+  private async mark(
     access: VoiceWorkEventAccess,
     eventId: string,
     update: { acceptedAt?: number; presentedAt?: number; decision?: VoiceWorkEventDecision },
-  ): boolean {
-    this.assertCurrent(access);
-    z.uuid().parse(eventId);
-    const source = workJson(VoiceChatRefSchema.parse(access.source));
-    const row = this.database.db
-      .prepare('SELECT * FROM voice_work_events WHERE event_id = ? AND created_at >= ?')
-      .get(eventId, Date.now() - retentionMs) as EventRow | undefined;
-    if (!row) return false;
-    let consistent = true;
-    const authorized = this.authorized(access, row, () => {
-      const previous = this.database.db
-        .prepare('SELECT decision_json FROM voice_work_event_receipts WHERE event_id = ? AND source_json = ?')
-        .get(eventId, source) as { decision_json: string | null } | undefined;
-      if (update.presentedAt !== undefined && !previous?.decision_json) {
-        consistent = false;
-        return;
-      }
-      if (update.decision && previous?.decision_json && previous.decision_json !== workJson(update.decision)) {
-        consistent = false;
-        return;
-      }
+  ): Promise<boolean> {
+    return this.database.durable(() =>
       this.database.db
-        .prepare(
-          `INSERT INTO voice_work_event_receipts(event_id, source_json, accepted_at, decision_json, presented_at) VALUES (?, ?, ?, ?, ?)
+        .transaction(async () => {
+          await this.assertCurrent(access);
+          z.uuid().parse(eventId);
+          const source = workJson(VoiceChatRefSchema.parse(access.source));
+          const row = (await this.database.db
+            .prepare('SELECT * FROM voice_work_events WHERE event_id = ? AND created_at >= ?')
+            .get(eventId, Date.now() - retentionMs)) as EventRow | undefined;
+          if (!row) return false;
+          let consistent = true;
+          const authorized = await this.authorized(access, row, async () => {
+            const previous = (await this.database.db
+              .prepare('SELECT decision_json FROM voice_work_event_receipts WHERE event_id = ? AND source_json = ?')
+              .get(eventId, source)) as { decision_json: string | null } | undefined;
+            if (update.presentedAt !== undefined && !previous?.decision_json) {
+              consistent = false;
+              return;
+            }
+            if (update.decision && previous?.decision_json && previous.decision_json !== workJson(update.decision)) {
+              consistent = false;
+              return;
+            }
+            await this.database.db
+              .prepare(
+                `INSERT INTO voice_work_event_receipts(event_id, source_json, accepted_at, decision_json, presented_at) VALUES (?, ?, ?, ?, ?)
          ON CONFLICT(event_id, source_json) DO UPDATE SET
            accepted_at = COALESCE(voice_work_event_receipts.accepted_at, excluded.accepted_at),
            decision_json = COALESCE(voice_work_event_receipts.decision_json, excluded.decision_json),
            presented_at = COALESCE(voice_work_event_receipts.presented_at, excluded.presented_at)`,
-        )
-        .run(
-          eventId,
-          source,
-          update.acceptedAt ?? null,
-          update.decision ? workJson(update.decision) : null,
-          update.presentedAt ?? null,
-        );
-    });
-    return authorized && consistent;
-  }
-
-  private authorized(access: VoiceWorkEventAccess, row: EventRow, consume?: () => void): boolean {
-    this.assertCurrent(access);
-    const result = JSON.parse(row.result_json) as TrackedWorkResult;
-    if (!this.targetReadable(access, result)) return false;
-    return !!this.deliveries.readVoiceSender(
-      access.source,
-      result.requestId,
-      (scope) => {
-        access.assertCurrent();
-        if (workJson(scope.threadRef) !== workJson(result.threadRef)) throw new Error('Work target changed.');
-        assertWorkGuard(access.assertAccess, scope);
-        consume?.();
-        return true;
-      },
-      access.origin,
+              )
+              .run(
+                eventId,
+                source,
+                update.acceptedAt ?? null,
+                update.decision ? workJson(update.decision) : null,
+                update.presentedAt ?? null,
+              );
+          });
+          return authorized && consistent;
+        })
+        .immediate(),
     );
   }
 
-  private targetReadable(access: VoiceWorkEventAccess, result: TrackedWorkRunRef): boolean {
-    const eligible = access.canReadTarget(structuredClone(result.threadRef));
-    if (eligible === false) return false;
-    if (eligible !== true) throw new Error('Work target eligibility is unknown.');
-    const retired = this.database.db
-      .prepare(
-        `SELECT 1 FROM work_delivery_retired_targets WHERE owner_instance_id = ? AND thread_id = ?
-       UNION ALL SELECT 1 FROM work_deliveries
-       WHERE request_id = ? AND owner_instance_id = ? AND thread_id = ? AND tombstone = 1 LIMIT 1`,
-      )
-      .get(
-        result.threadRef.instanceId,
-        result.threadRef.threadId,
-        result.requestId,
-        result.threadRef.instanceId,
-        result.threadRef.threadId,
-      );
-    return !retired;
+  private async authorized(
+    access: VoiceWorkEventAccess,
+    row: EventRow,
+    consume?: () => void | Promise<void>,
+  ): Promise<boolean> {
+    await this.assertCurrent(access);
+    const result = JSON.parse(row.result_json) as TrackedWorkResult;
+    if (!(await this.targetReadable(access, result))) return false;
+    return !!(await this.deliveries.readVoiceSender(
+      access.source,
+      result.requestId,
+      async (scope) => {
+        await access.assertCurrent();
+        if (workJson(scope.threadRef) !== workJson(result.threadRef)) throw new Error('Work target changed.');
+        await assertWorkGuard(access.assertAccess, scope);
+        await access.assertCurrent();
+        await consume?.();
+        return true as const;
+      },
+      access.origin,
+    ));
   }
 
-  private assertCurrent(access: VoiceWorkEventAccess): void {
-    access.assertCurrent();
-    // Unknown register/continuity failures stay fatal even when every event
-    // happens to target a deleted project.
-    this.deliveries.assertAvailable();
+  private async targetReadable(access: VoiceWorkEventAccess, result: TrackedWorkRunRef): Promise<boolean> {
+    const eligible = await access.canReadTarget(structuredClone(result.threadRef));
+    if (eligible === false) return false;
+    if (eligible !== true) throw new Error('Work target eligibility is unknown.');
+    return true;
+  }
+
+  private async assertCurrent(access: VoiceWorkEventAccess): Promise<void> {
+    await access.assertCurrent();
   }
 
   private view(row: EventRow): VoiceWorkEvent {
@@ -400,9 +405,9 @@ export class VoiceWorkEventsRepository {
     return redact(value, this.redaction.extraPatterns()).slice(0, length);
   }
 
-  private prune(): void {
-    this.database.db.prepare('DELETE FROM voice_work_events WHERE created_at < ?').run(Date.now() - retentionMs);
-    this.database.db.exec(
+  private async prune(): Promise<void> {
+    await this.database.db.prepare('DELETE FROM voice_work_events WHERE created_at < ?').run(Date.now() - retentionMs);
+    await this.database.db.exec(
       `DELETE FROM voice_work_events WHERE sequence NOT IN
        (SELECT sequence FROM voice_work_events ORDER BY sequence DESC LIMIT ${maxEvents});
        DELETE FROM voice_work_events WHERE sequence IN (

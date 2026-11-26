@@ -29,78 +29,80 @@ export class VoiceWorkAssignmentsRepository {
     private readonly guard: VoiceSessionWriteGuard,
   ) {}
 
-  list(source: VoiceChatRef): VoiceWorkAssignment[] {
+  async list(source: VoiceChatRef): Promise<VoiceWorkAssignment[]> {
     return (
-      this.database.db
+      (await this.database.db
         .prepare(
           `SELECT presentation_json, use_kind, action_kind, action_at, is_current
            FROM voice_work_assignments WHERE chat_id = ?
            ORDER BY is_current DESC, action_at DESC, target_instance_id, target_thread_id`,
         )
-        .all(source.voiceChatId) as AssignmentRow[]
+        .all(source.voiceChatId)) as AssignmentRow[]
     ).map(assignment);
   }
 
-  current(source: VoiceChatRef): VoiceWorkAssignment | undefined {
-    const row = this.database.db
+  async current(source: VoiceChatRef): Promise<VoiceWorkAssignment | undefined> {
+    const row = (await this.database.db
       .prepare(
         `SELECT presentation_json, use_kind, action_kind, action_at, is_current
        FROM voice_work_assignments WHERE chat_id = ? AND is_current = 1`,
       )
-      .get(source.voiceChatId) as AssignmentRow | undefined;
+      .get(source.voiceChatId)) as AssignmentRow | undefined;
     return row && assignment(row);
   }
 
-  selectionRevision(source: VoiceChatRef): number | undefined {
-    const row = this.database.db
+  async selectionRevision(source: VoiceChatRef): Promise<number | undefined> {
+    const row = (await this.database.db
       .prepare('SELECT selection_revision FROM voice_work_assignments WHERE chat_id = ? AND is_current = 1')
-      .get(source.voiceChatId) as { selection_revision: number } | undefined;
+      .get(source.voiceChatId)) as { selection_revision: number } | undefined;
     return row?.selection_revision;
   }
 
-  record(
+  async record(
     authority: VoicePluginAuthority,
     chat: WorkChat,
     action: 'select' | 'read',
-    assertCurrent: () => void,
-    recorded?: () => void,
-  ): void {
+    assertCurrent: () => void | Promise<void>,
+    recorded?: () => void | Promise<void>,
+  ): Promise<void> {
     const { db } = this.database;
     const source = authority.session.voiceChatRef.voiceChatId;
     const { instanceId, threadId } = chat.chatRef;
     const select = action === 'select';
-    this.database.durable(() =>
-      db
-        .transaction(() => {
-          assertCurrent();
-          const { session, surfaceId, pluginId, fixedConfigHash } = authority;
-          this.guard.assertAllowed(db, {
-            request: { category: 'newWork', session, pluginId, fixedConfigHash },
-            surfaceId,
-          });
-          const actionAt = this.guard.now();
-          const validated = VoiceWorkAssignmentSchema.parse({
-            chat,
-            use: select ? 'selected' : 'read',
-            lastSuccessfulAction: { kind: action, at: new Date(actionAt).toISOString() },
-            isCurrent: select,
-          });
-          const revision = select
-            ? (
-                db
-                  .prepare(
-                    'SELECT COALESCE(MAX(selection_revision), 0) + 1 AS revision FROM voice_work_assignments WHERE chat_id = ?',
-                  )
-                  .get(source) as { revision: number }
-              ).revision
-            : 0;
-          if (select) {
-            db.prepare('UPDATE voice_work_assignments SET is_current = 0 WHERE chat_id = ? AND is_current = 1').run(
-              source,
-            );
-          }
-          db.prepare(
-            `INSERT INTO voice_work_assignments (
+    await this.database.durable(
+      async () =>
+        await db
+          .transaction(async () => {
+            await assertCurrent();
+            const { session, surfaceId, pluginId, fixedConfigHash } = authority;
+            await this.guard.assertAllowed(db, {
+              request: { category: 'newWork', session, pluginId, fixedConfigHash },
+              surfaceId,
+            });
+            const actionAt = this.guard.now();
+            const validated = VoiceWorkAssignmentSchema.parse({
+              chat,
+              use: select ? 'selected' : 'read',
+              lastSuccessfulAction: { kind: action, at: new Date(actionAt).toISOString() },
+              isCurrent: select,
+            });
+            const revision = select
+              ? (
+                  (await db
+                    .prepare(
+                      'SELECT COALESCE(MAX(selection_revision), 0) + 1 AS revision FROM voice_work_assignments WHERE chat_id = ?',
+                    )
+                    .get(source)) as { revision: number }
+                ).revision
+              : 0;
+            if (select) {
+              await db
+                .prepare('UPDATE voice_work_assignments SET is_current = 0 WHERE chat_id = ? AND is_current = 1')
+                .run(source);
+            }
+            await db
+              .prepare(
+                `INSERT INTO voice_work_assignments (
              chat_id, target_instance_id, target_thread_id, presentation_json, use_kind, action_kind, action_at, is_current, selection_revision
            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(chat_id, target_instance_id, target_thread_id) DO UPDATE SET
@@ -110,20 +112,21 @@ export class VoiceWorkAssignmentsRepository {
              action_at = MAX(voice_work_assignments.action_at, excluded.action_at),
              is_current = MAX(voice_work_assignments.is_current, excluded.is_current),
              selection_revision = MAX(voice_work_assignments.selection_revision, excluded.selection_revision)`,
-          ).run(
-            source,
-            instanceId,
-            threadId,
-            JSON.stringify(validated.chat),
-            validated.use,
-            action,
-            actionAt,
-            Number(select),
-            revision,
-          );
-          recorded?.();
-        })
-        .immediate(),
+              )
+              .run(
+                source,
+                instanceId,
+                threadId,
+                JSON.stringify(validated.chat),
+                validated.use,
+                action,
+                actionAt,
+                Number(select),
+                revision,
+              );
+            await recorded?.();
+          })
+          .immediate(),
     );
   }
 }

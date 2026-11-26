@@ -5,7 +5,7 @@ import {
   type SessionRef,
   type VoicePluginSessionEvent,
 } from '@pi-kit/protocol';
-import type Database from 'better-sqlite3-multiple-ciphers';
+import type { AsyncSqlite } from './async-sqlite';
 
 export class VoiceRecordConflict extends Error {
   constructor(
@@ -41,13 +41,13 @@ export function eventFingerprint(event: VoicePluginSessionEvent): string {
 }
 
 /** Internal completion participates in the operation transaction; observation never implies completion. */
-export function completeVoiceEvent(
-  connection: Database.Database,
+export async function completeVoiceEvent(
+  connection: AsyncSqlite,
   session: SessionRef,
   event: VoicePluginSessionEvent,
   type: VoicePluginSessionEvent['type'],
   payload: unknown,
-): void {
+): Promise<void> {
   const parsed = VoicePluginSessionEventSchema.parse(event);
   if (
     !sameVoiceSession(parsed.session, session) ||
@@ -55,7 +55,7 @@ export function completeVoiceEvent(
     canonicalVoiceJson(parsed.payload) !== canonicalVoiceJson(payload)
   )
     throw new VoiceRecordConflict('ID_CONFLICT');
-  const result = connection
+  const result = await connection
     .prepare(
       'UPDATE voice_received_events SET completed = 1 WHERE session_id = ? AND seq = ? AND event_id = ? AND fingerprint = ?',
     )
