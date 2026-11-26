@@ -318,3 +318,30 @@ now include explicit normalized expectations.
 
 This is a partial contract commit. Backend SDK fences and old consumers remain
 until the following MS1 steps; no runnable application or full build is claimed.
+
+## MS1.2 — Ordinary request bindings and handoff observations
+
+Replaced the strict delivery register/service with one small AsyncSqlite table
+and an ordinary handoff coordinator. The new table retains exact original input,
+actor, source and optional Voice sender binding; it does not migrate old proof
+rows. Old request IDs are refused for new admission. Startup converts unfinished
+queue/intake observations to unknown and never drains or replays saved requests.
+A repeat only observes; an explicit resend uses the retained ID/text/destination.
+The runtime remains responsible for ordinary thread exclusion and sandbox rules.
+
+Removed the strict retry issuer, prepared-artifact/proof transitions and their
+retired guarantee tests/fixtures. Historical SQL migrations, old rows and witness
+files remain untouched. Witness startup remains MS2; existing Voice history/event
+repositories still require the planned MS3 async port. No synchronous SDK closure
+is converted into an unawaited database authorization.
+
+Verification: five controlled service/repository tests passed using the actual
+AsyncSqlite native connection and the new migration in memory. They cover exact
+identity/source, status-only repeats, actor/target/text conflicts, unknown outcomes
+and explicit resend, restart without dispatch, stale observations, legacy IDs and
+known missing-target failure. A malformed test-only stale-observation fixture was
+corrected before the passing run. The five C-D boundary tests were also rerun
+successfully after MS1.1's vector normalization changes.
+
+This remains a partial integration commit: callers, SDK wrappers and profile
+transport are wired in subsequent MS1 steps. No complete application build claimed.

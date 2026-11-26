@@ -1,15 +1,5 @@
 import { createHash } from 'node:crypto';
-import {
-  PiToolContentSchema,
-  QueueKindSchema,
-  SessionRefSchema,
-  VoiceThreadRefSchema,
-  WorkRequestIdSchema,
-  WorkDeliveryIntakeSchema,
-  type PreparedWorkIntent,
-  type WorkIntakeEnvelope,
-  type WorkRetryBinding,
-} from '@pi-kit/protocol';
+import { WorkDeliveryIntakeSchema, VoiceThreadRefSchema, type WorkIntakeEnvelope } from '@pi-kit/protocol';
 import { z } from 'zod';
 import { canonicalVoiceJson } from './voice-conversation-records';
 
@@ -17,83 +7,30 @@ export class WorkDeliveryRejected extends Error {
   constructor(
     readonly code:
       | 'ID_CONFLICT'
-      | 'REVISION_CONFLICT'
-      | 'REGISTER_UNAVAILABLE'
       | 'NOT_FOUND'
+      | 'REGISTER_UNAVAILABLE'
       | 'UNSAFE_ATTEMPT'
-      | 'UNCONFIRMED_RETRY'
-      | 'TOMBSTONED'
       | 'SHUTTING_DOWN'
       | 'CONTINUATION_CANCELLED',
   ) {
     super(code);
   }
 }
-
-/** Host-only consent. The issuer must load originalIntake from durable sender authority, never echo caller input. */
-export type WorkRetryConsent =
-  | { mode: 'received'; binding: WorkRetryBinding }
-  | { mode: 'absent'; binding: WorkRetryBinding; originalIntake: WorkIntakeEnvelope };
-
 export interface ReceiverScope {
   readonly actor: string;
   readonly requestId: string;
   readonly threadRef: WorkIntakeEnvelope['threadRef'];
 }
-
-export type WorkGuard<S> = (scope: Readonly<S>) => true;
-export interface VerifiedOriginal {
-  readonly intake: WorkIntakeEnvelope;
-  readonly assertOriginal: WorkGuard<ReceiverScope & { originalIntake: WorkIntakeEnvelope }>;
+export type WorkGuard<S> = (scope: Readonly<S>) => true | Promise<true>;
+export async function assertWorkGuard<S>(guard: WorkGuard<S>, scope: S): Promise<void> {
+  if ((await guard(structuredClone(scope))) !== true) throw new WorkDeliveryRejected('REGISTER_UNAVAILABLE');
 }
-export type RetryScope = ReceiverScope & { binding: WorkRetryBinding };
-export type PendingProofScope = RetryScope & {
-  mode: 'received' | 'absent';
-  originalIntake: WorkIntakeEnvelope;
-  deadline: number;
-};
-
-export const receiverScopeSchema = z.strictObject({
-  actor: z.string().min(1),
-  requestId: WorkRequestIdSchema,
-  threadRef: VoiceThreadRefSchema,
-});
-
-/** Read-only host guards must affirm synchronously. They receive a detached snapshot of the exact checked scope. */
-export function assertWorkGuard<S>(guard: WorkGuard<S>, scope: S): void {
-  let result: unknown;
-  try {
-    result = guard(structuredClone(scope));
-    if (result === true) return;
-  } catch (error) {
-    result = error;
-  }
-  // Observe rejected promises and thenables without allowing their result to authorize the transaction.
-  if ((typeof result === 'object' && result !== null) || typeof result === 'function') {
-    void new Promise<unknown>((resolve) => resolve(result)).catch(() => undefined);
-  }
-  throw new WorkDeliveryRejected('REGISTER_UNAVAILABLE');
-}
-
-const images = z.array(PiToolContentSchema.shape.images.unwrap().element.strict());
-const options = z.strictObject({ delivery: QueueKindSchema });
-export const workIntakeSchema = WorkDeliveryIntakeSchema;
-export const workArtifactSchema = z.strictObject({ text: z.string(), images, options });
 export const workOriginalSchema = z.strictObject({
   callerId: z.string().min(1),
   selectedTarget: z.union([z.literal('current'), VoiceThreadRefSchema]),
 });
 export type WorkOriginal = z.infer<typeof workOriginalSchema>;
-
-export const workSenderSchema = z.strictObject({
-  original: workOriginalSchema,
-  authority: z.strictObject({
-    session: SessionRefSchema,
-    surfaceId: z.string().min(1),
-    pluginId: z.string().min(1),
-    fixedConfigHash: z.string().min(1),
-  }),
-});
+const workIntakeSchema = WorkDeliveryIntakeSchema;
 
 /** Reject non-JSON host values instead of silently discarding fields during canonical encoding. */
 export function workJson(value: unknown): string {
@@ -133,10 +70,3 @@ export function parseWorkIntake(input: unknown): WorkIntakeEnvelope {
   return workIntakeSchema.parse(input);
 }
 export const workHash = (canonical: string): string => createHash('sha256').update(canonical).digest('hex');
-
-export function prepareWorkIntent(intake: WorkIntakeEnvelope, artifact: unknown): PreparedWorkIntent {
-  workJson(artifact);
-  const parsed = workArtifactSchema.parse(artifact);
-  if (parsed.options.delivery !== intake.options.delivery) throw new WorkDeliveryRejected('ID_CONFLICT');
-  return { intake, intakeHash: workHash(workJson(intake)), artifact: parsed, artifactHash: workHash(workJson(parsed)) };
-}
