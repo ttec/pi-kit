@@ -757,3 +757,62 @@ backup restoration; no stronger guarantee was added. The coordinator-owned Merge
 Sprint Plan and existing Python caches remain excluded. Regular local commits use
 the documented hook bypass because the Git shell cannot locate pnpm; explicit
 focused verification is recorded above. No push, release or installed app replacement.
+
+## MS5 — Regenerated integrated API and frontend baseline
+
+Regenerated OpenAPI, the complete shared client SDK and the remote route allowlist
+from the integrated backend with scripts/api-openapi.mjs. Generated fragments were
+not merged or edited manually. Nest preview scans modules without instantiating
+providers or opening a profile/database/keychain/listener; no actual application
+profile was opened or migrated. The saved-status description now calls its result
+a delivery observation. Generated remote routes retire queue/tracked,
+work-delivery/confirmation and work-delivery/retry, and expose the implemented
+explicit work-delivery/resend. Generated Voice schemas reflect C-D/C-L v2 without
+the retired SDK proof, strict retry and witness fields.
+
+The local dependency installation had coding-agent metadata but lacked its
+JavaScript and declaration entries. Frozen-lockfile install reported up to date
+without repairing it. Restored the exact pi-coding-agent 1.6.0 archive and its
+missing nested highlight.js 10.7.3; both archive integrities match pnpm-lock.yaml.
+No package version, manifest, lockfile or patch changed. Coding-agent has no
+configured patch; all seven configured main dependency patches remain untouched.
+A real SDK import succeeds with createAgentSession under Node 24.22.3. Initial
+compiler checks inherited shell Node 22.18.0; subsequent generation and final
+frontend compilation use the available Node 24 runtime.
+
+Verification:
+
+- Production backend TypeScript compilation passed with zero diagnostics after
+  exact dependency repair: tmp/merge-integration/ms5-backend-types.txt.
+- Renderer Angular compilation passed with zero errors and four existing template
+  warnings in tool-list/local-model-settings/local-runtime-wizard. Its earlier
+  missing Voice exports are resolved by generation, with no frontend source fix.
+  Evidence: tmp/merge-integration/ms5-renderer-final-types.txt.
+- Standard backend Nx build completed eleven prerequisites but failed with 860
+  diagnostics, all in older spec/fixture files using synchronous storage APIs.
+  No production source diagnostics. Largest groups: conversation repository 205,
+  session repository 179, plugin-config 164, live service 130, Work events repo 62.
+  Full log and per-file breakdown: ms5-openapi-build.txt and
+  ms5-build-diagnostics.json in the same temporary evidence directory.
+- For generation only, the repository backend executor bundled the static exporter
+  with duplicate typecheck/dependencies skipped, using the separate successful
+  production check. No source configuration or tests were disabled. This does not
+  establish standard backend or Windows build success.
+- Repository generation and --check --skip-build passed. The check regenerated
+  and compared YAML, routes and every SDK file in a temporary directory. Evidence:
+  ms5-api-generation.txt and ms5-api-consistency.txt. No unmerged entries or scoped
+  whitespace errors remain. Owner verification is proportionate to this generated
+  integration; no new independent review was requested or performed.
+
+Existing Room/Voice frontend wiring is retained. Icons, translations, dependency
+patches and lockfile are unchanged, so earlier scoped checks remain valid without
+repetition. Shared auth/access/cancellation and persisted compatibility contracts
+remain for concrete consumers. Old rows, migrations, witness files, profile data,
+stash cf4aa72, coordinator-owned plan edits and Python caches remain untouched.
+
+MS6 must inspect/apply saved fixes first, then adapt old synchronous fixtures to
+final async APIs before another standard build or Windows package attempt. Keep
+meaningful session/worktree compatibility assertions; remove tests only for
+proven retired guarantees. The previously blocked real-SDK queue tests were not
+rerun here. Manual navigation/audio checks and Windows packaging remain open.
+No readiness, audio quality, push, release or installed-app replacement is claimed.

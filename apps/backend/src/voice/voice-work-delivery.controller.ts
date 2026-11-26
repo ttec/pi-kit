@@ -83,7 +83,7 @@ export class VoiceWorkDeliveryController {
   @Post('saved-status')
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')
-  @ApiOperation({ summary: 'Read an original work receipt from its saved local voice chat' })
+  @ApiOperation({ summary: 'Read a work delivery observation from its saved local voice chat' })
   @Responds(GetDeliveryStatusReplySchema)
   savedStatus(
     @Req() request: Request,

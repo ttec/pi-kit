@@ -4,6 +4,10 @@ export type ClientOptions = {
     baseUrl: string;
 };
 
+export type Schema0 = string | number | boolean | null | Array<Schema0> | {
+    [key: string]: Schema0;
+};
+
 export type A2aAgent = {
     id: string;
     name: string;
@@ -279,6 +283,8 @@ export type ChangesList = {
     files: Array<ChangedFile>;
     note?: string;
 };
+
+export type ChatRef = WorkChatRef | SavedVoiceChatRef;
 
 export type CliInstallResult = {
     path: string;
@@ -593,6 +599,22 @@ export type CreateThread = {
     local?: NewLocal;
 };
 
+export type CreateWorkChatReply = {
+    v: 1;
+    callId: string;
+    ok: true;
+    result: CreateWorkChatResult;
+} | {
+    v: 1;
+    callId: string;
+    ok: false;
+    error: VoiceContextFreeError;
+};
+
+export type CreateWorkChatResult = {
+    threadRef: VoiceThreadRef;
+};
+
 export type CredentialStorage = {
     enabled: boolean;
 };
@@ -600,6 +622,32 @@ export type CredentialStorage = {
 export type DeleteSkill = {
     mtime: number;
 };
+
+export type DeliveryResult = {
+    requestId: WorkRequestId;
+    threadRef: VoiceThreadRef;
+    deliveryRevision: number;
+    status: 'queued';
+} | {
+    requestId: WorkRequestId;
+    threadRef: VoiceThreadRef;
+    deliveryRevision: number;
+    status: 'submitted';
+} | {
+    requestId: WorkRequestId;
+    threadRef: VoiceThreadRef;
+    deliveryRevision: number;
+    status: 'failed';
+    reason: 'REJECTED' | 'TARGET_UNAVAILABLE' | 'CANCELLED_BEFORE_DELIVERY';
+} | {
+    requestId: WorkRequestId;
+    threadRef: VoiceThreadRef;
+    deliveryRevision: number;
+    status: 'unknown';
+    reason: 'AWAITING_DISPATCH' | 'REPLY_LOST' | 'INTERRUPTED' | 'OUTCOME_UNAVAILABLE';
+};
+
+export type DeliveryStatus = 'queued' | 'visible' | 'failed' | 'unknown';
 
 export type Diagnostics = {
     backend: {
@@ -754,6 +802,59 @@ export type FileNode = {
     missing?: boolean;
 };
 
+export type FindChatsCall = {
+    v: 1;
+    callId: string;
+    op: 'findChats';
+    params: FindChatsParams;
+};
+
+export type FindChatsParams = {
+    query?: string;
+    instanceId?: string;
+    projectRef?: VoiceRoutingProjectRef;
+    type?: 'work' | 'voice';
+    scope?: 'project' | 'allProjects';
+    cursor?: VoiceCursor;
+};
+
+export type FindChatsReply = {
+    v: 1;
+    callId: string;
+    ok: true;
+    result: VoiceChatsPage;
+} | {
+    v: 1;
+    callId: string;
+    ok: false;
+    error: VoiceContextFreeError;
+};
+
+export type FindProjectsCall = {
+    v: 1;
+    callId: string;
+    op: 'findProjects';
+    params: FindProjectsParams;
+};
+
+export type FindProjectsParams = {
+    instanceId?: string;
+    query?: string;
+    cursor?: VoiceCursor;
+};
+
+export type FindProjectsReply = {
+    v: 1;
+    callId: string;
+    ok: true;
+    result: VoiceProjectsPage;
+} | {
+    v: 1;
+    callId: string;
+    ok: false;
+    error: VoiceContextFreeError;
+};
+
 export type ForkThread = {
     cwd?: string;
     entryId?: string;
@@ -778,6 +879,141 @@ export type FsRename = {
     to: string;
 };
 
+export type GetChatCapabilitiesCall = {
+    v: 1;
+    callId: string;
+    op: 'getChatCapabilities';
+    params: {
+        [key: string]: never;
+    };
+};
+
+export type GetChatCapabilitiesReply = {
+    v: 1;
+    callId: string;
+    ok: true;
+    result: VoiceCapabilities;
+} | {
+    v: 1;
+    callId: string;
+    ok: false;
+    error: VoiceContextFreeError;
+};
+
+export type GetChatHistoryCall = {
+    v: 1;
+    callId: string;
+    op: 'getChatHistory';
+    params: GetHistoryParams;
+};
+
+export type GetChatHistoryReply = {
+    v: 1;
+    callId: string;
+    ok: true;
+    result: HistoryPage;
+} | {
+    v: 1;
+    callId: string;
+    ok: false;
+    error: VoiceContextFreeError;
+};
+
+export type GetChatStatusCall = {
+    v: 1;
+    callId: string;
+    op: 'getChatStatus';
+    params: GetChatStatusParams;
+};
+
+export type GetChatStatusParams = {
+    chatRef: ChatRef;
+};
+
+export type GetChatStatusReply = {
+    v: 1;
+    callId: string;
+    ok: true;
+    result: GetChatStatusResult;
+} | {
+    v: 1;
+    callId: string;
+    ok: false;
+    error: VoiceContextFreeError;
+};
+
+export type GetChatStatusResult = {
+    chatRef: WorkChatRef;
+    status: VoiceWorkChatStatus;
+} | {
+    chatRef: SavedVoiceChatRef;
+    status: VoiceSavedChatStatus;
+};
+
+export type GetDeliveryStatusCall = {
+    v: 2;
+    callId: string;
+    op: 'getDeliveryStatus';
+    params: GetDeliveryStatusParams;
+};
+
+export type GetDeliveryStatusParams = {
+    requestId: WorkRequestId;
+    threadRef: VoiceThreadRef;
+};
+
+export type GetDeliveryStatusReply = {
+    v: 2;
+    callId: string;
+    ok: true;
+    result: GetDeliveryStatusResult;
+} | {
+    v: 2;
+    callId: string;
+    ok: false;
+    error: VoiceContextFreeError;
+};
+
+export type GetDeliveryStatusResult = {
+    found: true;
+    delivery: DeliveryResult;
+} | {
+    found: false;
+    requestId: WorkRequestId;
+    threadRef: VoiceThreadRef;
+};
+
+export type GetHistoryParams = {
+    chatRef: ChatRef;
+    selection: HistorySelection;
+    cursor?: VoiceCursor;
+};
+
+export type GetStoredToolOutputCall = {
+    v: 1;
+    callId: string;
+    op: 'getStoredToolOutput';
+    params: GetToolOutputParams;
+};
+
+export type GetStoredToolOutputReply = {
+    v: 1;
+    callId: string;
+    ok: true;
+    result: ToolOutputPage;
+} | {
+    v: 1;
+    callId: string;
+    ok: false;
+    error: VoiceContextFreeError;
+};
+
+export type GetToolOutputParams = {
+    chatRef: ChatRef;
+    entryId: VoiceId;
+    cursor?: VoiceCursor;
+};
+
 export type GitInitResult = {
     git: boolean;
 };
@@ -791,6 +1027,61 @@ export type Health = {
         enabled: boolean;
         reason?: string;
     };
+};
+
+export type HistoryItem = {
+    id: VoiceId;
+    sourceEntryId: VoiceId;
+    type: 'message' | 'agent_report' | 'visible_note' | 'handoff';
+    role: 'user' | 'assistant' | 'system';
+    text: string;
+    timestamp?: VoiceDateTimeOutput;
+    hasNonText?: true;
+    agent?: {
+        id: VoiceId;
+        name?: string;
+    };
+    handoff?: {
+        requestId: string;
+        threadRef: VoiceThreadRef;
+        status: DeliveryStatus;
+    };
+    toolOutputs?: Array<{
+        entryId: VoiceId;
+        toolName: string;
+        isError: boolean;
+        storedTruncated: boolean;
+    }>;
+};
+
+export type HistoryPage = {
+    chatRef: ChatRef;
+    snapshotId: VoiceId;
+    nextCursor?: VoiceCursor;
+    items: Array<HistoryItem>;
+};
+
+export type HistoryRange = {
+    kind: 'time';
+    from?: VoiceDateTimeInput;
+    to?: VoiceDateTimeInput;
+} | {
+    kind: 'messages';
+    from?: VoiceId;
+    to?: VoiceId;
+};
+
+export type HistorySelection = {
+    kind: 'all';
+} | {
+    kind: 'latest';
+    count: number;
+} | {
+    kind: 'range';
+    range: HistoryRange;
+} | {
+    kind: 'backward';
+    before?: VoiceId;
 };
 
 export type HunkLabelEntry = {
@@ -923,6 +1214,87 @@ export type LearnedVerification = {
     at?: number;
     summary?: string;
     stale: boolean;
+};
+
+export type ListInstancesCall = {
+    v: 1;
+    callId: string;
+    op: 'listInstances';
+    params: ListInstancesParams;
+};
+
+export type ListInstancesParams = {
+    cursor?: VoiceCursor;
+};
+
+export type ListInstancesReply = {
+    v: 1;
+    callId: string;
+    ok: true;
+    result: VoiceInstancesPage;
+} | {
+    v: 1;
+    callId: string;
+    ok: false;
+    error: VoiceContextFreeError;
+};
+
+export type ListWorkingChatsCall = {
+    v: 1;
+    callId: string;
+    op: 'listWorkingChats';
+    params: ListWorkingChatsParams;
+};
+
+export type ListWorkingChatsParams = {
+    filter: 'visible' | 'inactive' | 'all';
+    sourceVoiceChatRef?: VoiceChatRef;
+    cursor?: VoiceCursor;
+};
+
+export type ListWorkingChatsReply = {
+    v: 1;
+    callId: string;
+    ok: true;
+    result: VoiceAssignmentsPage;
+} | {
+    v: 1;
+    callId: string;
+    ok: false;
+    error: VoiceContextFreeError;
+};
+
+export type ListWorkModelsCall = {
+    v: 1;
+    callId: string;
+    op: 'listWorkModels';
+    params: ListWorkModelsParams;
+};
+
+export type ListWorkModelsParams = {
+    projectRef: VoiceRoutingProjectRef;
+    query?: string;
+};
+
+export type ListWorkModelsReply = {
+    v: 1;
+    callId: string;
+    ok: true;
+    result: ListWorkModelsResult;
+} | {
+    v: 1;
+    callId: string;
+    ok: false;
+    error: VoiceContextFreeError;
+};
+
+export type ListWorkModelsResult = {
+    projectRef: VoiceRoutingProjectRef;
+    models: Array<{
+        model: VoiceWorkModelRef;
+        name: string;
+        thinkingLevels: Array<'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'>;
+    }>;
 };
 
 export type LiteLlmConnect = {
@@ -2186,6 +2558,11 @@ export type ProjectGit = {
     hasRemote: boolean;
 };
 
+export type ProjectRef = {
+    instanceId: string;
+    cwd: string;
+};
+
 export type ProjectScores = {
     cwd: string;
     scored: number;
@@ -2255,6 +2632,7 @@ export type PutReviewComments = {
 export type QueueSnapshot = {
     steering: Array<string>;
     followUp: Array<string>;
+    editingBlocked?: true;
 };
 
 export type QueueTarget = {
@@ -2871,6 +3249,12 @@ export type RoomWorkerCandidate = {
 
 export type RoomWorkerCandidateList = Array<RoomWorkerCandidate>;
 
+export type SavedVoiceChatRef = {
+    instanceId: string;
+    voiceChatId: string;
+    type: 'voice';
+};
+
 export type SaveLearnedSkill = {
     text: string;
 };
@@ -2897,6 +3281,46 @@ export type ScratchFolder = {
     path: string;
 };
 
+export type SearchChatHistoryCall = {
+    v: 1;
+    callId: string;
+    op: 'searchChatHistory';
+    params: SearchHistoryParams;
+};
+
+export type SearchChatHistoryReply = {
+    v: 1;
+    callId: string;
+    ok: true;
+    result: SearchPage;
+} | {
+    v: 1;
+    callId: string;
+    ok: false;
+    error: VoiceContextFreeError;
+};
+
+export type SearchHistoryParams = {
+    chatRef: ChatRef;
+    query: string;
+    range?: HistoryRange;
+    before?: number;
+    after?: number;
+    cursor?: VoiceCursor;
+};
+
+export type SearchPage = {
+    chatRef: ChatRef;
+    snapshotId: VoiceId;
+    nextCursor?: VoiceCursor;
+    items: Array<HistoryItem>;
+    hits: Array<{
+        id: VoiceId;
+        beforeIds: Array<VoiceId>;
+        afterIds: Array<VoiceId>;
+    }>;
+};
+
 export type SecretsProtection = {
     disk: DiskEncryption;
 };
@@ -2918,6 +3342,32 @@ export type SecretsStatus = {
     unattended?: boolean;
 };
 
+export type SendChatMessageCall = {
+    v: 2;
+    callId: string;
+    op: 'sendChatMessage';
+    params: SendChatMessageParams;
+};
+
+export type SendChatMessageParams = {
+    target: 'current' | VoiceThreadRef;
+    requestId: WorkRequestId;
+    text: string;
+    delivery?: 'steer' | 'followUp';
+};
+
+export type SendChatMessageReply = {
+    v: 2;
+    callId: string;
+    ok: true;
+    result: DeliveryResult;
+} | {
+    v: 2;
+    callId: string;
+    ok: false;
+    error: VoiceContextFreeError;
+};
+
 export type SessionContext = {
     contextTokens: number | null;
     contextWindow: number | null;
@@ -2934,6 +3384,12 @@ export type SessionContext = {
 export type SessionDiagnostic = {
     level: 'info' | 'warning' | 'error';
     message: string;
+};
+
+export type SessionRef = {
+    voiceChatRef: VoiceChatRef;
+    sessionId: string;
+    generation: number;
 };
 
 export type SessionStats = {
@@ -2968,6 +3424,12 @@ export type SessionStats = {
     diagnostics: Array<SessionDiagnostic>;
 };
 
+export type SessionStatusView = {
+    session: SessionRef;
+    state: 'starting' | 'connected' | 'ending' | 'ended' | 'failed';
+    statusRevision: number;
+};
+
 export type SessionTree = {
     rows: Array<TreeRow>;
     leafId: string | null;
@@ -2979,6 +3441,33 @@ export type SessionTree = {
 
 export type SetComputerUse = {
     enabled: boolean;
+};
+
+export type SetCurrentChatCall = {
+    v: 1;
+    callId: string;
+    op: 'setCurrentChat';
+    params: SetCurrentChatParams;
+};
+
+export type SetCurrentChatParams = {
+    threadRef: VoiceThreadRef;
+};
+
+export type SetCurrentChatReply = {
+    v: 1;
+    callId: string;
+    ok: true;
+    result: SetCurrentChatResult;
+} | {
+    v: 1;
+    callId: string;
+    ok: false;
+    error: VoiceContextFreeError;
+};
+
+export type SetCurrentChatResult = {
+    threadRef: VoiceThreadRef;
 };
 
 export type SetThreadProtection = {
@@ -3483,6 +3972,20 @@ export type ToggleResource = {
     cwd?: string;
 };
 
+export type ToolOutputPage = {
+    chatRef: ChatRef;
+    snapshotId: VoiceId;
+    nextCursor?: VoiceCursor;
+    entryId: VoiceId;
+    toolName: string;
+    isError: boolean;
+    storedTruncated: boolean;
+    text: string;
+    offset: number;
+    nextOffset: number;
+    complete: boolean;
+};
+
 export type TranscribeResult = {
     text: string;
     language: '' | 'en' | 'de' | 'fr' | 'es' | 'it' | 'nl' | 'pl';
@@ -3701,6 +4204,812 @@ export type VerifyPlan = {
     busy: boolean;
 };
 
+export type VoiceAssignmentsPage = {
+    items: Array<VoiceWorkAssignment>;
+    nextCursor?: VoiceCursor;
+};
+
+export type VoiceAudioFormat = {
+    formatVersion: 1;
+    codec: 'pcm16le';
+    sampleRateHz: 24000;
+    channels: 1;
+    captureBlockSamples: 480;
+    playbackMaxSamples: 2400;
+};
+
+export type VoiceAudioGrant = string;
+
+export type VoiceAudioGrantRequest = {
+    session: SessionRef;
+    negotiation: VoiceAudioNegotiation;
+};
+
+export type VoiceAudioGrantResult = {
+    grant: VoiceAudioGrant;
+    endpoint: string;
+    negotiation: VoiceAudioNegotiation;
+    expiresAtMs: number;
+};
+
+export type VoiceAudioInterruptRequest = {
+    session: SessionRef;
+    connectionId: string;
+};
+
+export type VoiceAudioInterruptResult = {
+    streamEpoch: number;
+};
+
+export type VoiceAudioNegotiation = {
+    framingVersion: 1;
+    format: VoiceAudioFormat;
+    directions: 'capture' | 'playback' | 'duplex';
+};
+
+export type VoiceAudioPairRequest = {
+    endpoint: string;
+    processStartId: string;
+};
+
+export type VoiceCapabilities = {
+    ownerInstanceId: string;
+    contracts: Array<{
+        name: 'C-0' | 'C-H' | 'C-P' | 'C-L' | 'C-D' | 'C-A' | 'C-W';
+        version: number;
+        sha256: string;
+    }>;
+    operations: Array<{
+        op: 'getChatCapabilities' | 'listInstances' | 'findInstances' | 'findProjects' | 'findChats' | 'listWorkingChats' | 'setCurrentChat' | 'getChatStatus' | 'getChatHistory' | 'searchChatHistory' | 'getStoredToolOutput' | 'listWorkModels' | 'createWorkChat' | 'sendChatMessage' | 'getDeliveryStatus' | 'startSession' | 'submitText' | 'savePluginState' | 'endSession' | 'finishSession';
+        versions: Array<number>;
+    }>;
+    historySources: Array<'work' | 'voice'>;
+};
+
+export type VoiceCaptionHistory = {
+    items: Array<{
+        messageId: VoiceId;
+        sessionId: string;
+        blockOrder: number;
+        fragmentOrder: number;
+    }>;
+};
+
+export type VoiceCaptionHistoryRequest = {
+    voiceChatRef: VoiceChatRef;
+    messageIds: Array<VoiceId>;
+};
+
+export type VoiceCaptionStream = {
+    session: SessionRef;
+    afterSeq: number;
+};
+
+export type VoiceCaptionStreamEvent = {
+    v: 1;
+    eventId: string;
+    session: SessionRef;
+    seq: number;
+    type: 'captionUpdated';
+    payload: {
+        utteranceId: string;
+        revision: number;
+        text: string;
+        phase: 'partial' | 'final';
+        presentation: {
+            blockOrder: number;
+            fragmentOrder: number;
+        };
+        role: 'user' | 'assistant';
+        stored?: {
+            messageId: VoiceId;
+            historySeq: number;
+        };
+    };
+};
+
+export type VoiceCatalogChat = {
+    pluginId: VoiceId;
+    profileId: VoiceId;
+    configSchemaVersion: number;
+    voiceChatRef: VoiceChatRef;
+    projectRef: ProjectRef;
+    title: VoiceId;
+    status: 'starting' | 'connected' | 'ending' | 'ended' | 'failed' | 'inactive';
+    profileAvailable: boolean;
+    modelMetadata?: {
+        voiceModel?: VoiceId;
+        model: VoiceId;
+        reasoningEffort?: 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh';
+    };
+    nextSessionPolicy: VoicePluginPolicy;
+};
+
+export type VoiceCatalogPage = {
+    chats: Array<VoiceCatalogChat>;
+    profiles: Array<VoiceCatalogProfile>;
+    paired: boolean;
+    next?: string;
+};
+
+export type VoiceCatalogProfile = {
+    pluginId: VoiceId;
+    profileId: VoiceId;
+    configSchemaVersion: number;
+};
+
+export type VoiceCatalogRequest = {
+    after?: string;
+};
+
+export type VoiceChatRef = {
+    instanceId: string;
+    voiceChatId: string;
+};
+
+export type VoiceChatsPage = {
+    items: Array<VoiceWorkChatHit | VoiceSavedChatHit>;
+    nextCursor?: VoiceCursor;
+};
+
+export type VoiceConfigCandidate = {
+    config: VoicePluginConfigCandidate;
+    secretChanges: VoicePluginSecretChanges;
+};
+
+export type VoiceConfigClosed = {
+    closed: true;
+};
+
+export type VoiceConfigHandle = {
+    handle: string;
+};
+
+export type VoiceConfigOpen = {
+    kind: 'create';
+    projectRef: ProjectRef;
+    title: VoiceId;
+    pluginId: VoiceId;
+    profileId: VoiceId;
+    configSchemaVersion: number;
+    uiLanguage: 'en' | 'de';
+    useDefaults: boolean;
+} | {
+    kind: 'edit';
+    voiceChatRef: VoiceChatRef;
+    uiLanguage: 'en' | 'de';
+} | {
+    kind: 'defaults';
+    instanceId: string;
+    pluginId: VoiceId;
+    profileId: VoiceId;
+    configSchemaVersion: number;
+    uiLanguage: 'en' | 'de';
+};
+
+export type VoiceConfigOpened = {
+    handle: string;
+    resourceId: VoiceId;
+    expiresAt: number;
+    init: {
+        pluginId: VoiceId;
+        uiLanguage: 'en' | 'de';
+        configSchemaVersion: number;
+        immutablePaths: Array<string>;
+        secretStatus: VoicePluginSecretStatus;
+        capabilities: Array<'options' | 'secretChanges'>;
+        scope: 'voiceChat';
+        mode: 'create';
+        values: {
+            profileId?: VoiceId;
+            fixedConfig?: {
+                [key in VoiceId]?: Schema0;
+            };
+            mutableConfig?: {
+                [key in VoiceId]?: Schema0;
+            };
+        };
+    } | {
+        pluginId: VoiceId;
+        uiLanguage: 'en' | 'de';
+        configSchemaVersion: number;
+        immutablePaths: Array<string>;
+        secretStatus: VoicePluginSecretStatus;
+        capabilities: Array<'options' | 'secretChanges'>;
+        scope: 'voiceChat';
+        mode: 'edit';
+        expectedRevision: number;
+        values: VoicePluginConfigValues;
+    } | {
+        pluginId: VoiceId;
+        uiLanguage: 'en' | 'de';
+        configSchemaVersion: number;
+        immutablePaths: Array<string>;
+        secretStatus: VoicePluginSecretStatus;
+        capabilities: Array<'options' | 'secretChanges'>;
+        scope: 'pluginDefaults';
+        mode: 'edit';
+        expectedRevision: number;
+        values: {
+            profileId?: VoiceId;
+            fixedConfig?: {
+                [key in VoiceId]?: Schema0;
+            };
+            mutableConfig?: {
+                [key in VoiceId]?: Schema0;
+            };
+        };
+    };
+    completed?: VoiceConfigSaved;
+};
+
+export type VoiceConfigResult = {
+    type: 'saved';
+    payload: {
+        revision: number;
+        canonicalValues: VoicePluginConfigValues;
+        secretStatus: VoicePluginSecretStatus;
+    };
+} | {
+    type: 'validationFailed';
+    payload: {
+        fieldErrors: Array<{
+            path: string;
+            code: string;
+            message: string;
+        }>;
+    };
+} | {
+    type: 'saveFailed';
+    payload: {
+        code: 'UNSUPPORTED_VERSION' | 'INVALID_ARGUMENT' | 'ACCESS_DENIED' | 'NOT_FOUND' | 'WRONG_CHAT_TYPE' | 'UNSUPPORTED_OPTION' | 'ID_CONFLICT' | 'INSTANCE_UNAVAILABLE' | 'PLUGIN_UNAVAILABLE' | 'STORAGE_FAILED' | 'SESSION_STALE' | 'SESSION_CONFLICT' | 'REVISION_CONFLICT' | 'STATE_INCOMPATIBLE' | 'INVALID_RANGE' | 'HISTORY_CORRUPT' | 'HISTORY_LIMIT_EXCEEDED' | 'TOOL_OUTPUT_NOT_AVAILABLE' | 'INVALID_CURSOR' | 'CURSOR_EXPIRED' | 'CURSOR_MISMATCH' | 'HISTORY_CHANGED';
+        message: string;
+    };
+};
+
+export type VoiceConfigSave = {
+    operationId: string;
+    candidate: VoiceConfigCandidate;
+};
+
+export type VoiceConfigSaved = {
+    operationId: string;
+    result: VoiceConfigResult;
+    voiceChatRef?: VoiceChatRef;
+};
+
+export type VoiceContextFreeError = {
+    message: string;
+    recovery: 'none' | 'retryRead' | 'restartHistory' | 'refreshSession' | 'checkDelivery';
+    fieldErrors?: Array<{
+        path: string;
+        code: string;
+        message: string;
+    }>;
+    code: 'UNSUPPORTED_VERSION' | 'INVALID_ARGUMENT' | 'ACCESS_DENIED' | 'NOT_FOUND' | 'WRONG_CHAT_TYPE' | 'UNSUPPORTED_OPTION' | 'ID_CONFLICT' | 'INSTANCE_UNAVAILABLE' | 'PLUGIN_UNAVAILABLE' | 'STORAGE_FAILED' | 'SESSION_STALE' | 'SESSION_CONFLICT' | 'REVISION_CONFLICT' | 'STATE_INCOMPATIBLE' | 'INVALID_RANGE' | 'HISTORY_CORRUPT' | 'HISTORY_LIMIT_EXCEEDED' | 'TOOL_OUTPUT_NOT_AVAILABLE' | 'INVALID_CURSOR' | 'CURSOR_EXPIRED' | 'CURSOR_MISMATCH';
+} | {
+    message: string;
+    recovery: 'restartHistory';
+    fieldErrors?: Array<{
+        path: string;
+        code: string;
+        message: string;
+    }>;
+    code: 'HISTORY_CHANGED';
+};
+
+export type VoiceCursor = string;
+
+export type VoiceDateTimeInput = string;
+
+export type VoiceDateTimeOutput = string;
+
+export type VoiceDebugHistory = {
+    entries: Array<{
+        sessionId: string;
+        turnId: string;
+        source: 'microphone' | 'typed';
+        messageId?: VoiceId;
+        steps: Array<{
+            stage: 'modelCall';
+            call: number;
+            tool: string;
+            json?: string;
+            omitted?: 'invalidJson' | 'tooLarge';
+        } | {
+            stage: 'functionResult';
+            call: number;
+            tool: string;
+            json?: string;
+            omitted?: 'invalidJson' | 'tooLarge';
+        } | {
+            stage: 'selection';
+            decision: 'emitted' | 'declined';
+            tool?: string;
+            modelStage?: 'entry' | 'native' | 'target';
+        } | {
+            stage: 'target';
+            status: 'verified' | 'unresolved' | 'declined';
+            targetRef?: VoiceThreadRef;
+            targetName?: string;
+        } | {
+            stage: 'noDispatch';
+            reason: 'selectorDeclined' | 'selectorUnavailable' | 'noOpenQuestion' | 'staleConfirmation' | 'callSuperseded' | 'finalIneligible' | 'transportUnavailable' | 'invalidArguments' | 'invalidArgumentShape' | 'confirmationMismatch' | 'clarificationMismatch' | 'unboundContinuation' | 'targetModeMismatch' | 'targetPhraseNotInInput' | 'targetOverlapsMessage' | 'targetReferenceMismatch' | 'evidenceNotInInput' | 'messageNotInInput' | 'evidenceOverlapsMessage';
+        } | {
+            stage: 'dispatch';
+            action: string;
+            args: {
+                text?: string;
+                evidence?: string;
+                thread?: string;
+                project?: string;
+                targetRef?: VoiceThreadRef;
+                targetUnresolved?: true;
+                title?: string;
+                reference?: string;
+                branch?: string;
+                answer?: string;
+                choice?: number;
+                clarificationId?: string;
+                pendingId?: string;
+                questionId?: string;
+                placement?: 'local' | 'worktree';
+                activation?: 'activate' | 'ask';
+                disposition?: 'keep' | 'remove';
+                strategy?: 'merge' | 'rebase';
+                activate?: boolean;
+            };
+            targetName?: string;
+        } | {
+            stage: 'reply';
+            status: string;
+            reason?: string;
+            result?: string;
+            json?: string;
+            omitted?: 'invalidJson' | 'tooLarge';
+            targetRef?: VoiceThreadRef;
+            targetName?: string;
+            stages?: {
+                creation: 'done';
+                placement?: 'pending' | 'ready';
+                activation?: 'done' | 'pending' | 'conflict' | 'unavailable';
+                delivery?: 'queued' | 'delivered' | 'unavailable' | 'unknown';
+            };
+        }>;
+    }>;
+};
+
+export type VoiceDebugHistoryRequest = {
+    voiceChatRef: VoiceChatRef;
+    keepSurface?: true;
+};
+
+export type VoiceEndSessionCall = {
+    v: 1;
+    callId: string;
+    op: 'endSession';
+    params: VoiceEndSessionParams;
+};
+
+export type VoiceEndSessionParams = {
+    endId: string;
+    reason: 'hangup' | 'chatSwitch' | 'takeover' | 'inactivity' | 'connectionLost' | 'failure';
+};
+
+export type VoiceEndSessionReply = {
+    v: 1;
+    callId: string;
+    ok: true;
+    result: VoiceEndSessionResult;
+} | {
+    v: 1;
+    callId: string;
+    ok: false;
+    error: VoiceContextFreeError;
+};
+
+export type VoiceEndSessionResult = {
+    endId: string;
+    status: {
+        session: SessionRef;
+        state: 'ending';
+        statusRevision: number;
+    };
+    endingDeadline: VoiceDateTimeOutput;
+} | {
+    endId: string;
+    status: {
+        session: SessionRef;
+        state: 'ended' | 'failed';
+        statusRevision: number;
+    };
+};
+
+export type VoiceId = string;
+
+export type VoiceInstancesPage = {
+    items: Array<VoiceRoutingInstance>;
+    nextCursor?: VoiceCursor;
+};
+
+export type VoiceLiveEnd = {
+    session: SessionRef;
+    call: VoiceEndSessionCall;
+};
+
+export type VoiceLiveHeartbeat = {
+    event: VoiceSessionHeartbeatEvent;
+};
+
+export type VoiceLiveStart = {
+    call: VoiceStartSessionCall;
+};
+
+export type VoiceLiveStatus = {
+    status?: SessionStatusView;
+    workTargetRevision?: string;
+};
+
+export type VoiceLiveStatusRequest = {
+    voiceChatRef: VoiceChatRef;
+};
+
+export type VoiceLiveText = {
+    session: SessionRef;
+    call: VoiceSubmitTextCall;
+};
+
+export type VoicePluginConfigCandidate = {
+    profileId: VoiceId;
+    fixedConfig?: {
+        [key in VoiceId]?: Schema0;
+    };
+    mutableConfig?: {
+        [key in VoiceId]?: Schema0;
+    };
+};
+
+export type VoicePluginConfigValues = {
+    profileId: VoiceId;
+    fixedConfig: {
+        [key in VoiceId]?: Schema0;
+    };
+    mutableConfig: {
+        [key in VoiceId]?: Schema0;
+    };
+};
+
+export type VoicePluginPolicy = {
+    inactivitySeconds: number;
+    countdownSeconds: number;
+};
+
+export type VoicePluginSecretChanges = {
+    [key in VoiceId]?: {
+        action: 'keep';
+    } | {
+        action: 'replace';
+    } | {
+        action: 'clear';
+    };
+};
+
+export type VoicePluginSecretStatus = {
+    [key in VoiceId]?: 'present' | 'missing';
+};
+
+export type VoiceProjectsPage = {
+    items: Array<VoiceRoutingProject>;
+    nextCursor?: VoiceCursor;
+};
+
+export type VoiceRoutingCreate = {
+    source: VoiceChatRef;
+    callId: string;
+    params: {
+        projectRef?: VoiceRoutingProjectRef;
+        title?: string;
+        model?: VoiceWorkModelRef;
+        thinkingLevel?: 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+        requestId: WorkRequestId;
+    };
+};
+
+export type VoiceRoutingInstance = {
+    instanceId: string;
+    name: VoiceRoutingInstanceName;
+};
+
+export type VoiceRoutingInstanceName = string;
+
+export type VoiceRoutingPeerCall = FindProjectsCall | FindChatsCall | GetChatStatusCall | ListWorkModelsCall;
+
+export type VoiceRoutingPeerReply = FindProjectsReply | FindChatsReply | GetChatStatusReply | ListWorkModelsReply;
+
+export type VoiceRoutingProject = {
+    projectRef: VoiceRoutingProjectRef;
+    instanceName: VoiceRoutingInstanceName;
+    name: string;
+};
+
+export type VoiceRoutingProjectRef = {
+    instanceId: string;
+    cwd: string;
+};
+
+export type VoiceRoutingRead = {
+    source: VoiceChatRef;
+    call: ListInstancesCall | FindChatsCall | ListWorkingChatsCall;
+};
+
+export type VoiceRoutingReadReply = ListInstancesReply | FindChatsReply | ListWorkingChatsReply;
+
+export type VoiceRoutingSelect = {
+    session: SessionRef;
+    call: SetCurrentChatCall;
+};
+
+export type VoiceSavedChatHit = {
+    chatRef: SavedVoiceChatRef;
+    status: VoiceSavedChatStatus;
+    projectRef: VoiceRoutingProjectRef;
+    instanceName: VoiceRoutingInstanceName;
+    projectName: string;
+    title: string;
+    summary?: string;
+};
+
+export type VoiceSavedChatStatus = {
+    type: 'voice';
+    state: 'starting' | 'connected' | 'ending' | 'ended' | 'failed' | 'inactive';
+};
+
+export type VoiceSessionHeartbeatEvent = {
+    v: 1;
+    eventId: string;
+    session: SessionRef;
+    seq: number;
+    type: 'heartbeat';
+    payload: {
+        [key: string]: never;
+    };
+};
+
+export type VoiceSidecarPairedConnection = {
+    processStartId: string;
+    endpoint: string;
+    backendConnectionId: string;
+};
+
+export type VoiceSidecarPairingCode = VoiceAudioGrant;
+
+export type VoiceStartSessionCall = {
+    v: 1;
+    callId: string;
+    op: 'startSession';
+    params: VoiceStartSessionParams;
+};
+
+export type VoiceStartSessionParams = {
+    voiceChatRef: VoiceChatRef;
+    startId: string;
+    surfaceId: VoiceId;
+    takeover?: {
+        [key: string]: never;
+    };
+};
+
+export type VoiceStartSessionReply = {
+    v: 1;
+    callId: string;
+    ok: true;
+    result: VoiceStartSessionResult;
+} | {
+    v: 1;
+    callId: string;
+    ok: false;
+    error: {
+        message: string;
+        recovery: 'none' | 'retryRead' | 'restartHistory' | 'refreshSession' | 'checkDelivery';
+        fieldErrors?: Array<{
+            path: string;
+            code: string;
+            message: string;
+        }>;
+        code: 'UNSUPPORTED_VERSION' | 'INVALID_ARGUMENT' | 'ACCESS_DENIED' | 'NOT_FOUND' | 'WRONG_CHAT_TYPE' | 'UNSUPPORTED_OPTION' | 'ID_CONFLICT' | 'INSTANCE_UNAVAILABLE' | 'PLUGIN_UNAVAILABLE' | 'STORAGE_FAILED' | 'SESSION_STALE' | 'REVISION_CONFLICT' | 'STATE_INCOMPATIBLE' | 'INVALID_RANGE' | 'HISTORY_CORRUPT' | 'HISTORY_LIMIT_EXCEEDED' | 'TOOL_OUTPUT_NOT_AVAILABLE' | 'INVALID_CURSOR' | 'CURSOR_EXPIRED' | 'CURSOR_MISMATCH';
+    } | {
+        message: string;
+        recovery: 'restartHistory';
+        fieldErrors?: Array<{
+            path: string;
+            code: string;
+            message: string;
+        }>;
+        code: 'HISTORY_CHANGED';
+    } | {
+        message: string;
+        recovery: 'none' | 'retryRead' | 'restartHistory' | 'refreshSession' | 'checkDelivery';
+        fieldErrors?: Array<{
+            path: string;
+            code: string;
+            message: string;
+        }>;
+        code: 'SESSION_CONFLICT';
+        context: {
+            kind: 'sessionConflict';
+            current: SessionStatusView;
+            takeover?: {
+                token: VoiceTakeoverChallengeToken;
+                expiresAt: VoiceDateTimeOutput;
+            };
+        };
+    };
+};
+
+export type VoiceStartSessionResult = {
+    kind: 'assigned';
+    startId: string;
+    status: SessionStatusView;
+} | {
+    kind: 'reserved';
+    startId: string;
+    status: {
+        session: SessionRef;
+        state: 'ending';
+        statusRevision: number;
+    };
+};
+
+export type VoiceSubmitTextCall = {
+    v: 1;
+    callId: string;
+    op: 'submitText';
+    params: VoiceSubmitTextParams;
+};
+
+export type VoiceSubmitTextParams = {
+    inputId: string;
+    text: string;
+};
+
+export type VoiceSubmitTextReply = {
+    v: 1;
+    callId: string;
+    ok: true;
+    result: VoiceSubmitTextResult;
+} | {
+    v: 1;
+    callId: string;
+    ok: false;
+    error: VoiceContextFreeError;
+};
+
+export type VoiceSubmitTextResult = {
+    inputId: string;
+    messageId: VoiceId;
+    historySeq: number;
+    inputStatus: 'stored' | 'applied' | 'unknown';
+};
+
+export type VoiceSurfaceOpen = {
+    [key: string]: never;
+};
+
+export type VoiceSurfaceOpened = {
+    surfaceId: string;
+    handle: string;
+    expiresAt: number;
+};
+
+export type VoiceTakeoverChallengeToken = VoiceCursor;
+
+export type VoiceTakeoverToken = VoiceCursor;
+
+export type VoiceThreadRef = {
+    instanceId: string;
+    threadId: VoiceId;
+};
+
+export type VoiceWorkAssignment = {
+    chat: VoiceWorkChatHit;
+    isCurrent: boolean;
+    use: 'selected';
+    lastSuccessfulAction: {
+        kind: 'select';
+        at: VoiceDateTimeOutput;
+    };
+} | {
+    chat: VoiceWorkChatHit;
+    isCurrent: boolean;
+    use: 'read';
+    lastSuccessfulAction: {
+        kind: 'select' | 'read';
+        at: VoiceDateTimeOutput;
+    };
+} | {
+    chat: VoiceWorkChatHit;
+    isCurrent: boolean;
+    use: 'delegated';
+    lastSuccessfulAction: {
+        kind: 'select' | 'read' | 'handoff';
+        at: VoiceDateTimeOutput;
+    };
+    lastHandoff: {
+        requestId: WorkRequestId;
+        text: string;
+        at: VoiceDateTimeOutput;
+    };
+};
+
+export type VoiceWorkChatHit = {
+    chatRef: WorkChatRef;
+    status: VoiceWorkChatStatus;
+    projectRef: VoiceRoutingProjectRef;
+    instanceName: VoiceRoutingInstanceName;
+    projectName: string;
+    title: string;
+    summary?: string;
+};
+
+export type VoiceWorkChatStatus = {
+    type: 'work';
+    activity: 'idle' | 'running' | 'waiting';
+    runActive: boolean;
+    queuedCount: number;
+    lastRun?: 'finished' | 'error' | 'aborted';
+};
+
+export type VoiceWorkDeliverySavedStatus = {
+    source: VoiceChatRef;
+    call: GetDeliveryStatusCall;
+};
+
+export type VoiceWorkDeliverySend = {
+    session: SessionRef;
+    call: SendChatMessageCall;
+};
+
+export type VoiceWorkDeliveryStatus = {
+    session: SessionRef;
+    call: GetDeliveryStatusCall;
+};
+
+export type VoiceWorkModelRef = {
+    provider: VoiceId;
+    id: VoiceId;
+};
+
+export type VoiceWorkProposal = {
+    requestId: WorkRequestId;
+    text: string;
+    target: {
+        threadRef: VoiceThreadRef;
+        title: string;
+    };
+    expiresAt: VoiceDateTimeOutput;
+};
+
+export type VoiceWorkProposalDecision = {
+    session: SessionRef;
+    requestId: WorkRequestId;
+    decision: 'approve' | 'decline';
+};
+
+export type VoiceWorkProposalDecisionReply = {
+    decision: 'declined';
+} | {
+    decision: 'approved';
+    reply: SendChatMessageReply;
+};
+
+export type VoiceWorkProposalReply = {
+    proposal: VoiceWorkProposal | null;
+};
+
+export type VoiceWorkProposalRequest = {
+    session: SessionRef;
+};
+
 export type WatchEvent = {
     type: 'ready';
 } | {
@@ -3712,6 +5021,122 @@ export type WatchEvent = {
 } | {
     type: 'ping';
 };
+
+export type WorkChatRef = {
+    instanceId: string;
+    threadId: VoiceId;
+    type: 'work';
+};
+
+export type WorkDeliveryCapability = {
+    state: 'ready';
+    version: 2;
+    sha256: string;
+    operations: Array<'run' | 'status' | 'peer' | 'resend' | 'voice' | 'proposal'>;
+} | {
+    state: 'blocked';
+} | {
+    state: 'unsupported';
+    reason: 'runtimeUnsupported';
+};
+
+export type WorkDeliveryEnvironment = {
+    instanceId: string;
+    name: string;
+    protocolVersion: 1;
+    look?: EnvironmentLook;
+    workDelivery?: WorkDeliveryCapability;
+};
+
+export type WorkDeliveryIntake = {
+    requestId: WorkRequestId;
+    threadRef: VoiceThreadRef;
+    text: string;
+    images: Array<{
+        data: string;
+        mimeType: string;
+    }>;
+    fileRefs: Array<string>;
+    chips: Array<{
+        kind: 'skill' | 'prompt';
+        name: string;
+        pinned?: boolean;
+        scope?: string;
+    }>;
+    review?: {
+        comments: Array<{
+            id: string;
+            file: string;
+            side: 'old' | 'new';
+            line: number;
+            endLine?: number;
+            snippet: string;
+            text: string;
+        }>;
+    };
+    options: {
+        delivery: 'steer' | 'followUp';
+    };
+};
+
+export type WorkDeliveryPeerReply = {
+    v: 2;
+    callId: string;
+    owner: string;
+    result: {
+        op: 'capability';
+        capability: WorkDeliveryCapability;
+    } | {
+        op: 'target';
+        threadRef: VoiceThreadRef;
+    } | {
+        op: 'status';
+        status: GetDeliveryStatusResult;
+    } | {
+        op: 'send';
+        delivery: DeliveryResult;
+    };
+};
+
+export type WorkDeliveryPeerRequest = {
+    v: 2;
+    callId: string;
+    deadline: number;
+    command: {
+        op: 'capability';
+    } | {
+        op: 'target';
+        threadRef: VoiceThreadRef;
+    } | {
+        op: 'status';
+        actor: string;
+        requestId: WorkRequestId;
+        threadRef: VoiceThreadRef;
+    } | {
+        op: 'send';
+        actor: string;
+        requestId: WorkRequestId;
+        threadRef: VoiceThreadRef;
+        text: string;
+        delivery: 'steer' | 'followUp';
+    };
+};
+
+export type WorkDeliveryRun = {
+    v: 2;
+    runId: string;
+    intake: WorkDeliveryIntake;
+    presentation?: {
+        a2uiCatalogAvailable: boolean;
+    };
+};
+
+export type WorkDeliveryStreamEvent = {
+    type: string;
+    [key: string]: unknown;
+};
+
+export type WorkRequestId = string;
 
 export type Workspace = {
     instanceId?: string;
@@ -3847,6 +5272,10 @@ export type WorktreeSyncResult = {
     message: string;
 };
 
+export type Schema0Writable = string | number | boolean | null | Array<Schema0Writable> | {
+    [key: string]: Schema0Writable;
+};
+
 export type ConnectRequestWritable = {
     id: string;
     scope?: 'user' | 'project';
@@ -3914,6 +5343,172 @@ export type PeerConnectWritable = {
     allowRelay: boolean;
 };
 
+export type VoiceAudioGrantRequestWritable = {
+    handle: string;
+    session: SessionRef;
+    negotiation: VoiceAudioNegotiation;
+};
+
+export type VoiceAudioInterruptRequestWritable = {
+    handle: string;
+    session: SessionRef;
+    connectionId: string;
+};
+
+export type VoiceAudioPairRequestWritable = {
+    endpoint: string;
+    processStartId: string;
+    code: VoiceSidecarPairingCode;
+};
+
+export type VoiceCaptionHistoryRequestWritable = {
+    handle: string;
+    voiceChatRef: VoiceChatRef;
+    messageIds: Array<VoiceId>;
+};
+
+export type VoiceCaptionStreamWritable = {
+    handle: string;
+    session: SessionRef;
+    afterSeq: number;
+};
+
+export type VoiceConfigCandidateWritable = {
+    config: VoicePluginConfigCandidate;
+    secretChanges: VoicePluginSecretChangesWritable;
+};
+
+export type VoiceConfigSaveWritable = {
+    handle: string;
+    operationId: string;
+    candidate: VoiceConfigCandidateWritable;
+};
+
+export type VoiceDebugHistoryRequestWritable = {
+    handle: string;
+    voiceChatRef: VoiceChatRef;
+    keepSurface?: true;
+};
+
+export type VoiceLiveEndWritable = {
+    handle: string;
+    session: SessionRef;
+    call: VoiceEndSessionCall;
+};
+
+export type VoiceLiveHeartbeatWritable = {
+    handle: string;
+    event: VoiceSessionHeartbeatEvent;
+};
+
+export type VoiceLiveStartWritable = {
+    handle: string;
+    call: VoiceStartSessionCallWritable;
+};
+
+export type VoiceLiveStatusRequestWritable = {
+    handle: string;
+    voiceChatRef: VoiceChatRef;
+};
+
+export type VoiceLiveTextWritable = {
+    handle: string;
+    session: SessionRef;
+    call: VoiceSubmitTextCall;
+};
+
+export type VoicePluginSecretChangesWritable = {
+    [key in VoiceId]?: {
+        action: 'keep';
+    } | {
+        action: 'replace';
+        value: string;
+    } | {
+        action: 'clear';
+    };
+};
+
+export type VoicePluginSecretStatusWritable = {
+    [key in VoiceId]?: 'present' | 'missing';
+};
+
+export type VoiceRoutingSelectWritable = {
+    handle: string;
+    session: SessionRef;
+    call: SetCurrentChatCall;
+};
+
+export type VoiceStartSessionCallWritable = {
+    v: 1;
+    callId: string;
+    op: 'startSession';
+    params: VoiceStartSessionParamsWritable;
+};
+
+export type VoiceStartSessionParamsWritable = {
+    voiceChatRef: VoiceChatRef;
+    startId: string;
+    surfaceId: VoiceId;
+    takeover?: {
+        token: VoiceTakeoverToken;
+    };
+};
+
+export type VoiceSurfaceOpenWritable = {
+    [key: string]: never;
+};
+
+export type VoiceTakeoverChallengeTokenWritable = VoiceCursor;
+
+export type VoiceWorkDeliverySendWritable = {
+    handle: string;
+    session: SessionRef;
+    call: SendChatMessageCall;
+};
+
+export type VoiceWorkDeliveryStatusWritable = {
+    handle: string;
+    session: SessionRef;
+    call: GetDeliveryStatusCall;
+};
+
+export type VoiceWorkProposalDecisionWritable = {
+    handle: string;
+    session: SessionRef;
+    requestId: WorkRequestId;
+    decision: 'approve' | 'decline';
+};
+
+export type VoiceWorkProposalRequestWritable = {
+    handle: string;
+    session: SessionRef;
+};
+
+export type WorkDeliveryPeerRequestWritable = {
+    v: 2;
+    callId: string;
+    deadline: number;
+    command: {
+        op: 'capability';
+    } | {
+        op: 'target';
+        threadRef: VoiceThreadRef;
+    } | {
+        op: 'status';
+        actor: string;
+        requestId: WorkRequestId;
+        threadRef: VoiceThreadRef;
+    } | {
+        op: 'send';
+        actor: string;
+        requestId: WorkRequestId;
+        threadRef: VoiceThreadRef;
+        text: string;
+        delivery: 'steer' | 'followUp';
+    };
+    proof: string;
+};
+
 export type HealthHealthData = {
     body?: never;
     path?: never;
@@ -3959,7 +5554,7 @@ export type InstanceIdentityResponses = {
     /**
      * OK
      */
-    200: Environment;
+    200: WorkDeliveryEnvironment;
 };
 
 export type InstanceIdentityResponse = InstanceIdentityResponses[keyof InstanceIdentityResponses];
@@ -5889,6 +7484,259 @@ export type TerminalResizeResponses = {
 
 export type TerminalResizeResponse = TerminalResizeResponses[keyof TerminalResizeResponses];
 
+export type PeersListData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/instances';
+};
+
+export type PeersListErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type PeersListError = PeersListErrors[keyof PeersListErrors];
+
+export type PeersListResponses = {
+    /**
+     * OK
+     */
+    200: PeerManager;
+};
+
+export type PeersListResponse = PeersListResponses[keyof PeersListResponses];
+
+export type PeersInviteData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/instances/invitations';
+};
+
+export type PeersInviteErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type PeersInviteError = PeersInviteErrors[keyof PeersInviteErrors];
+
+export type PeersInviteResponses = {
+    /**
+     * Created
+     */
+    201: PeerInvitationResult;
+};
+
+export type PeersInviteResponse = PeersInviteResponses[keyof PeersInviteResponses];
+
+export type PeersConnectData = {
+    body: PeerConnectWritable;
+    path?: never;
+    query?: never;
+    url: '/api/instances/connect';
+};
+
+export type PeersConnectErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type PeersConnectError = PeersConnectErrors[keyof PeersConnectErrors];
+
+export type PeersConnectResponses = {
+    /**
+     * OK
+     */
+    200: PeerManager;
+};
+
+export type PeersConnectResponse = PeersConnectResponses[keyof PeersConnectResponses];
+
+export type PeersApproveData = {
+    body: PeerConsent;
+    path: {
+        pairId: string;
+    };
+    query?: never;
+    url: '/api/instances/requests/{pairId}/approve';
+};
+
+export type PeersApproveErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type PeersApproveError = PeersApproveErrors[keyof PeersApproveErrors];
+
+export type PeersApproveResponses = {
+    /**
+     * OK
+     */
+    200: PeerManager;
+};
+
+export type PeersApproveResponse = PeersApproveResponses[keyof PeersApproveResponses];
+
+export type PeersRejectData = {
+    body?: never;
+    path: {
+        pairId: string;
+    };
+    query?: never;
+    url: '/api/instances/requests/{pairId}';
+};
+
+export type PeersRejectErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type PeersRejectError = PeersRejectErrors[keyof PeersRejectErrors];
+
+export type PeersRejectResponses = {
+    /**
+     * OK
+     */
+    200: PeerManager;
+};
+
+export type PeersRejectResponse = PeersRejectResponses[keyof PeersRejectResponses];
+
+export type PeersUnpairData = {
+    body?: never;
+    path: {
+        peerId: string;
+    };
+    query?: never;
+    url: '/api/instances/{peerId}';
+};
+
+export type PeersUnpairErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type PeersUnpairError = PeersUnpairErrors[keyof PeersUnpairErrors];
+
+export type PeersUnpairResponses = {
+    /**
+     * OK
+     */
+    200: PeerManager;
+};
+
+export type PeersUnpairResponse = PeersUnpairResponses[keyof PeersUnpairResponses];
+
+export type PeersRenameData = {
+    body: RenameEnvironment;
+    path: {
+        peerId: string;
+    };
+    query?: never;
+    url: '/api/instances/{peerId}';
+};
+
+export type PeersRenameErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type PeersRenameError = PeersRenameErrors[keyof PeersRenameErrors];
+
+export type PeersRenameResponses = {
+    /**
+     * OK
+     */
+    200: PeerManager;
+};
+
+export type PeersRenameResponse = PeersRenameResponses[keyof PeersRenameResponses];
+
+export type PeersProjectsData = {
+    body?: never;
+    path: {
+        peerId: string;
+    };
+    query?: never;
+    url: '/api/instances/{peerId}/projects';
+};
+
+export type PeersProjectsErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type PeersProjectsError = PeersProjectsErrors[keyof PeersProjectsErrors];
+
+export type PeersProjectsResponses = {
+    /**
+     * OK
+     */
+    200: Array<Workspace>;
+};
+
+export type PeersProjectsResponse = PeersProjectsResponses[keyof PeersProjectsResponses];
+
+export type ProjectFoldersListData = {
+    body?: never;
+    path?: never;
+    query?: {
+        directory?: string;
+    };
+    url: '/api/project-folders';
+};
+
+export type ProjectFoldersListErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type ProjectFoldersListError = ProjectFoldersListErrors[keyof ProjectFoldersListErrors];
+
+export type ProjectFoldersListResponses = {
+    /**
+     * OK
+     */
+    200: ProjectFolders;
+};
+
+export type ProjectFoldersListResponse = ProjectFoldersListResponses[keyof ProjectFoldersListResponses];
+
 export type SessionListCommandsData = {
     body?: never;
     path: {
@@ -6864,6 +8712,1438 @@ export type QueueClearResponses = {
 };
 
 export type QueueClearResponse = QueueClearResponses[keyof QueueClearResponses];
+
+export type GenUiSandboxFrameData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/genui-sandbox/frame.html';
+};
+
+export type GenUiSandboxFrameResponses = {
+    /**
+     * The sandbox bootstrap document.
+     */
+    200: string;
+};
+
+export type GenUiSandboxFrameResponse = GenUiSandboxFrameResponses[keyof GenUiSandboxFrameResponses];
+
+export type WorkDeliveryRunData = {
+    body: WorkDeliveryRun;
+    path?: never;
+    query?: never;
+    url: '/api/work-delivery/run';
+};
+
+export type WorkDeliveryRunErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * The caller does not have work delivery access.
+     */
+    403: Problem;
+    /**
+     * The thread is unavailable.
+     */
+    404: Problem;
+    /**
+     * Read the original request status.
+     */
+    409: Problem;
+    /**
+     * Work delivery is unavailable.
+     */
+    503: Problem;
+};
+
+export type WorkDeliveryRunError = WorkDeliveryRunErrors[keyof WorkDeliveryRunErrors];
+
+export type WorkDeliveryRunResponses = {
+    /**
+     * One `WorkDeliveryStreamEvent` per event.
+     */
+    200: string;
+};
+
+export type WorkDeliveryRunResponse = WorkDeliveryRunResponses[keyof WorkDeliveryRunResponses];
+
+export type WorkDeliveryStatusData = {
+    body: GetDeliveryStatusParams;
+    path?: never;
+    query?: never;
+    url: '/api/work-delivery/status';
+};
+
+export type WorkDeliveryStatusErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * The caller does not have work delivery access.
+     */
+    403: Problem;
+    /**
+     * The thread is unavailable.
+     */
+    404: Problem;
+    /**
+     * The work delivery status is unavailable.
+     */
+    503: Problem;
+};
+
+export type WorkDeliveryStatusError = WorkDeliveryStatusErrors[keyof WorkDeliveryStatusErrors];
+
+export type WorkDeliveryStatusResponses = {
+    /**
+     * OK
+     */
+    200: GetDeliveryStatusResult;
+};
+
+export type WorkDeliveryStatusResponse = WorkDeliveryStatusResponses[keyof WorkDeliveryStatusResponses];
+
+export type WorkDeliveryResendData = {
+    body: GetDeliveryStatusParams;
+    path?: never;
+    query?: never;
+    url: '/api/work-delivery/resend';
+};
+
+export type WorkDeliveryResendErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type WorkDeliveryResendError = WorkDeliveryResendErrors[keyof WorkDeliveryResendErrors];
+
+export type WorkDeliveryResendResponses = {
+    /**
+     * OK
+     */
+    200: DeliveryResult;
+};
+
+export type WorkDeliveryResendResponse = WorkDeliveryResendResponses[keyof WorkDeliveryResendResponses];
+
+export type WorkDeliveryPeerData = {
+    body: WorkDeliveryPeerRequestWritable;
+    path?: never;
+    query?: never;
+    url: '/api/work-delivery/peer';
+};
+
+export type WorkDeliveryPeerErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Host work permission denied.
+     */
+    403: Problem;
+    /**
+     * The work target is unavailable.
+     */
+    404: Problem;
+    /**
+     * Work identity conflict.
+     */
+    409: Problem;
+    /**
+     * The original outcome is unverified.
+     */
+    503: Problem;
+};
+
+export type WorkDeliveryPeerError = WorkDeliveryPeerErrors[keyof WorkDeliveryPeerErrors];
+
+export type WorkDeliveryPeerResponses = {
+    /**
+     * OK
+     */
+    200: WorkDeliveryPeerReply;
+};
+
+export type WorkDeliveryPeerResponse = WorkDeliveryPeerResponses[keyof WorkDeliveryPeerResponses];
+
+export type McpOverviewData = {
+    body?: never;
+    path?: never;
+    query?: {
+        thread?: string;
+    };
+    url: '/api/mcp';
+};
+
+export type McpOverviewErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type McpOverviewError = McpOverviewErrors[keyof McpOverviewErrors];
+
+export type McpOverviewResponses = {
+    /**
+     * OK
+     */
+    200: McpOverview;
+};
+
+export type McpOverviewResponse = McpOverviewResponses[keyof McpOverviewResponses];
+
+export type McpCheckData = {
+    body: McpCheckRequestWritable;
+    path?: never;
+    query?: never;
+    url: '/api/mcp/check';
+};
+
+export type McpCheckErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type McpCheckError = McpCheckErrors[keyof McpCheckErrors];
+
+export type McpCheckResponses = {
+    /**
+     * OK
+     */
+    200: McpCheckResult;
+};
+
+export type McpCheckResponse = McpCheckResponses[keyof McpCheckResponses];
+
+export type McpOpenFileData = {
+    body: McpFileRequest;
+    path?: never;
+    query?: {
+        thread?: string;
+    };
+    url: '/api/mcp/files/open';
+};
+
+export type McpOpenFileErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * The file does not exist yet.
+     */
+    404: Problem;
+};
+
+export type McpOpenFileError = McpOpenFileErrors[keyof McpOpenFileErrors];
+
+export type McpOpenFileResponses = {
+    /**
+     * OK
+     */
+    200: OpenPathResult;
+};
+
+export type McpOpenFileResponse = McpOpenFileResponses[keyof McpOpenFileResponses];
+
+export type McpRevealFileData = {
+    body: McpFileRequest;
+    path?: never;
+    query?: {
+        thread?: string;
+    };
+    url: '/api/mcp/files/reveal';
+};
+
+export type McpRevealFileErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * The file does not exist yet.
+     */
+    404: Problem;
+};
+
+export type McpRevealFileError = McpRevealFileErrors[keyof McpRevealFileErrors];
+
+export type McpRevealFileResponses = {
+    /**
+     * OK
+     */
+    200: OpenPathResult;
+};
+
+export type McpRevealFileResponse = McpRevealFileResponses[keyof McpRevealFileResponses];
+
+export type McpFileData = {
+    body?: never;
+    path?: never;
+    query: {
+        scope: 'user' | 'project';
+        thread?: string;
+    };
+    url: '/api/mcp/file';
+};
+
+export type McpFileErrors = {
+    /**
+     * The project’s file needs a thread.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type McpFileError = McpFileErrors[keyof McpFileErrors];
+
+export type McpFileResponses = {
+    /**
+     * OK
+     */
+    200: McpFile;
+};
+
+export type McpFileResponse = McpFileResponses[keyof McpFileResponses];
+
+export type McpSaveFileData = {
+    body: McpFilePut;
+    path?: never;
+    query: {
+        scope: 'user' | 'project';
+        thread?: string;
+    };
+    url: '/api/mcp/file';
+};
+
+export type McpSaveFileErrors = {
+    /**
+     * The text is not a valid mcp.json; the message names the line.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * The file changed since it was opened.
+     */
+    409: Problem;
+};
+
+export type McpSaveFileError = McpSaveFileErrors[keyof McpSaveFileErrors];
+
+export type McpSaveFileResponses = {
+    /**
+     * OK
+     */
+    200: McpFileSaved;
+};
+
+export type McpSaveFileResponse = McpSaveFileResponses[keyof McpSaveFileResponses];
+
+export type McpCreateData = {
+    body: McpServerCreateWritable;
+    path?: never;
+    query?: {
+        thread?: string;
+    };
+    url: '/api/mcp/servers';
+};
+
+export type McpCreateErrors = {
+    /**
+     * A project entry cannot hold a secret.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * The name is taken, the folder is not trusted, or a run holds the thread.
+     */
+    409: Problem;
+};
+
+export type McpCreateError = McpCreateErrors[keyof McpCreateErrors];
+
+export type McpCreateResponses = {
+    /**
+     * OK
+     */
+    200: McpActionResult;
+};
+
+export type McpCreateResponse = McpCreateResponses[keyof McpCreateResponses];
+
+export type McpRemoveData = {
+    body?: never;
+    path: {
+        /**
+         * The name of the MCP server, as configured.
+         */
+        name: string;
+    };
+    query?: {
+        thread?: string;
+    };
+    url: '/api/mcp/servers/{name}';
+};
+
+export type McpRemoveErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * No MCP server with that name is configured.
+     */
+    404: Problem;
+    /**
+     * An OAuth server needs a thread to sign out in, or a run holds the thread.
+     */
+    409: Problem;
+};
+
+export type McpRemoveError = McpRemoveErrors[keyof McpRemoveErrors];
+
+export type McpRemoveResponses = {
+    /**
+     * OK
+     */
+    200: McpActionResult;
+};
+
+export type McpRemoveResponse = McpRemoveResponses[keyof McpRemoveResponses];
+
+export type McpDetailData = {
+    body?: never;
+    path: {
+        /**
+         * The name of the MCP server, as configured.
+         */
+        name: string;
+    };
+    query?: {
+        scope?: 'user' | 'project';
+        thread?: string;
+    };
+    url: '/api/mcp/servers/{name}';
+};
+
+export type McpDetailErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * No MCP server with that name is configured.
+     */
+    404: Problem;
+};
+
+export type McpDetailError = McpDetailErrors[keyof McpDetailErrors];
+
+export type McpDetailResponses = {
+    /**
+     * OK
+     */
+    200: McpServerDetail;
+};
+
+export type McpDetailResponse = McpDetailResponses[keyof McpDetailResponses];
+
+export type McpChangeData = {
+    body: McpServerBodyWritable;
+    path: {
+        /**
+         * The name of the MCP server, as configured.
+         */
+        name: string;
+    };
+    query?: {
+        scope?: 'user' | 'project';
+        thread?: string;
+    };
+    url: '/api/mcp/servers/{name}';
+};
+
+export type McpChangeErrors = {
+    /**
+     * A project entry cannot hold a secret.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * No MCP server with that name is configured.
+     */
+    404: Problem;
+    /**
+     * The new name is taken, or a run holds the thread.
+     */
+    409: Problem;
+};
+
+export type McpChangeError = McpChangeErrors[keyof McpChangeErrors];
+
+export type McpChangeResponses = {
+    /**
+     * OK
+     */
+    200: McpActionResult;
+};
+
+export type McpChangeResponse = McpChangeResponses[keyof McpChangeResponses];
+
+export type McpReloadData = {
+    body?: never;
+    path?: never;
+    query: {
+        thread: string;
+    };
+    url: '/api/mcp/reload';
+};
+
+export type McpReloadErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * There is no such thread.
+     */
+    404: Problem;
+    /**
+     * A run holds the thread: stop it first.
+     */
+    409: Problem;
+};
+
+export type McpReloadError = McpReloadErrors[keyof McpReloadErrors];
+
+export type McpReloadResponses = {
+    /**
+     * OK
+     */
+    200: McpActionResult;
+};
+
+export type McpReloadResponse = McpReloadResponses[keyof McpReloadResponses];
+
+export type McpEnabledData = {
+    body: McpEnabledRequest;
+    path: {
+        /**
+         * The name of the MCP server, as configured.
+         */
+        name: string;
+    };
+    query: {
+        thread: string;
+    };
+    url: '/api/mcp/servers/{name}/enabled';
+};
+
+export type McpEnabledErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * No MCP server with that name is configured.
+     */
+    404: Problem;
+    /**
+     * A run holds the thread: stop it first.
+     */
+    409: Problem;
+};
+
+export type McpEnabledError = McpEnabledErrors[keyof McpEnabledErrors];
+
+export type McpEnabledResponses = {
+    /**
+     * OK
+     */
+    200: McpActionResult;
+};
+
+export type McpEnabledResponse = McpEnabledResponses[keyof McpEnabledResponses];
+
+export type McpReconnectData = {
+    body?: never;
+    path: {
+        /**
+         * The name of the MCP server, as configured.
+         */
+        name: string;
+    };
+    query: {
+        thread: string;
+    };
+    url: '/api/mcp/servers/{name}/reconnect';
+};
+
+export type McpReconnectErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * No MCP server with that name is configured.
+     */
+    404: Problem;
+    /**
+     * A run holds the thread: stop it first.
+     */
+    409: Problem;
+};
+
+export type McpReconnectError = McpReconnectErrors[keyof McpReconnectErrors];
+
+export type McpReconnectResponses = {
+    /**
+     * OK
+     */
+    200: McpActionResult;
+};
+
+export type McpReconnectResponse = McpReconnectResponses[keyof McpReconnectResponses];
+
+export type McpLoginData = {
+    body?: never;
+    path: {
+        /**
+         * The name of the MCP server, as configured.
+         */
+        name: string;
+    };
+    query?: {
+        thread?: string;
+    };
+    url: '/api/mcp/servers/{name}/login';
+};
+
+export type McpLoginErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * No MCP server with that name is configured.
+     */
+    404: Problem;
+    /**
+     * A run holds the thread: stop it first.
+     */
+    409: Problem;
+};
+
+export type McpLoginError = McpLoginErrors[keyof McpLoginErrors];
+
+export type McpLoginResponses = {
+    /**
+     * OK
+     */
+    200: McpActionResult;
+};
+
+export type McpLoginResponse = McpLoginResponses[keyof McpLoginResponses];
+
+export type McpCancelSignInData = {
+    body?: never;
+    path: {
+        /**
+         * The name of the MCP server, as configured.
+         */
+        name: string;
+    };
+    query?: {
+        thread?: string;
+    };
+    url: '/api/mcp/servers/{name}/signin/cancel';
+};
+
+export type McpCancelSignInErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * No MCP server with that name is configured.
+     */
+    404: Problem;
+};
+
+export type McpCancelSignInError = McpCancelSignInErrors[keyof McpCancelSignInErrors];
+
+export type McpCancelSignInResponses = {
+    /**
+     * OK
+     */
+    200: McpActionResult;
+};
+
+export type McpCancelSignInResponse = McpCancelSignInResponses[keyof McpCancelSignInResponses];
+
+export type McpPasteSignInData = {
+    body: SignInPasteRequest;
+    path: {
+        /**
+         * The name of the MCP server, as configured.
+         */
+        name: string;
+    };
+    query?: {
+        thread?: string;
+    };
+    url: '/api/mcp/servers/{name}/signin/paste';
+};
+
+export type McpPasteSignInErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * No MCP server with that name is configured.
+     */
+    404: Problem;
+    /**
+     * No sign-in to that server is waiting for a redirect URL.
+     */
+    409: Problem;
+};
+
+export type McpPasteSignInError = McpPasteSignInErrors[keyof McpPasteSignInErrors];
+
+export type McpPasteSignInResponses = {
+    /**
+     * OK
+     */
+    200: McpActionResult;
+};
+
+export type McpPasteSignInResponse = McpPasteSignInResponses[keyof McpPasteSignInResponses];
+
+export type McpLogoutData = {
+    body?: never;
+    path: {
+        /**
+         * The name of the MCP server, as configured.
+         */
+        name: string;
+    };
+    query: {
+        thread: string;
+    };
+    url: '/api/mcp/servers/{name}/logout';
+};
+
+export type McpLogoutErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * No MCP server with that name is configured.
+     */
+    404: Problem;
+    /**
+     * A run holds the thread: stop it first.
+     */
+    409: Problem;
+};
+
+export type McpLogoutError = McpLogoutErrors[keyof McpLogoutErrors];
+
+export type McpLogoutResponses = {
+    /**
+     * OK
+     */
+    200: McpActionResult;
+};
+
+export type McpLogoutResponse = McpLogoutResponses[keyof McpLogoutResponses];
+
+export type McpSandboxProxyData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/mcp-sandbox/proxy.html';
+};
+
+export type McpSandboxProxyResponses = {
+    /**
+     * The proxy document.
+     */
+    200: string;
+};
+
+export type McpSandboxProxyResponse = McpSandboxProxyResponses[keyof McpSandboxProxyResponses];
+
+export type ConnectorsBrandLogosData = {
+    body?: never;
+    path?: never;
+    query: {
+        names: string;
+    };
+    url: '/api/connectors/logos';
+};
+
+export type ConnectorsBrandLogosErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type ConnectorsBrandLogosError = ConnectorsBrandLogosErrors[keyof ConnectorsBrandLogosErrors];
+
+export type ConnectorsBrandLogosResponses = {
+    /**
+     * OK
+     */
+    200: BrandLogos;
+};
+
+export type ConnectorsBrandLogosResponse = ConnectorsBrandLogosResponses[keyof ConnectorsBrandLogosResponses];
+
+export type ConnectorsCatalogData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/connectors/catalog';
+};
+
+export type ConnectorsCatalogErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type ConnectorsCatalogError = ConnectorsCatalogErrors[keyof ConnectorsCatalogErrors];
+
+export type ConnectorsCatalogResponses = {
+    /**
+     * OK
+     */
+    200: ConnectorCatalog;
+};
+
+export type ConnectorsCatalogResponse = ConnectorsCatalogResponses[keyof ConnectorsCatalogResponses];
+
+export type ConnectorsConnectData = {
+    body: ConnectRequestWritable;
+    path?: never;
+    query?: {
+        thread?: string;
+    };
+    url: '/api/connectors/connect';
+};
+
+export type ConnectorsConnectErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * The catalog has no such connector, or the thread does not exist.
+     */
+    404: Problem;
+    /**
+     * The session could not connect, the folder is not trusted, or "Project only" needs a thread.
+     */
+    409: Problem;
+};
+
+export type ConnectorsConnectError = ConnectorsConnectErrors[keyof ConnectorsConnectErrors];
+
+export type ConnectorsConnectResponses = {
+    /**
+     * OK
+     */
+    200: McpActionResult;
+};
+
+export type ConnectorsConnectResponse = ConnectorsConnectResponses[keyof ConnectorsConnectResponses];
+
+export type ConnectorsDisconnectData = {
+    body?: never;
+    path: {
+        /**
+         * The name of the connector's server in pi's MCP configuration.
+         */
+        name: string;
+    };
+    query?: {
+        thread?: string;
+    };
+    url: '/api/connectors/{name}/disconnect';
+};
+
+export type ConnectorsDisconnectErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * No MCP server with that name is configured.
+     */
+    404: Problem;
+    /**
+     * An OAuth server needs a thread to sign out in, or the session could not reload.
+     */
+    409: Problem;
+};
+
+export type ConnectorsDisconnectError = ConnectorsDisconnectErrors[keyof ConnectorsDisconnectErrors];
+
+export type ConnectorsDisconnectResponses = {
+    /**
+     * OK
+     */
+    200: McpActionResult;
+};
+
+export type ConnectorsDisconnectResponse = ConnectorsDisconnectResponses[keyof ConnectorsDisconnectResponses];
+
+export type ConnectorsExposureData = {
+    body: ConnectorExposureRequest;
+    path: {
+        /**
+         * The name of the connector's server in pi's MCP configuration.
+         */
+        name: string;
+    };
+    query: {
+        thread: string;
+    };
+    url: '/api/connectors/{name}/exposure';
+};
+
+export type ConnectorsExposureErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * No MCP server with that name is configured.
+     */
+    404: Problem;
+    /**
+     * A run holds the thread: stop it first.
+     */
+    409: Problem;
+};
+
+export type ConnectorsExposureError = ConnectorsExposureErrors[keyof ConnectorsExposureErrors];
+
+export type ConnectorsExposureResponses = {
+    /**
+     * OK
+     */
+    200: McpActionResult;
+};
+
+export type ConnectorsExposureResponse = ConnectorsExposureResponses[keyof ConnectorsExposureResponses];
+
+export type ComposioConnectStateData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/composio/connect';
+};
+
+export type ComposioConnectStateErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type ComposioConnectStateError = ComposioConnectStateErrors[keyof ComposioConnectStateErrors];
+
+export type ComposioConnectStateResponses = {
+    /**
+     * OK
+     */
+    200: ComposioConnect;
+};
+
+export type ComposioConnectStateResponse = ComposioConnectStateResponses[keyof ComposioConnectStateResponses];
+
+export type ComposioWireData = {
+    body: ComposioWireRequest;
+    path?: never;
+    query?: never;
+    url: '/api/composio/connect/apps';
+};
+
+export type ComposioWireErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * There is no Composio Connect server.
+     */
+    409: Problem;
+};
+
+export type ComposioWireError = ComposioWireErrors[keyof ComposioWireErrors];
+
+export type ComposioWireResponses = {
+    /**
+     * OK
+     */
+    200: ComposioConnect;
+};
+
+export type ComposioWireResponse = ComposioWireResponses[keyof ComposioWireResponses];
+
+export type ComposioSearchData = {
+    body?: never;
+    path?: never;
+    query: {
+        q: string;
+    };
+    url: '/api/composio/connect/search';
+};
+
+export type ComposioSearchErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * There is no Composio Connect server.
+     */
+    409: Problem;
+    /**
+     * Composio did not answer.
+     */
+    502: Problem;
+};
+
+export type ComposioSearchError = ComposioSearchErrors[keyof ComposioSearchErrors];
+
+export type ComposioSearchResponses = {
+    /**
+     * OK
+     */
+    200: ComposioFoundAppList;
+};
+
+export type ComposioSearchResponse = ComposioSearchResponses[keyof ComposioSearchResponses];
+
+export type ComposioConnectLinkData = {
+    body?: never;
+    path: {
+        /**
+         * The Composio toolkit slug.
+         */
+        toolkit: string;
+    };
+    query?: never;
+    url: '/api/composio/connect/apps/{toolkit}/link';
+};
+
+export type ComposioConnectLinkErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * The app is not one of your Composio apps.
+     */
+    404: Problem;
+    /**
+     * There is no Composio Connect server.
+     */
+    409: Problem;
+};
+
+export type ComposioConnectLinkError = ComposioConnectLinkErrors[keyof ComposioConnectLinkErrors];
+
+export type ComposioConnectLinkResponses = {
+    /**
+     * OK
+     */
+    200: ComposioApp;
+};
+
+export type ComposioConnectLinkResponse = ComposioConnectLinkResponses[keyof ComposioConnectLinkResponses];
+
+export type ComposioUnwireData = {
+    body?: never;
+    path: {
+        /**
+         * The Composio toolkit slug.
+         */
+        toolkit: string;
+    };
+    query?: never;
+    url: '/api/composio/connect/apps/{toolkit}';
+};
+
+export type ComposioUnwireErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type ComposioUnwireError = ComposioUnwireErrors[keyof ComposioUnwireErrors];
+
+export type ComposioUnwireResponses = {
+    /**
+     * OK
+     */
+    200: ComposioConnect;
+};
+
+export type ComposioUnwireResponse = ComposioUnwireResponses[keyof ComposioUnwireResponses];
+
+export type ComposioStatusData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/composio/status';
+};
+
+export type ComposioStatusErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type ComposioStatusError = ComposioStatusErrors[keyof ComposioStatusErrors];
+
+export type ComposioStatusResponses = {
+    /**
+     * OK
+     */
+    200: ComposioStatus;
+};
+
+export type ComposioStatusResponse = ComposioStatusResponses[keyof ComposioStatusResponses];
+
+export type ComposioForgetKeyData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/composio/key';
+};
+
+export type ComposioForgetKeyErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Composio apps still use the key.
+     */
+    409: Problem;
+};
+
+export type ComposioForgetKeyError = ComposioForgetKeyErrors[keyof ComposioForgetKeyErrors];
+
+export type ComposioForgetKeyResponses = {
+    /**
+     * OK
+     */
+    200: ComposioStatus;
+};
+
+export type ComposioForgetKeyResponse = ComposioForgetKeyResponses[keyof ComposioForgetKeyResponses];
+
+export type ComposioSetKeyData = {
+    body: ComposioKeyRequest;
+    path?: never;
+    query?: never;
+    url: '/api/composio/key';
+};
+
+export type ComposioSetKeyErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Composio refused the key.
+     */
+    409: Problem;
+    /**
+     * Composio did not answer.
+     */
+    502: Problem;
+};
+
+export type ComposioSetKeyError = ComposioSetKeyErrors[keyof ComposioSetKeyErrors];
+
+export type ComposioSetKeyResponses = {
+    /**
+     * OK
+     */
+    200: ComposioStatus;
+};
+
+export type ComposioSetKeyResponse = ComposioSetKeyResponses[keyof ComposioSetKeyResponses];
+
+export type ComposioToolkitsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        search?: string;
+    };
+    url: '/api/composio/toolkits';
+};
+
+export type ComposioToolkitsErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * No Composio API key yet.
+     */
+    409: Problem;
+    /**
+     * Composio did not answer.
+     */
+    502: Problem;
+};
+
+export type ComposioToolkitsError = ComposioToolkitsErrors[keyof ComposioToolkitsErrors];
+
+export type ComposioToolkitsResponses = {
+    /**
+     * OK
+     */
+    200: ComposioToolkitList;
+};
+
+export type ComposioToolkitsResponse = ComposioToolkitsResponses[keyof ComposioToolkitsResponses];
+
+export type ComposioConnectionsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/composio/connections';
+};
+
+export type ComposioConnectionsErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type ComposioConnectionsError = ComposioConnectionsErrors[keyof ComposioConnectionsErrors];
+
+export type ComposioConnectionsResponses = {
+    /**
+     * OK
+     */
+    200: ComposioConnectionList;
+};
+
+export type ComposioConnectionsResponse = ComposioConnectionsResponses[keyof ComposioConnectionsResponses];
+
+export type ComposioAddData = {
+    body: ComposioAddRequest;
+    path?: never;
+    query?: never;
+    url: '/api/composio/connections';
+};
+
+export type ComposioAddErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * No Composio API key yet, or Composio refused it.
+     */
+    409: Problem;
+    /**
+     * Composio did not answer.
+     */
+    502: Problem;
+};
+
+export type ComposioAddError = ComposioAddErrors[keyof ComposioAddErrors];
+
+export type ComposioAddResponses = {
+    /**
+     * OK
+     */
+    200: ComposioConnection;
+};
+
+export type ComposioAddResponse = ComposioAddResponses[keyof ComposioAddResponses];
+
+export type ComposioLinkData = {
+    body?: never;
+    path: {
+        /**
+         * The server name of the Composio app.
+         */
+        server: string;
+    };
+    query?: never;
+    url: '/api/composio/connections/{server}/link';
+};
+
+export type ComposioLinkErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * pi-kit did not add that app.
+     */
+    404: Problem;
+    /**
+     * Composio did not answer.
+     */
+    502: Problem;
+};
+
+export type ComposioLinkError = ComposioLinkErrors[keyof ComposioLinkErrors];
+
+export type ComposioLinkResponses = {
+    /**
+     * OK
+     */
+    200: ComposioConnection;
+};
+
+export type ComposioLinkResponse = ComposioLinkResponses[keyof ComposioLinkResponses];
 
 export type ChangesListData = {
     body?: never;
@@ -8439,1262 +11719,6 @@ export type TreeLabelResponses = {
 
 export type TreeLabelResponse = TreeLabelResponses[keyof TreeLabelResponses];
 
-export type McpOverviewData = {
-    body?: never;
-    path?: never;
-    query?: {
-        thread?: string;
-    };
-    url: '/api/mcp';
-};
-
-export type McpOverviewErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-};
-
-export type McpOverviewError = McpOverviewErrors[keyof McpOverviewErrors];
-
-export type McpOverviewResponses = {
-    /**
-     * OK
-     */
-    200: McpOverview;
-};
-
-export type McpOverviewResponse = McpOverviewResponses[keyof McpOverviewResponses];
-
-export type McpCheckData = {
-    body: McpCheckRequestWritable;
-    path?: never;
-    query?: never;
-    url: '/api/mcp/check';
-};
-
-export type McpCheckErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-};
-
-export type McpCheckError = McpCheckErrors[keyof McpCheckErrors];
-
-export type McpCheckResponses = {
-    /**
-     * OK
-     */
-    200: McpCheckResult;
-};
-
-export type McpCheckResponse = McpCheckResponses[keyof McpCheckResponses];
-
-export type McpOpenFileData = {
-    body: McpFileRequest;
-    path?: never;
-    query?: {
-        thread?: string;
-    };
-    url: '/api/mcp/files/open';
-};
-
-export type McpOpenFileErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * The file does not exist yet.
-     */
-    404: Problem;
-};
-
-export type McpOpenFileError = McpOpenFileErrors[keyof McpOpenFileErrors];
-
-export type McpOpenFileResponses = {
-    /**
-     * OK
-     */
-    200: OpenPathResult;
-};
-
-export type McpOpenFileResponse = McpOpenFileResponses[keyof McpOpenFileResponses];
-
-export type McpRevealFileData = {
-    body: McpFileRequest;
-    path?: never;
-    query?: {
-        thread?: string;
-    };
-    url: '/api/mcp/files/reveal';
-};
-
-export type McpRevealFileErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * The file does not exist yet.
-     */
-    404: Problem;
-};
-
-export type McpRevealFileError = McpRevealFileErrors[keyof McpRevealFileErrors];
-
-export type McpRevealFileResponses = {
-    /**
-     * OK
-     */
-    200: OpenPathResult;
-};
-
-export type McpRevealFileResponse = McpRevealFileResponses[keyof McpRevealFileResponses];
-
-export type McpFileData = {
-    body?: never;
-    path?: never;
-    query: {
-        scope: 'user' | 'project';
-        thread?: string;
-    };
-    url: '/api/mcp/file';
-};
-
-export type McpFileErrors = {
-    /**
-     * The project’s file needs a thread.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-};
-
-export type McpFileError = McpFileErrors[keyof McpFileErrors];
-
-export type McpFileResponses = {
-    /**
-     * OK
-     */
-    200: McpFile;
-};
-
-export type McpFileResponse = McpFileResponses[keyof McpFileResponses];
-
-export type McpSaveFileData = {
-    body: McpFilePut;
-    path?: never;
-    query: {
-        scope: 'user' | 'project';
-        thread?: string;
-    };
-    url: '/api/mcp/file';
-};
-
-export type McpSaveFileErrors = {
-    /**
-     * The text is not a valid mcp.json; the message names the line.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * The file changed since it was opened.
-     */
-    409: Problem;
-};
-
-export type McpSaveFileError = McpSaveFileErrors[keyof McpSaveFileErrors];
-
-export type McpSaveFileResponses = {
-    /**
-     * OK
-     */
-    200: McpFileSaved;
-};
-
-export type McpSaveFileResponse = McpSaveFileResponses[keyof McpSaveFileResponses];
-
-export type McpCreateData = {
-    body: McpServerCreateWritable;
-    path?: never;
-    query?: {
-        thread?: string;
-    };
-    url: '/api/mcp/servers';
-};
-
-export type McpCreateErrors = {
-    /**
-     * A project entry cannot hold a secret.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * The name is taken, the folder is not trusted, or a run holds the thread.
-     */
-    409: Problem;
-};
-
-export type McpCreateError = McpCreateErrors[keyof McpCreateErrors];
-
-export type McpCreateResponses = {
-    /**
-     * OK
-     */
-    200: McpActionResult;
-};
-
-export type McpCreateResponse = McpCreateResponses[keyof McpCreateResponses];
-
-export type McpRemoveData = {
-    body?: never;
-    path: {
-        /**
-         * The name of the MCP server, as configured.
-         */
-        name: string;
-    };
-    query?: {
-        thread?: string;
-    };
-    url: '/api/mcp/servers/{name}';
-};
-
-export type McpRemoveErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * No MCP server with that name is configured.
-     */
-    404: Problem;
-    /**
-     * An OAuth server needs a thread to sign out in, or a run holds the thread.
-     */
-    409: Problem;
-};
-
-export type McpRemoveError = McpRemoveErrors[keyof McpRemoveErrors];
-
-export type McpRemoveResponses = {
-    /**
-     * OK
-     */
-    200: McpActionResult;
-};
-
-export type McpRemoveResponse = McpRemoveResponses[keyof McpRemoveResponses];
-
-export type McpDetailData = {
-    body?: never;
-    path: {
-        /**
-         * The name of the MCP server, as configured.
-         */
-        name: string;
-    };
-    query?: {
-        scope?: 'user' | 'project';
-        thread?: string;
-    };
-    url: '/api/mcp/servers/{name}';
-};
-
-export type McpDetailErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * No MCP server with that name is configured.
-     */
-    404: Problem;
-};
-
-export type McpDetailError = McpDetailErrors[keyof McpDetailErrors];
-
-export type McpDetailResponses = {
-    /**
-     * OK
-     */
-    200: McpServerDetail;
-};
-
-export type McpDetailResponse = McpDetailResponses[keyof McpDetailResponses];
-
-export type McpChangeData = {
-    body: McpServerBodyWritable;
-    path: {
-        /**
-         * The name of the MCP server, as configured.
-         */
-        name: string;
-    };
-    query?: {
-        scope?: 'user' | 'project';
-        thread?: string;
-    };
-    url: '/api/mcp/servers/{name}';
-};
-
-export type McpChangeErrors = {
-    /**
-     * A project entry cannot hold a secret.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * No MCP server with that name is configured.
-     */
-    404: Problem;
-    /**
-     * The new name is taken, or a run holds the thread.
-     */
-    409: Problem;
-};
-
-export type McpChangeError = McpChangeErrors[keyof McpChangeErrors];
-
-export type McpChangeResponses = {
-    /**
-     * OK
-     */
-    200: McpActionResult;
-};
-
-export type McpChangeResponse = McpChangeResponses[keyof McpChangeResponses];
-
-export type McpReloadData = {
-    body?: never;
-    path?: never;
-    query: {
-        thread: string;
-    };
-    url: '/api/mcp/reload';
-};
-
-export type McpReloadErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * There is no such thread.
-     */
-    404: Problem;
-    /**
-     * A run holds the thread: stop it first.
-     */
-    409: Problem;
-};
-
-export type McpReloadError = McpReloadErrors[keyof McpReloadErrors];
-
-export type McpReloadResponses = {
-    /**
-     * OK
-     */
-    200: McpActionResult;
-};
-
-export type McpReloadResponse = McpReloadResponses[keyof McpReloadResponses];
-
-export type McpEnabledData = {
-    body: McpEnabledRequest;
-    path: {
-        /**
-         * The name of the MCP server, as configured.
-         */
-        name: string;
-    };
-    query: {
-        thread: string;
-    };
-    url: '/api/mcp/servers/{name}/enabled';
-};
-
-export type McpEnabledErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * No MCP server with that name is configured.
-     */
-    404: Problem;
-    /**
-     * A run holds the thread: stop it first.
-     */
-    409: Problem;
-};
-
-export type McpEnabledError = McpEnabledErrors[keyof McpEnabledErrors];
-
-export type McpEnabledResponses = {
-    /**
-     * OK
-     */
-    200: McpActionResult;
-};
-
-export type McpEnabledResponse = McpEnabledResponses[keyof McpEnabledResponses];
-
-export type McpReconnectData = {
-    body?: never;
-    path: {
-        /**
-         * The name of the MCP server, as configured.
-         */
-        name: string;
-    };
-    query: {
-        thread: string;
-    };
-    url: '/api/mcp/servers/{name}/reconnect';
-};
-
-export type McpReconnectErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * No MCP server with that name is configured.
-     */
-    404: Problem;
-    /**
-     * A run holds the thread: stop it first.
-     */
-    409: Problem;
-};
-
-export type McpReconnectError = McpReconnectErrors[keyof McpReconnectErrors];
-
-export type McpReconnectResponses = {
-    /**
-     * OK
-     */
-    200: McpActionResult;
-};
-
-export type McpReconnectResponse = McpReconnectResponses[keyof McpReconnectResponses];
-
-export type McpLoginData = {
-    body?: never;
-    path: {
-        /**
-         * The name of the MCP server, as configured.
-         */
-        name: string;
-    };
-    query?: {
-        thread?: string;
-    };
-    url: '/api/mcp/servers/{name}/login';
-};
-
-export type McpLoginErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * No MCP server with that name is configured.
-     */
-    404: Problem;
-    /**
-     * A run holds the thread: stop it first.
-     */
-    409: Problem;
-};
-
-export type McpLoginError = McpLoginErrors[keyof McpLoginErrors];
-
-export type McpLoginResponses = {
-    /**
-     * OK
-     */
-    200: McpActionResult;
-};
-
-export type McpLoginResponse = McpLoginResponses[keyof McpLoginResponses];
-
-export type McpCancelSignInData = {
-    body?: never;
-    path: {
-        /**
-         * The name of the MCP server, as configured.
-         */
-        name: string;
-    };
-    query?: {
-        thread?: string;
-    };
-    url: '/api/mcp/servers/{name}/signin/cancel';
-};
-
-export type McpCancelSignInErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * No MCP server with that name is configured.
-     */
-    404: Problem;
-};
-
-export type McpCancelSignInError = McpCancelSignInErrors[keyof McpCancelSignInErrors];
-
-export type McpCancelSignInResponses = {
-    /**
-     * OK
-     */
-    200: McpActionResult;
-};
-
-export type McpCancelSignInResponse = McpCancelSignInResponses[keyof McpCancelSignInResponses];
-
-export type McpPasteSignInData = {
-    body: SignInPasteRequest;
-    path: {
-        /**
-         * The name of the MCP server, as configured.
-         */
-        name: string;
-    };
-    query?: {
-        thread?: string;
-    };
-    url: '/api/mcp/servers/{name}/signin/paste';
-};
-
-export type McpPasteSignInErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * No MCP server with that name is configured.
-     */
-    404: Problem;
-    /**
-     * No sign-in to that server is waiting for a redirect URL.
-     */
-    409: Problem;
-};
-
-export type McpPasteSignInError = McpPasteSignInErrors[keyof McpPasteSignInErrors];
-
-export type McpPasteSignInResponses = {
-    /**
-     * OK
-     */
-    200: McpActionResult;
-};
-
-export type McpPasteSignInResponse = McpPasteSignInResponses[keyof McpPasteSignInResponses];
-
-export type McpLogoutData = {
-    body?: never;
-    path: {
-        /**
-         * The name of the MCP server, as configured.
-         */
-        name: string;
-    };
-    query: {
-        thread: string;
-    };
-    url: '/api/mcp/servers/{name}/logout';
-};
-
-export type McpLogoutErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * No MCP server with that name is configured.
-     */
-    404: Problem;
-    /**
-     * A run holds the thread: stop it first.
-     */
-    409: Problem;
-};
-
-export type McpLogoutError = McpLogoutErrors[keyof McpLogoutErrors];
-
-export type McpLogoutResponses = {
-    /**
-     * OK
-     */
-    200: McpActionResult;
-};
-
-export type McpLogoutResponse = McpLogoutResponses[keyof McpLogoutResponses];
-
-export type McpSandboxProxyData = {
-    body?: never;
-    path?: never;
-    query?: never;
-    url: '/api/mcp-sandbox/proxy.html';
-};
-
-export type McpSandboxProxyResponses = {
-    /**
-     * The proxy document.
-     */
-    200: string;
-};
-
-export type McpSandboxProxyResponse = McpSandboxProxyResponses[keyof McpSandboxProxyResponses];
-
-export type ConnectorsBrandLogosData = {
-    body?: never;
-    path?: never;
-    query: {
-        names: string;
-    };
-    url: '/api/connectors/logos';
-};
-
-export type ConnectorsBrandLogosErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-};
-
-export type ConnectorsBrandLogosError = ConnectorsBrandLogosErrors[keyof ConnectorsBrandLogosErrors];
-
-export type ConnectorsBrandLogosResponses = {
-    /**
-     * OK
-     */
-    200: BrandLogos;
-};
-
-export type ConnectorsBrandLogosResponse = ConnectorsBrandLogosResponses[keyof ConnectorsBrandLogosResponses];
-
-export type ConnectorsCatalogData = {
-    body?: never;
-    path?: never;
-    query?: never;
-    url: '/api/connectors/catalog';
-};
-
-export type ConnectorsCatalogErrors = {
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-};
-
-export type ConnectorsCatalogError = ConnectorsCatalogErrors[keyof ConnectorsCatalogErrors];
-
-export type ConnectorsCatalogResponses = {
-    /**
-     * OK
-     */
-    200: ConnectorCatalog;
-};
-
-export type ConnectorsCatalogResponse = ConnectorsCatalogResponses[keyof ConnectorsCatalogResponses];
-
-export type ConnectorsConnectData = {
-    body: ConnectRequestWritable;
-    path?: never;
-    query?: {
-        thread?: string;
-    };
-    url: '/api/connectors/connect';
-};
-
-export type ConnectorsConnectErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * The catalog has no such connector, or the thread does not exist.
-     */
-    404: Problem;
-    /**
-     * The session could not connect, the folder is not trusted, or "Project only" needs a thread.
-     */
-    409: Problem;
-};
-
-export type ConnectorsConnectError = ConnectorsConnectErrors[keyof ConnectorsConnectErrors];
-
-export type ConnectorsConnectResponses = {
-    /**
-     * OK
-     */
-    200: McpActionResult;
-};
-
-export type ConnectorsConnectResponse = ConnectorsConnectResponses[keyof ConnectorsConnectResponses];
-
-export type ConnectorsDisconnectData = {
-    body?: never;
-    path: {
-        /**
-         * The name of the connector's server in pi's MCP configuration.
-         */
-        name: string;
-    };
-    query?: {
-        thread?: string;
-    };
-    url: '/api/connectors/{name}/disconnect';
-};
-
-export type ConnectorsDisconnectErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * No MCP server with that name is configured.
-     */
-    404: Problem;
-    /**
-     * An OAuth server needs a thread to sign out in, or the session could not reload.
-     */
-    409: Problem;
-};
-
-export type ConnectorsDisconnectError = ConnectorsDisconnectErrors[keyof ConnectorsDisconnectErrors];
-
-export type ConnectorsDisconnectResponses = {
-    /**
-     * OK
-     */
-    200: McpActionResult;
-};
-
-export type ConnectorsDisconnectResponse = ConnectorsDisconnectResponses[keyof ConnectorsDisconnectResponses];
-
-export type ConnectorsExposureData = {
-    body: ConnectorExposureRequest;
-    path: {
-        /**
-         * The name of the connector's server in pi's MCP configuration.
-         */
-        name: string;
-    };
-    query: {
-        thread: string;
-    };
-    url: '/api/connectors/{name}/exposure';
-};
-
-export type ConnectorsExposureErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * No MCP server with that name is configured.
-     */
-    404: Problem;
-    /**
-     * A run holds the thread: stop it first.
-     */
-    409: Problem;
-};
-
-export type ConnectorsExposureError = ConnectorsExposureErrors[keyof ConnectorsExposureErrors];
-
-export type ConnectorsExposureResponses = {
-    /**
-     * OK
-     */
-    200: McpActionResult;
-};
-
-export type ConnectorsExposureResponse = ConnectorsExposureResponses[keyof ConnectorsExposureResponses];
-
-export type ComposioConnectStateData = {
-    body?: never;
-    path?: never;
-    query?: never;
-    url: '/api/composio/connect';
-};
-
-export type ComposioConnectStateErrors = {
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-};
-
-export type ComposioConnectStateError = ComposioConnectStateErrors[keyof ComposioConnectStateErrors];
-
-export type ComposioConnectStateResponses = {
-    /**
-     * OK
-     */
-    200: ComposioConnect;
-};
-
-export type ComposioConnectStateResponse = ComposioConnectStateResponses[keyof ComposioConnectStateResponses];
-
-export type ComposioWireData = {
-    body: ComposioWireRequest;
-    path?: never;
-    query?: never;
-    url: '/api/composio/connect/apps';
-};
-
-export type ComposioWireErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * There is no Composio Connect server.
-     */
-    409: Problem;
-};
-
-export type ComposioWireError = ComposioWireErrors[keyof ComposioWireErrors];
-
-export type ComposioWireResponses = {
-    /**
-     * OK
-     */
-    200: ComposioConnect;
-};
-
-export type ComposioWireResponse = ComposioWireResponses[keyof ComposioWireResponses];
-
-export type ComposioSearchData = {
-    body?: never;
-    path?: never;
-    query: {
-        q: string;
-    };
-    url: '/api/composio/connect/search';
-};
-
-export type ComposioSearchErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * There is no Composio Connect server.
-     */
-    409: Problem;
-    /**
-     * Composio did not answer.
-     */
-    502: Problem;
-};
-
-export type ComposioSearchError = ComposioSearchErrors[keyof ComposioSearchErrors];
-
-export type ComposioSearchResponses = {
-    /**
-     * OK
-     */
-    200: ComposioFoundAppList;
-};
-
-export type ComposioSearchResponse = ComposioSearchResponses[keyof ComposioSearchResponses];
-
-export type ComposioConnectLinkData = {
-    body?: never;
-    path: {
-        /**
-         * The Composio toolkit slug.
-         */
-        toolkit: string;
-    };
-    query?: never;
-    url: '/api/composio/connect/apps/{toolkit}/link';
-};
-
-export type ComposioConnectLinkErrors = {
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * The app is not one of your Composio apps.
-     */
-    404: Problem;
-    /**
-     * There is no Composio Connect server.
-     */
-    409: Problem;
-};
-
-export type ComposioConnectLinkError = ComposioConnectLinkErrors[keyof ComposioConnectLinkErrors];
-
-export type ComposioConnectLinkResponses = {
-    /**
-     * OK
-     */
-    200: ComposioApp;
-};
-
-export type ComposioConnectLinkResponse = ComposioConnectLinkResponses[keyof ComposioConnectLinkResponses];
-
-export type ComposioUnwireData = {
-    body?: never;
-    path: {
-        /**
-         * The Composio toolkit slug.
-         */
-        toolkit: string;
-    };
-    query?: never;
-    url: '/api/composio/connect/apps/{toolkit}';
-};
-
-export type ComposioUnwireErrors = {
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-};
-
-export type ComposioUnwireError = ComposioUnwireErrors[keyof ComposioUnwireErrors];
-
-export type ComposioUnwireResponses = {
-    /**
-     * OK
-     */
-    200: ComposioConnect;
-};
-
-export type ComposioUnwireResponse = ComposioUnwireResponses[keyof ComposioUnwireResponses];
-
-export type ComposioStatusData = {
-    body?: never;
-    path?: never;
-    query?: never;
-    url: '/api/composio/status';
-};
-
-export type ComposioStatusErrors = {
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-};
-
-export type ComposioStatusError = ComposioStatusErrors[keyof ComposioStatusErrors];
-
-export type ComposioStatusResponses = {
-    /**
-     * OK
-     */
-    200: ComposioStatus;
-};
-
-export type ComposioStatusResponse = ComposioStatusResponses[keyof ComposioStatusResponses];
-
-export type ComposioForgetKeyData = {
-    body?: never;
-    path?: never;
-    query?: never;
-    url: '/api/composio/key';
-};
-
-export type ComposioForgetKeyErrors = {
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * Composio apps still use the key.
-     */
-    409: Problem;
-};
-
-export type ComposioForgetKeyError = ComposioForgetKeyErrors[keyof ComposioForgetKeyErrors];
-
-export type ComposioForgetKeyResponses = {
-    /**
-     * OK
-     */
-    200: ComposioStatus;
-};
-
-export type ComposioForgetKeyResponse = ComposioForgetKeyResponses[keyof ComposioForgetKeyResponses];
-
-export type ComposioSetKeyData = {
-    body: ComposioKeyRequest;
-    path?: never;
-    query?: never;
-    url: '/api/composio/key';
-};
-
-export type ComposioSetKeyErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * Composio refused the key.
-     */
-    409: Problem;
-    /**
-     * Composio did not answer.
-     */
-    502: Problem;
-};
-
-export type ComposioSetKeyError = ComposioSetKeyErrors[keyof ComposioSetKeyErrors];
-
-export type ComposioSetKeyResponses = {
-    /**
-     * OK
-     */
-    200: ComposioStatus;
-};
-
-export type ComposioSetKeyResponse = ComposioSetKeyResponses[keyof ComposioSetKeyResponses];
-
-export type ComposioToolkitsData = {
-    body?: never;
-    path?: never;
-    query?: {
-        search?: string;
-    };
-    url: '/api/composio/toolkits';
-};
-
-export type ComposioToolkitsErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * No Composio API key yet.
-     */
-    409: Problem;
-    /**
-     * Composio did not answer.
-     */
-    502: Problem;
-};
-
-export type ComposioToolkitsError = ComposioToolkitsErrors[keyof ComposioToolkitsErrors];
-
-export type ComposioToolkitsResponses = {
-    /**
-     * OK
-     */
-    200: ComposioToolkitList;
-};
-
-export type ComposioToolkitsResponse = ComposioToolkitsResponses[keyof ComposioToolkitsResponses];
-
-export type ComposioConnectionsData = {
-    body?: never;
-    path?: never;
-    query?: never;
-    url: '/api/composio/connections';
-};
-
-export type ComposioConnectionsErrors = {
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-};
-
-export type ComposioConnectionsError = ComposioConnectionsErrors[keyof ComposioConnectionsErrors];
-
-export type ComposioConnectionsResponses = {
-    /**
-     * OK
-     */
-    200: ComposioConnectionList;
-};
-
-export type ComposioConnectionsResponse = ComposioConnectionsResponses[keyof ComposioConnectionsResponses];
-
-export type ComposioAddData = {
-    body: ComposioAddRequest;
-    path?: never;
-    query?: never;
-    url: '/api/composio/connections';
-};
-
-export type ComposioAddErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * No Composio API key yet, or Composio refused it.
-     */
-    409: Problem;
-    /**
-     * Composio did not answer.
-     */
-    502: Problem;
-};
-
-export type ComposioAddError = ComposioAddErrors[keyof ComposioAddErrors];
-
-export type ComposioAddResponses = {
-    /**
-     * OK
-     */
-    200: ComposioConnection;
-};
-
-export type ComposioAddResponse = ComposioAddResponses[keyof ComposioAddResponses];
-
-export type ComposioLinkData = {
-    body?: never;
-    path: {
-        /**
-         * The server name of the Composio app.
-         */
-        server: string;
-    };
-    query?: never;
-    url: '/api/composio/connections/{server}/link';
-};
-
-export type ComposioLinkErrors = {
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * pi-kit did not add that app.
-     */
-    404: Problem;
-    /**
-     * Composio did not answer.
-     */
-    502: Problem;
-};
-
-export type ComposioLinkError = ComposioLinkErrors[keyof ComposioLinkErrors];
-
-export type ComposioLinkResponses = {
-    /**
-     * OK
-     */
-    200: ComposioConnection;
-};
-
-export type ComposioLinkResponse = ComposioLinkResponses[keyof ComposioLinkResponses];
-
 export type PackagesListData = {
     body?: never;
     path?: never;
@@ -10454,22 +12478,6 @@ export type SkillsReadResponses = {
 
 export type SkillsReadResponse = SkillsReadResponses[keyof SkillsReadResponses];
 
-export type GenUiSandboxFrameData = {
-    body?: never;
-    path?: never;
-    query?: never;
-    url: '/api/genui-sandbox/frame.html';
-};
-
-export type GenUiSandboxFrameResponses = {
-    /**
-     * The sandbox bootstrap document.
-     */
-    200: string;
-};
-
-export type GenUiSandboxFrameResponse = GenUiSandboxFrameResponses[keyof GenUiSandboxFrameResponses];
-
 export type TranscribeStatusData = {
     body?: never;
     path?: never;
@@ -10799,6 +12807,1103 @@ export type TranscribeAbortResponses = {
 };
 
 export type TranscribeAbortResponse = TranscribeAbortResponses[keyof TranscribeAbortResponses];
+
+export type VoiceSettingsFrameData = {
+    body?: never;
+    path: {
+        resourceId: string;
+    };
+    query?: never;
+    url: '/api/voice-settings/{resourceId}/frame.html';
+};
+
+export type VoiceSettingsFrameResponses = {
+    /**
+     * Registered credential-free editor bytes.
+     */
+    200: string;
+};
+
+export type VoiceSettingsFrameResponse = VoiceSettingsFrameResponses[keyof VoiceSettingsFrameResponses];
+
+export type VoiceConfigOpenData = {
+    body: VoiceConfigOpen;
+    path?: never;
+    query?: never;
+    url: '/api/voice-config/open';
+};
+
+export type VoiceConfigOpenErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * The local project, chat or installed editor is unavailable.
+     */
+    404: Problem;
+    /**
+     * Configuration is not ready or the editor limit was reached.
+     */
+    503: Problem;
+};
+
+export type VoiceConfigOpenError = VoiceConfigOpenErrors[keyof VoiceConfigOpenErrors];
+
+export type VoiceConfigOpenResponses = {
+    /**
+     * OK
+     */
+    200: VoiceConfigOpened;
+};
+
+export type VoiceConfigOpenResponse = VoiceConfigOpenResponses[keyof VoiceConfigOpenResponses];
+
+export type VoiceConfigRestoreData = {
+    body: VoiceConfigHandle;
+    path?: never;
+    query?: never;
+    url: '/api/voice-config/restore';
+};
+
+export type VoiceConfigRestoreErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * The editor expired, closed or lost local project access.
+     */
+    404: Problem;
+    /**
+     * Configuration is not ready.
+     */
+    503: Problem;
+};
+
+export type VoiceConfigRestoreError = VoiceConfigRestoreErrors[keyof VoiceConfigRestoreErrors];
+
+export type VoiceConfigRestoreResponses = {
+    /**
+     * OK
+     */
+    200: VoiceConfigOpened;
+};
+
+export type VoiceConfigRestoreResponse = VoiceConfigRestoreResponses[keyof VoiceConfigRestoreResponses];
+
+export type VoiceConfigSaveData = {
+    body: VoiceConfigSaveWritable;
+    path?: never;
+    query?: never;
+    url: '/api/voice-config/save';
+};
+
+export type VoiceConfigSaveErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * The editor expired, closed or lost local project access.
+     */
+    404: Problem;
+    /**
+     * Another save is in progress.
+     */
+    409: Problem;
+    /**
+     * Configuration is not ready.
+     */
+    503: Problem;
+};
+
+export type VoiceConfigSaveError = VoiceConfigSaveErrors[keyof VoiceConfigSaveErrors];
+
+export type VoiceConfigSaveResponses = {
+    /**
+     * OK
+     */
+    200: VoiceConfigSaved;
+};
+
+export type VoiceConfigSaveResponse = VoiceConfigSaveResponses[keyof VoiceConfigSaveResponses];
+
+export type VoiceConfigCloseData = {
+    body: VoiceConfigHandle;
+    path?: never;
+    query?: never;
+    url: '/api/voice-config/close';
+};
+
+export type VoiceConfigCloseErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * The editor is unknown or lost local project access.
+     */
+    404: Problem;
+    /**
+     * Configuration is not ready.
+     */
+    503: Problem;
+};
+
+export type VoiceConfigCloseError = VoiceConfigCloseErrors[keyof VoiceConfigCloseErrors];
+
+export type VoiceConfigCloseResponses = {
+    /**
+     * OK
+     */
+    200: VoiceConfigClosed;
+};
+
+export type VoiceConfigCloseResponse = VoiceConfigCloseResponses[keyof VoiceConfigCloseResponses];
+
+export type VoiceLiveSurfaceData = {
+    body: VoiceSurfaceOpenWritable;
+    path?: never;
+    query?: never;
+    url: '/api/voice-live/surface';
+};
+
+export type VoiceLiveSurfaceErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Voice surface registration is unavailable.
+     */
+    503: Problem;
+};
+
+export type VoiceLiveSurfaceError = VoiceLiveSurfaceErrors[keyof VoiceLiveSurfaceErrors];
+
+export type VoiceLiveSurfaceResponses = {
+    /**
+     * OK
+     */
+    200: VoiceSurfaceOpened;
+};
+
+export type VoiceLiveSurfaceResponse = VoiceLiveSurfaceResponses[keyof VoiceLiveSurfaceResponses];
+
+export type VoiceLiveStartData = {
+    body: VoiceLiveStartWritable;
+    path?: never;
+    query?: never;
+    url: '/api/voice-live/start';
+};
+
+export type VoiceLiveStartErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Live voice is unavailable.
+     */
+    503: Problem;
+};
+
+export type VoiceLiveStartError = VoiceLiveStartErrors[keyof VoiceLiveStartErrors];
+
+export type VoiceLiveStartResponses = {
+    /**
+     * OK
+     */
+    200: VoiceStartSessionReply;
+};
+
+export type VoiceLiveStartResponse = VoiceLiveStartResponses[keyof VoiceLiveStartResponses];
+
+export type VoiceLiveTextData = {
+    body: VoiceLiveTextWritable;
+    path?: never;
+    query?: never;
+    url: '/api/voice-live/text';
+};
+
+export type VoiceLiveTextErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Live voice is unavailable.
+     */
+    503: Problem;
+};
+
+export type VoiceLiveTextError = VoiceLiveTextErrors[keyof VoiceLiveTextErrors];
+
+export type VoiceLiveTextResponses = {
+    /**
+     * OK
+     */
+    200: VoiceSubmitTextReply;
+};
+
+export type VoiceLiveTextResponse = VoiceLiveTextResponses[keyof VoiceLiveTextResponses];
+
+export type VoiceLiveEndData = {
+    body: VoiceLiveEndWritable;
+    path?: never;
+    query?: never;
+    url: '/api/voice-live/end';
+};
+
+export type VoiceLiveEndErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Live voice is unavailable.
+     */
+    503: Problem;
+};
+
+export type VoiceLiveEndError = VoiceLiveEndErrors[keyof VoiceLiveEndErrors];
+
+export type VoiceLiveEndResponses = {
+    /**
+     * OK
+     */
+    200: VoiceEndSessionReply;
+};
+
+export type VoiceLiveEndResponse = VoiceLiveEndResponses[keyof VoiceLiveEndResponses];
+
+export type VoiceLiveHeartbeatData = {
+    body: VoiceLiveHeartbeatWritable;
+    path?: never;
+    query?: never;
+    url: '/api/voice-live/heartbeat';
+};
+
+export type VoiceLiveHeartbeatErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * The voice session is no longer active.
+     */
+    409: Problem;
+    /**
+     * Live voice is unavailable.
+     */
+    503: Problem;
+};
+
+export type VoiceLiveHeartbeatError = VoiceLiveHeartbeatErrors[keyof VoiceLiveHeartbeatErrors];
+
+export type VoiceLiveHeartbeatResponses = {
+    /**
+     * OK
+     */
+    200: VoiceLiveStatus;
+};
+
+export type VoiceLiveHeartbeatResponse = VoiceLiveHeartbeatResponses[keyof VoiceLiveHeartbeatResponses];
+
+export type VoiceLiveStatusData = {
+    body: VoiceLiveStatusRequestWritable;
+    path?: never;
+    query?: never;
+    url: '/api/voice-live/status';
+};
+
+export type VoiceLiveStatusErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * The voice chat is unavailable.
+     */
+    403: Problem;
+    /**
+     * Live voice is unavailable.
+     */
+    503: Problem;
+};
+
+export type VoiceLiveStatusError = VoiceLiveStatusErrors[keyof VoiceLiveStatusErrors];
+
+export type VoiceLiveStatusResponses = {
+    /**
+     * OK
+     */
+    200: VoiceLiveStatus;
+};
+
+export type VoiceLiveStatusResponse = VoiceLiveStatusResponses[keyof VoiceLiveStatusResponses];
+
+export type VoiceLiveCaptionsData = {
+    body: VoiceCaptionStreamWritable;
+    path?: never;
+    query?: never;
+    url: '/api/voice-live/captions';
+};
+
+export type VoiceLiveCaptionsErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * The voice session is no longer active.
+     */
+    409: Problem;
+    /**
+     * Live voice is unavailable.
+     */
+    503: Problem;
+};
+
+export type VoiceLiveCaptionsError = VoiceLiveCaptionsErrors[keyof VoiceLiveCaptionsErrors];
+
+export type VoiceLiveCaptionsResponses = {
+    /**
+     * One `VoiceCaptionStreamEvent` per event.
+     */
+    200: string;
+};
+
+export type VoiceLiveCaptionsResponse = VoiceLiveCaptionsResponses[keyof VoiceLiveCaptionsResponses];
+
+export type VoiceLiveCaptionHistoryData = {
+    body: VoiceCaptionHistoryRequestWritable;
+    path?: never;
+    query?: never;
+    url: '/api/voice-live/caption-history';
+};
+
+export type VoiceLiveCaptionHistoryErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * The voice chat is unavailable.
+     */
+    403: Problem;
+    /**
+     * Live voice is unavailable.
+     */
+    503: Problem;
+};
+
+export type VoiceLiveCaptionHistoryError = VoiceLiveCaptionHistoryErrors[keyof VoiceLiveCaptionHistoryErrors];
+
+export type VoiceLiveCaptionHistoryResponses = {
+    /**
+     * OK
+     */
+    200: VoiceCaptionHistory;
+};
+
+export type VoiceLiveCaptionHistoryResponse = VoiceLiveCaptionHistoryResponses[keyof VoiceLiveCaptionHistoryResponses];
+
+export type VoiceLiveDebugHistoryData = {
+    body: VoiceDebugHistoryRequestWritable;
+    path?: never;
+    query?: never;
+    url: '/api/voice-live/debug-history';
+};
+
+export type VoiceLiveDebugHistoryErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Voice diagnostics or this voice chat are unavailable.
+     */
+    403: Problem;
+    /**
+     * Live voice is unavailable.
+     */
+    503: Problem;
+};
+
+export type VoiceLiveDebugHistoryError = VoiceLiveDebugHistoryErrors[keyof VoiceLiveDebugHistoryErrors];
+
+export type VoiceLiveDebugHistoryResponses = {
+    /**
+     * OK
+     */
+    200: VoiceDebugHistory;
+};
+
+export type VoiceLiveDebugHistoryResponse = VoiceLiveDebugHistoryResponses[keyof VoiceLiveDebugHistoryResponses];
+
+export type HistoryCapabilitiesData = {
+    body: GetChatCapabilitiesCall;
+    path?: never;
+    query?: never;
+    url: '/api/chat-history/capabilities';
+};
+
+export type HistoryCapabilitiesErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type HistoryCapabilitiesError = HistoryCapabilitiesErrors[keyof HistoryCapabilitiesErrors];
+
+export type HistoryCapabilitiesResponses = {
+    /**
+     * OK
+     */
+    200: GetChatCapabilitiesReply;
+};
+
+export type HistoryCapabilitiesResponse = HistoryCapabilitiesResponses[keyof HistoryCapabilitiesResponses];
+
+export type HistoryReadData = {
+    body: GetChatHistoryCall;
+    path?: never;
+    query?: never;
+    url: '/api/chat-history/read';
+};
+
+export type HistoryReadErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type HistoryReadError = HistoryReadErrors[keyof HistoryReadErrors];
+
+export type HistoryReadResponses = {
+    /**
+     * OK
+     */
+    200: GetChatHistoryReply;
+};
+
+export type HistoryReadResponse = HistoryReadResponses[keyof HistoryReadResponses];
+
+export type HistorySearchData = {
+    body: SearchChatHistoryCall;
+    path?: never;
+    query?: never;
+    url: '/api/chat-history/search';
+};
+
+export type HistorySearchErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type HistorySearchError = HistorySearchErrors[keyof HistorySearchErrors];
+
+export type HistorySearchResponses = {
+    /**
+     * OK
+     */
+    200: SearchChatHistoryReply;
+};
+
+export type HistorySearchResponse = HistorySearchResponses[keyof HistorySearchResponses];
+
+export type HistoryToolOutputData = {
+    body: GetStoredToolOutputCall;
+    path?: never;
+    query?: never;
+    url: '/api/chat-history/tool-output';
+};
+
+export type HistoryToolOutputErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type HistoryToolOutputError = HistoryToolOutputErrors[keyof HistoryToolOutputErrors];
+
+export type HistoryToolOutputResponses = {
+    /**
+     * OK
+     */
+    200: GetStoredToolOutputReply;
+};
+
+export type HistoryToolOutputResponse = HistoryToolOutputResponses[keyof HistoryToolOutputResponses];
+
+export type AudioSessionPairData = {
+    body: VoiceAudioPairRequestWritable;
+    path?: never;
+    query?: never;
+    url: '/api/voice-audio/pair';
+};
+
+export type AudioSessionPairErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Audio control JSON exceeds the size limit.
+     */
+    413: Problem;
+    /**
+     * Local audio sidecar pairing is unavailable.
+     */
+    503: Problem;
+};
+
+export type AudioSessionPairError = AudioSessionPairErrors[keyof AudioSessionPairErrors];
+
+export type AudioSessionPairResponses = {
+    /**
+     * OK
+     */
+    200: VoiceSidecarPairedConnection;
+};
+
+export type AudioSessionPairResponse = AudioSessionPairResponses[keyof AudioSessionPairResponses];
+
+export type AudioSessionGrantData = {
+    body: VoiceAudioGrantRequestWritable;
+    path?: never;
+    query?: never;
+    url: '/api/voice-audio/grant';
+};
+
+export type AudioSessionGrantErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * The live voice session is unavailable.
+     */
+    409: Problem;
+    /**
+     * Audio control JSON exceeds the size limit.
+     */
+    413: Problem;
+    /**
+     * The local audio sidecar is unavailable.
+     */
+    503: Problem;
+};
+
+export type AudioSessionGrantError = AudioSessionGrantErrors[keyof AudioSessionGrantErrors];
+
+export type AudioSessionGrantResponses = {
+    /**
+     * OK
+     */
+    200: VoiceAudioGrantResult;
+};
+
+export type AudioSessionGrantResponse = AudioSessionGrantResponses[keyof AudioSessionGrantResponses];
+
+export type AudioSessionInterruptData = {
+    body: VoiceAudioInterruptRequestWritable;
+    path?: never;
+    query?: never;
+    url: '/api/voice-audio/interrupt';
+};
+
+export type AudioSessionInterruptErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Playback is unavailable.
+     */
+    409: Problem;
+    /**
+     * Audio control JSON exceeds the size limit.
+     */
+    413: Problem;
+    /**
+     * Live voice is unavailable.
+     */
+    503: Problem;
+};
+
+export type AudioSessionInterruptError = AudioSessionInterruptErrors[keyof AudioSessionInterruptErrors];
+
+export type AudioSessionInterruptResponses = {
+    /**
+     * OK
+     */
+    200: VoiceAudioInterruptResult;
+};
+
+export type AudioSessionInterruptResponse = AudioSessionInterruptResponses[keyof AudioSessionInterruptResponses];
+
+export type VoiceCatalogListData = {
+    body: VoiceCatalogRequest;
+    path?: never;
+    query?: never;
+    url: '/api/voice-catalog/list';
+};
+
+export type VoiceCatalogListErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * A local owner is required.
+     */
+    401: Problem;
+};
+
+export type VoiceCatalogListError = VoiceCatalogListErrors[keyof VoiceCatalogListErrors];
+
+export type VoiceCatalogListResponses = {
+    /**
+     * OK
+     */
+    200: VoiceCatalogPage;
+};
+
+export type VoiceCatalogListResponse = VoiceCatalogListResponses[keyof VoiceCatalogListResponses];
+
+export type VoiceRoutingReadData = {
+    body: VoiceRoutingRead;
+    path?: never;
+    query?: never;
+    url: '/api/voice-routing/read';
+};
+
+export type VoiceRoutingReadErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * A local owner is required.
+     */
+    401: Problem;
+    /**
+     * The source chat is unavailable.
+     */
+    403: Problem;
+};
+
+export type VoiceRoutingReadError = VoiceRoutingReadErrors[keyof VoiceRoutingReadErrors];
+
+export type VoiceRoutingReadResponses = {
+    /**
+     * OK
+     */
+    200: VoiceRoutingReadReply;
+};
+
+export type VoiceRoutingReadResponse = VoiceRoutingReadResponses[keyof VoiceRoutingReadResponses];
+
+export type VoiceRoutingCreateData = {
+    body: VoiceRoutingCreate;
+    path?: never;
+    query?: never;
+    url: '/api/voice-routing/create';
+};
+
+export type VoiceRoutingCreateErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * A local owner is required.
+     */
+    401: Problem;
+    /**
+     * The source chat is unavailable.
+     */
+    403: Problem;
+};
+
+export type VoiceRoutingCreateError = VoiceRoutingCreateErrors[keyof VoiceRoutingCreateErrors];
+
+export type VoiceRoutingCreateResponses = {
+    /**
+     * OK
+     */
+    200: CreateWorkChatReply;
+};
+
+export type VoiceRoutingCreateResponse = VoiceRoutingCreateResponses[keyof VoiceRoutingCreateResponses];
+
+export type VoiceRoutingSelectData = {
+    body: VoiceRoutingSelectWritable;
+    path?: never;
+    query?: never;
+    url: '/api/voice-routing/select';
+};
+
+export type VoiceRoutingSelectErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * A local owner and voice surface are required.
+     */
+    401: Problem;
+    /**
+     * The source session is unavailable.
+     */
+    403: Problem;
+    /**
+     * Voice is unavailable.
+     */
+    503: Problem;
+};
+
+export type VoiceRoutingSelectError = VoiceRoutingSelectErrors[keyof VoiceRoutingSelectErrors];
+
+export type VoiceRoutingSelectResponses = {
+    /**
+     * OK
+     */
+    200: SetCurrentChatReply;
+};
+
+export type VoiceRoutingSelectResponse = VoiceRoutingSelectResponses[keyof VoiceRoutingSelectResponses];
+
+export type VoiceRoutingCapabilitiesData = {
+    body: GetChatCapabilitiesCall;
+    path?: never;
+    query?: never;
+    url: '/api/voice-routing/peer-capabilities';
+};
+
+export type VoiceRoutingCapabilitiesErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * An authenticated peer is required.
+     */
+    401: Problem;
+};
+
+export type VoiceRoutingCapabilitiesError = VoiceRoutingCapabilitiesErrors[keyof VoiceRoutingCapabilitiesErrors];
+
+export type VoiceRoutingCapabilitiesResponses = {
+    /**
+     * OK
+     */
+    200: GetChatCapabilitiesReply;
+};
+
+export type VoiceRoutingCapabilitiesResponse = VoiceRoutingCapabilitiesResponses[keyof VoiceRoutingCapabilitiesResponses];
+
+export type VoiceRoutingPeerReadData = {
+    body: VoiceRoutingPeerCall;
+    path?: never;
+    query?: never;
+    url: '/api/voice-routing/peer-read';
+};
+
+export type VoiceRoutingPeerReadErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * An authenticated peer is required.
+     */
+    401: Problem;
+    /**
+     * The requested work target is outside this instance.
+     */
+    403: Problem;
+};
+
+export type VoiceRoutingPeerReadError = VoiceRoutingPeerReadErrors[keyof VoiceRoutingPeerReadErrors];
+
+export type VoiceRoutingPeerReadResponses = {
+    /**
+     * OK
+     */
+    200: VoiceRoutingPeerReply;
+};
+
+export type VoiceRoutingPeerReadResponse = VoiceRoutingPeerReadResponses[keyof VoiceRoutingPeerReadResponses];
+
+export type VoiceWorkDeliverySendData = {
+    body: VoiceWorkDeliverySendWritable;
+    path?: never;
+    query?: never;
+    url: '/api/voice-work-delivery/send';
+};
+
+export type VoiceWorkDeliverySendErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * The owning voice surface is unavailable.
+     */
+    403: Problem;
+    /**
+     * The voice session is unavailable.
+     */
+    503: Problem;
+};
+
+export type VoiceWorkDeliverySendError = VoiceWorkDeliverySendErrors[keyof VoiceWorkDeliverySendErrors];
+
+export type VoiceWorkDeliverySendResponses = {
+    /**
+     * OK
+     */
+    200: SendChatMessageReply;
+};
+
+export type VoiceWorkDeliverySendResponse = VoiceWorkDeliverySendResponses[keyof VoiceWorkDeliverySendResponses];
+
+export type VoiceWorkDeliveryProposalData = {
+    body: VoiceWorkProposalRequestWritable;
+    path?: never;
+    query?: never;
+    url: '/api/voice-work-delivery/proposal';
+};
+
+export type VoiceWorkDeliveryProposalErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * The owning voice surface is unavailable.
+     */
+    403: Problem;
+    /**
+     * The voice session is unavailable.
+     */
+    503: Problem;
+};
+
+export type VoiceWorkDeliveryProposalError = VoiceWorkDeliveryProposalErrors[keyof VoiceWorkDeliveryProposalErrors];
+
+export type VoiceWorkDeliveryProposalResponses = {
+    /**
+     * OK
+     */
+    200: VoiceWorkProposalReply;
+};
+
+export type VoiceWorkDeliveryProposalResponse = VoiceWorkDeliveryProposalResponses[keyof VoiceWorkDeliveryProposalResponses];
+
+export type VoiceWorkDeliveryProposalDecisionData = {
+    body: VoiceWorkProposalDecisionWritable;
+    path?: never;
+    query?: never;
+    url: '/api/voice-work-delivery/proposal-decision';
+};
+
+export type VoiceWorkDeliveryProposalDecisionErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * The owning voice surface is unavailable.
+     */
+    403: Problem;
+    /**
+     * The original proposal is no longer pending.
+     */
+    409: Problem;
+    /**
+     * The voice session is unavailable.
+     */
+    503: Problem;
+};
+
+export type VoiceWorkDeliveryProposalDecisionError = VoiceWorkDeliveryProposalDecisionErrors[keyof VoiceWorkDeliveryProposalDecisionErrors];
+
+export type VoiceWorkDeliveryProposalDecisionResponses = {
+    /**
+     * OK
+     */
+    200: VoiceWorkProposalDecisionReply;
+};
+
+export type VoiceWorkDeliveryProposalDecisionResponse = VoiceWorkDeliveryProposalDecisionResponses[keyof VoiceWorkDeliveryProposalDecisionResponses];
+
+export type VoiceWorkDeliverySavedStatusData = {
+    body: VoiceWorkDeliverySavedStatus;
+    path?: never;
+    query?: never;
+    url: '/api/voice-work-delivery/saved-status';
+};
+
+export type VoiceWorkDeliverySavedStatusErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type VoiceWorkDeliverySavedStatusError = VoiceWorkDeliverySavedStatusErrors[keyof VoiceWorkDeliverySavedStatusErrors];
+
+export type VoiceWorkDeliverySavedStatusResponses = {
+    /**
+     * OK
+     */
+    200: GetDeliveryStatusReply;
+};
+
+export type VoiceWorkDeliverySavedStatusResponse = VoiceWorkDeliverySavedStatusResponses[keyof VoiceWorkDeliverySavedStatusResponses];
+
+export type VoiceWorkDeliveryStatusData = {
+    body: VoiceWorkDeliveryStatusWritable;
+    path?: never;
+    query?: never;
+    url: '/api/voice-work-delivery/status';
+};
+
+export type VoiceWorkDeliveryStatusErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * The owning voice surface is unavailable.
+     */
+    403: Problem;
+    /**
+     * The voice session is unavailable.
+     */
+    503: Problem;
+};
+
+export type VoiceWorkDeliveryStatusError = VoiceWorkDeliveryStatusErrors[keyof VoiceWorkDeliveryStatusErrors];
+
+export type VoiceWorkDeliveryStatusResponses = {
+    /**
+     * OK
+     */
+    200: GetDeliveryStatusReply;
+};
+
+export type VoiceWorkDeliveryStatusResponse = VoiceWorkDeliveryStatusResponses[keyof VoiceWorkDeliveryStatusResponses];
 
 export type AttendantStatusData = {
     body?: never;
@@ -13065,259 +16170,6 @@ export type UsageGetResponses = {
 };
 
 export type UsageGetResponse = UsageGetResponses[keyof UsageGetResponses];
-
-export type PeersListData = {
-    body?: never;
-    path?: never;
-    query?: never;
-    url: '/api/instances';
-};
-
-export type PeersListErrors = {
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-};
-
-export type PeersListError = PeersListErrors[keyof PeersListErrors];
-
-export type PeersListResponses = {
-    /**
-     * OK
-     */
-    200: PeerManager;
-};
-
-export type PeersListResponse = PeersListResponses[keyof PeersListResponses];
-
-export type PeersInviteData = {
-    body?: never;
-    path?: never;
-    query?: never;
-    url: '/api/instances/invitations';
-};
-
-export type PeersInviteErrors = {
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-};
-
-export type PeersInviteError = PeersInviteErrors[keyof PeersInviteErrors];
-
-export type PeersInviteResponses = {
-    /**
-     * Created
-     */
-    201: PeerInvitationResult;
-};
-
-export type PeersInviteResponse = PeersInviteResponses[keyof PeersInviteResponses];
-
-export type PeersConnectData = {
-    body: PeerConnectWritable;
-    path?: never;
-    query?: never;
-    url: '/api/instances/connect';
-};
-
-export type PeersConnectErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-};
-
-export type PeersConnectError = PeersConnectErrors[keyof PeersConnectErrors];
-
-export type PeersConnectResponses = {
-    /**
-     * OK
-     */
-    200: PeerManager;
-};
-
-export type PeersConnectResponse = PeersConnectResponses[keyof PeersConnectResponses];
-
-export type PeersApproveData = {
-    body: PeerConsent;
-    path: {
-        pairId: string;
-    };
-    query?: never;
-    url: '/api/instances/requests/{pairId}/approve';
-};
-
-export type PeersApproveErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-};
-
-export type PeersApproveError = PeersApproveErrors[keyof PeersApproveErrors];
-
-export type PeersApproveResponses = {
-    /**
-     * OK
-     */
-    200: PeerManager;
-};
-
-export type PeersApproveResponse = PeersApproveResponses[keyof PeersApproveResponses];
-
-export type PeersRejectData = {
-    body?: never;
-    path: {
-        pairId: string;
-    };
-    query?: never;
-    url: '/api/instances/requests/{pairId}';
-};
-
-export type PeersRejectErrors = {
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-};
-
-export type PeersRejectError = PeersRejectErrors[keyof PeersRejectErrors];
-
-export type PeersRejectResponses = {
-    /**
-     * OK
-     */
-    200: PeerManager;
-};
-
-export type PeersRejectResponse = PeersRejectResponses[keyof PeersRejectResponses];
-
-export type PeersUnpairData = {
-    body?: never;
-    path: {
-        peerId: string;
-    };
-    query?: never;
-    url: '/api/instances/{peerId}';
-};
-
-export type PeersUnpairErrors = {
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-};
-
-export type PeersUnpairError = PeersUnpairErrors[keyof PeersUnpairErrors];
-
-export type PeersUnpairResponses = {
-    /**
-     * OK
-     */
-    200: PeerManager;
-};
-
-export type PeersUnpairResponse = PeersUnpairResponses[keyof PeersUnpairResponses];
-
-export type PeersRenameData = {
-    body: RenameEnvironment;
-    path: {
-        peerId: string;
-    };
-    query?: never;
-    url: '/api/instances/{peerId}';
-};
-
-export type PeersRenameErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-};
-
-export type PeersRenameError = PeersRenameErrors[keyof PeersRenameErrors];
-
-export type PeersRenameResponses = {
-    /**
-     * OK
-     */
-    200: PeerManager;
-};
-
-export type PeersRenameResponse = PeersRenameResponses[keyof PeersRenameResponses];
-
-export type PeersProjectsData = {
-    body?: never;
-    path: {
-        peerId: string;
-    };
-    query?: never;
-    url: '/api/instances/{peerId}/projects';
-};
-
-export type PeersProjectsErrors = {
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-};
-
-export type PeersProjectsError = PeersProjectsErrors[keyof PeersProjectsErrors];
-
-export type PeersProjectsResponses = {
-    /**
-     * OK
-     */
-    200: Array<Workspace>;
-};
-
-export type PeersProjectsResponse = PeersProjectsResponses[keyof PeersProjectsResponses];
-
-export type ProjectFoldersListData = {
-    body?: never;
-    path?: never;
-    query?: {
-        directory?: string;
-    };
-    url: '/api/project-folders';
-};
-
-export type ProjectFoldersListErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-};
-
-export type ProjectFoldersListError = ProjectFoldersListErrors[keyof ProjectFoldersListErrors];
-
-export type ProjectFoldersListResponses = {
-    /**
-     * OK
-     */
-    200: ProjectFolders;
-};
-
-export type ProjectFoldersListResponse = ProjectFoldersListResponses[keyof ProjectFoldersListResponses];
 
 export type RoomsHostedData = {
     body?: never;
