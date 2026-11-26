@@ -49,19 +49,6 @@ const args =
     ? process.argv.slice(2)
     : process.argv.slice(1).filter((arg, i) => i > 0 || arg !== '--no-sandbox');
 
-// Offline setup is deliberately dispatched before normal host discovery, service management or profile defaults.
-if (args[0] === 'work-delivery-setup') {
-  const packagedEntry = join(__dirname, 'work-delivery-setup.js');
-  const entry = existsSync(packagedEntry) ? packagedEntry : join(__dirname, '..', 'backend', 'work-delivery-setup.js');
-  const result = spawnSync(process.execPath, [entry, ...args.slice(1)], {
-    stdio: 'inherit',
-    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
-  });
-  if (result.error)
-    process.stderr.write('The local setup command could not start. Build or repair this app installation.\n');
-  process.exit(result.status ?? 1);
-}
-
 // Packaged (the app's Resources/backend, a server install's backend/), this bundle sits beside the host; in a checkout it is dist/apps/cli.
 const packaged = existsSync(join(__dirname, 'service-host.cjs'));
 const hostEntry = packaged ? join(__dirname, 'service-host.cjs') : join(__dirname, '..', 'desktop', 'service-host.cjs');

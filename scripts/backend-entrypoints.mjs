@@ -6,10 +6,7 @@ import runtime from './backend-runtime.cjs';
 /** Stage only reviewed backend entries; every entry must use the existing shipped runtime closure. */
 export function stageBackendEntrypoints(source, destination) {
   const meta = JSON.parse(readFileSync(join(source, 'meta.json'), 'utf8'));
-  const entries = [
-    ['apps/backend/src/main.ts', 'main.js'],
-    ['apps/backend/src/work-delivery-setup.ts', 'work-delivery-setup.js'],
-  ];
+  const entries = [['apps/backend/src/main.ts', 'main.js']];
   const isPackage = (specifier, name) => specifier === name || specifier.startsWith(`${name}/`);
   for (const [entry] of entries) {
     const output = Object.values(meta.outputs).find((candidate) => candidate.entryPoint === entry);

@@ -477,3 +477,39 @@ Protocol compilation passed after removing the obsolete notConfigured capability
 reason. Main database startup and every migration remain unchanged. Setup command,
 packaging and obsolete witness-only test cleanup are the next bounded MS2 commit;
 this checkpoint still does not establish integrated application readiness.
+
+
+## MS2.2 — Retired setup command and witness infrastructure
+
+Removed the CLI dispatch, backend bundle entry, setup/enrollment/witness modules,
+publication/process tests, orphan crash harness and old strict authority tests.
+The deleted authority tests exercised retired proof/ordered-outbox APIs rather
+than the ordinary binding contract covered in MS1. Remaining Voice test fixtures
+no longer enroll or mock witness authority; unused encrypted conversion/backup
+helpers were removed. Their awaited storage/session adaptation remains MS3 work.
+The current setup page says the command is retired; T17, T20A and T36 explicitly
+label old enrollment/lock instructions and evidence as historical.
+
+Packaging staging passed all three cases, including exclusion of a stale setup
+artifact. The affected capability consumer case passed. Five changed entrypoint/
+fixture TypeScript files parsed without diagnostics; protocol compilation and
+`git diff --check` passed. Final removed-symbol scan found no production imports
+or callers of continuity, enrollment, witness, profile ownership, ownsProfile or
+the notConfigured capability reason. Legacy table names remain only as persisted
+schema/history and are not dropped or rewritten. No user profile was opened.
+
+MS2 is functionally complete within this bounded startup scope. The two local
+commits remove the guarantee rather than disable its guards. No replacement
+universal lock framework was added. Upstream service-host/desktop reuse and main
+encrypted-original refusal/backup behavior remain; the latter has direct focused
+evidence above. A manually launched foreign database client is no longer excluded
+by Voice's retired permanent lock. Restoring older backups can lose observations;
+no witness detects or repairs that accepted outcome.
+
+MS3 must port the remaining synchronous Voice fixture/repository/lifecycle calls,
+including VoiceWorkEventsRepository and VoiceLiveService event access noted in
+MS1. OpenAPI/SDK regeneration is MS5. Installed SDK resolution stays the recorded
+MS6 environment issue. Full builds, application startup, Windows packaging and
+audible audio are still unverified. External Merge Sprint Plan changes and Python
+caches remain excluded. Local commits bypass unavailable shell hooks; the explicit
+focused checks above are the verification evidence.

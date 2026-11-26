@@ -70,8 +70,7 @@ import { WorkRoutingService } from './work-routing.service';
 import { VoiceWorkActions } from './voice-work-actions.service';
 import { VoiceWorkDelivery } from './voice-work-delivery';
 import { WorkDeliveriesRepository } from '../db/work-deliveries.repository';
-import { WorkDeliveryContinuityService } from '../db/work-delivery-continuity.service';
-import { WorkDeliveryService, unavailableWorkRuntime, unavailableWorkRetryIssuer } from '../agui/work-delivery.service';
+import { WorkDeliveryService } from '../agui/work-delivery.service';
 import type { WorkDeliveryHost } from '../agui/work-delivery-host';
 import type { AguiService } from '../agui/agui.service';
 import type { TrackedWorkResult } from '../agui/tracked-work-result';
@@ -330,7 +329,7 @@ it('executes a native work action once from its exact accepted turn and links on
       evidence: 'An den Thread Sprachtest den Text',
     }),
   ).toMatchObject({ status: 'queued' });
-  vi.spyOn(f.workHost!, 'capability').mockReturnValue({ state: 'unsupported', reason: 'notConfigured' });
+  vi.spyOn(f.workHost!, 'capability').mockReturnValue({ state: 'unsupported', reason: 'runtimeUnsupported' });
   const unavailable = await typed('An den Thread Sprachtest den Text Hallo senden');
   expect(
     await adapter.host.workAction!(unavailable, {
@@ -528,13 +527,18 @@ it('accepts Realtime actions without evidence and confirms a frozen action on a 
     return { source: 'typed', id } as const;
   };
   const created = await host.workAction!(await input('Leg einen neuen Testthread an'), {
-    name: 'createWorkThread', title: 'Realtime-Test',
+    name: 'createWorkThread',
+    title: 'Realtime-Test',
   });
   expect(created.status).toBe('done');
   const ref = created.threadRef!;
-  expect(await host.workAction!(await input('Schreib hallo!'), {
-    name: 'sendWorkMessage', targetRef: ref, text: 'Hallo!',
-  })).toMatchObject({ status: 'queued', threadRef: ref });
+  expect(
+    await host.workAction!(await input('Schreib hallo!'), {
+      name: 'sendWorkMessage',
+      targetRef: ref,
+      text: 'Hallo!',
+    }),
+  ).toMatchObject({ status: 'queued', threadRef: ref });
   const request = await input('Archiviere den Testthread');
   const proposal = await host.workAction!(request, { name: 'archiveWorkThread', targetRef: ref });
   expect(proposal).toMatchObject({ status: 'confirmationRequired' });
@@ -844,7 +848,7 @@ async function fixture(
   let workDelivery: WorkDeliveryService | undefined;
   let workHost: WorkDeliveryHost | undefined;
   if (withTrackedWork) {
-    // Keep the real command, receipt and routing paths. Stand in for the SDK runner and independent continuity witness.
+    // Keep the real command, receipt and routing paths. Stand in for the SDK runner.
     vi.spyOn(threads, 'patch').mockImplementation(async (id, patch, assertCurrent, beforeMutation) => {
       assertCurrent?.();
       await beforeMutation?.();
@@ -871,30 +875,22 @@ async function fixture(
         }
       );
     });
-    const continuity = new WorkDeliveryContinuityService(f.database);
-    vi.spyOn(continuity, 'assert').mockReturnValue({
-      version: 1,
-      ownerInstanceId: f.instances.instanceId,
-      scope: continuity.scope,
-      registerId: randomUUID(),
-      witnessId: randomUUID(),
-      revision: 0,
-      token: randomUUID(),
-    });
-    vi.spyOn(continuity, 'advance').mockImplementation(() => undefined);
-    const register = new WorkDeliveriesRepository(f.database, f.voiceRecords, continuity);
+    const register = new WorkDeliveriesRepository(f.database);
     const deliveryContract = VOICE_CONTRACT_HASHES.find(({ name }) => name === 'C-D')!;
-    workDelivery = new WorkDeliveryService(register, unavailableWorkRuntime, unavailableWorkRetryIssuer);
+    workDelivery = new WorkDeliveryService(register, {
+      async run() {
+        throw new Error('Runtime unavailable in this fixture.');
+      },
+    });
     workHost = {
       capability: () => ({
         state: 'ready',
         version: deliveryContract.version,
         sha256: deliveryContract.sha256,
-        operations: ['run', 'status', 'confirmation', 'peer', 'voice', 'proposal'],
+        operations: ['run', 'status', 'resend', 'peer', 'voice', 'proposal'],
       }),
-      assertAvailable: () => register.assertAvailable(),
+      assertAvailable: () => undefined,
       ownsWorkTarget: ({ instanceId, threadId }) => instanceId === f.instances.instanceId && !!f.records.get(threadId),
-      wake: () => undefined,
     } as WorkDeliveryHost;
     const delivery = new VoiceWorkDelivery(
       workHost,
