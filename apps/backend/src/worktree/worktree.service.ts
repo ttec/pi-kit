@@ -227,7 +227,7 @@ export class WorktreeService {
       title?: string;
       request?: NewWorktree;
       setup?: 'terminal' | 'skip';
-      reservation?: { plan(path: string): void; ready(facts: WorktreeFacts): void };
+      reservation?: { plan(path: string): void | Promise<void>; ready(facts: WorktreeFacts): void | Promise<void> };
       beforeMutation?: () => Promise<void>;
     },
   ): Promise<WorktreeFacts> {
@@ -287,7 +287,7 @@ export class WorktreeService {
     const branch = names.branch(slug);
     if (options.beforeMutation) await options.beforeMutation();
     mkdirSync(dirname(path), { recursive: true });
-    options.reservation?.plan(join(realpathSync(dirname(path)), basename(path)));
+    await options.reservation?.plan(join(realpathSync(dirname(path)), basename(path)));
     try {
       await wt.addWorktree(projectCwd, path, branch, requested);
     } catch (error) {
@@ -313,7 +313,7 @@ export class WorktreeService {
     );
     // A verification run runs the setup itself and waits for it, so the checks it repeats have what they need: it asks for `skip` here.
     if (script && options.setup !== 'skip') await this.runSetup(real, script, projectCwd);
-    options.reservation?.ready(facts);
+    await options.reservation?.ready(facts);
     return facts;
   }
 

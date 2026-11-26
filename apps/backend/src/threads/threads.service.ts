@@ -55,7 +55,7 @@ export const RECONCILE_INTERVAL_MS = 30_000;
 
 interface ThreadCopyReceipt {
   assertCurrent?(): void;
-  published?(id: string): void;
+  published?(id: string): void | Promise<void>;
 }
 
 /** What a run needs to know about its thread before pi is opened. */
@@ -126,20 +126,22 @@ export class ThreadsService implements OnApplicationBootstrap, OnModuleDestroy {
   }
 
   /** Projected owner status for voice discovery, without opening a thread or touching its activity. */
-  voiceWorkChats(workspace?: string, includeArchived = false) {
-    const lookups = this.status.lookups();
-    return this.threads.list({ cwd: workspace, includeArchived }).map((row) => this.voiceWorkChatView(row, lookups));
+  async voiceWorkChats(workspace?: string, includeArchived = false) {
+    const lookups = await this.status.lookups();
+    return Promise.all(
+      (await this.threads.list({ cwd: workspace, includeArchived })).map((row) => this.voiceWorkChatView(row, lookups)),
+    );
   }
 
-  voiceWorkChat(threadId: string) {
-    const row = this.threads.get(threadId);
+  async voiceWorkChat(threadId: string) {
+    const row = await this.threads.get(threadId);
     return row && this.voiceWorkChatView(row);
   }
 
-  private voiceWorkChatView(row: ThreadRow, lookups?: StateLookups) {
-    const state = this.status.stateOf(row, lookups);
+  private async voiceWorkChatView(row: ThreadRow, lookups?: StateLookups) {
+    const state = await this.status.stateOf(row, lookups);
     const queue = this.sessions.queue(row.id);
-    const lastRun = lookups ? lookups.lastRuns.get(row.id) : this.events.lastRun(row.id);
+    const lastRun = lookups ? lookups.lastRuns.get(row.id) : await this.events.lastRun(row.id);
     const status: VoiceWorkAssignment['chat']['status'] = {
       type: 'work',
       activity: state.activity,
@@ -328,7 +330,7 @@ export class ThreadsService implements OnApplicationBootstrap, OnModuleDestroy {
    */
   async place(id: string, placement: ThreadPlacement): Promise<ThreadDetail> {
     const row = await this.require(id);
-    const reserved = this.threads.draftWorktree(id);
+    const reserved = await this.threads.draftWorktree(id);
     if (reserved && !reserved.actual_path) {
       throw new ConflictException('This draft already has a worktree placement reserved for its first message.');
     }
@@ -384,8 +386,8 @@ export class ThreadsService implements OnApplicationBootstrap, OnModuleDestroy {
       await operation;
       assertCurrent();
       if (requireOriginal) {
-        const original = this.threads.draftWorktree(id)?.actual_path;
-        if (!original || this.require(id).worktreePath !== original || !existsSync(original))
+        const original = (await this.threads.draftWorktree(id))?.actual_path;
+        if (!original || (await this.require(id)).worktreePath !== original || !existsSync(original))
           throw new ConflictException('The original worktree placement is unverified.');
       }
     } finally {
@@ -394,9 +396,9 @@ export class ThreadsService implements OnApplicationBootstrap, OnModuleDestroy {
   }
 
   private async provisionDraftWorktree(id: string, assertCurrent: () => void): Promise<void> {
-    const placement = this.threads.draftWorktree(id);
+    const placement = await this.threads.draftWorktree(id);
     if (!placement) return;
-    const row = this.require(id);
+    const row = await this.require(id);
     const unknown = () => new ConflictException('The original worktree placement is unverified.');
     if (placement.actual_path) {
       // Later sends use the thread's current placement after a workbench handoff.
@@ -405,23 +407,24 @@ export class ThreadsService implements OnApplicationBootstrap, OnModuleDestroy {
     }
     if (row.messageCount > 0 || existsSync(row.sessionPath) || row.worktreePath || row.origin !== 'app')
       throw unknown();
-    const assertDraft = () => {
+    const assertDraft = async () => {
       assertCurrent();
-      const current = this.threads.get(id);
+      const current = await this.threads.get(id);
+      assertCurrent();
       if (current?.createdAt !== row.createdAt || current.cwd !== row.cwd || current.worktreePath || current.archived)
         throw unknown();
     };
-    assertDraft();
+    await assertDraft();
     let facts: WorktreeFacts;
-    if (this.threads.startDraftWorktree(id)) {
+    if (await this.threads.startDraftWorktree(id)) {
       facts = await this.worktrees.create(row.cwd, {
         threadId: id,
         ...(row.title ? { title: row.title } : {}),
         request: NewWorktreeSchema.parse(JSON.parse(placement.requested_json)),
         reservation: {
-          plan: (path) => {
-            assertDraft();
-            this.threads.planDraftWorktree(id, path);
+          plan: async (path) => {
+            await assertDraft();
+            await this.threads.planDraftWorktree(id, path);
           },
           ready: (ready) => this.threads.recordDraftWorktreeReady(id, ready),
         },
@@ -440,15 +443,15 @@ export class ThreadsService implements OnApplicationBootstrap, OnModuleDestroy {
       )
         throw unknown();
     }
-    assertDraft();
+    await assertDraft();
     this.sessions.dispose(id);
     const session = await this.sessions.createSession(facts.path, id);
     const baseCommit = await this.outcomes.headOf(facts.path);
-    assertDraft();
-    this.threads.finishDraftWorktree(id, session.path, facts, baseCommit);
+    await assertDraft();
+    await this.threads.finishDraftWorktree(id, session.path, facts, baseCommit);
     void this.outcomes.track(facts.path);
     this.status.listChanged();
-    this.status.touch(id);
+    await this.status.touch(id);
   }
 
   async patch(
@@ -502,7 +505,7 @@ export class ThreadsService implements OnApplicationBootstrap, OnModuleDestroy {
         await this.worktrees.remove(row, { force: worktree === 'force' }, undefined, beforeMutation);
       } else if (beforeMutation) {
         await beforeMutation();
-        if (this.events.lastRun(id)?.status === 'running') {
+        if ((await this.events.lastRun(id))?.status === 'running') {
           throw new ConflictException('Stop the run before deleting the thread.');
         }
       }
@@ -595,7 +598,11 @@ export class ThreadsService implements OnApplicationBootstrap, OnModuleDestroy {
   }
 
   /** A session file pi wrote becomes a thread; `source` is the thread or file it was copied from. */
-  async adopt(session: NewPiSession, source?: Pick<ThreadRow, 'sessionPath'> & { id?: string }, receipt?: ThreadCopyReceipt): Promise<ThreadDetail> {
+  async adopt(
+    session: NewPiSession,
+    source?: Pick<ThreadRow, 'sessionPath'> & { id?: string },
+    receipt?: ThreadCopyReceipt,
+  ): Promise<ThreadDetail> {
     receipt?.assertCurrent?.();
     const sourceId =
       source && (source.id ?? (await this.threads.all()).find((row) => row.sessionPath === source.sessionPath)?.id);
@@ -603,7 +610,7 @@ export class ThreadsService implements OnApplicationBootstrap, OnModuleDestroy {
     const indexed = await this.threads.get(session.id);
     if (indexed && indexed.sessionPath !== session.path)
       throw new ConflictException('The session ID already belongs to another file.');
-    // Before the first await: a reconcile pass in between would index the new file as a session the CLI made.
+    // Publish the copied session and its receipt together before reconciling file facts.
     if (!indexed) {
       const draft = {
         id: session.id,
@@ -735,7 +742,7 @@ export class ThreadsService implements OnApplicationBootstrap, OnModuleDestroy {
     signal?: AbortSignal,
   ): Promise<SelectedBranch & Omit<PiTreeSource, 'entries' | 'leafId'>> {
     try {
-      const row = this.require(id);
+      const row = await this.require(id);
       const source = await this.sessions.treeSource(row.id, row.sessionPath, row.leafId ?? undefined, {
         readOnly: true,
         leafMtime: row.leafMtime ?? undefined,
@@ -761,7 +768,7 @@ export class ThreadsService implements OnApplicationBootstrap, OnModuleDestroy {
   ): Promise<RunTarget> {
     if (this.deleting.has(threadId)) throw new ConflictException('This thread is being deleted.');
     let row = await this.threads.get(threadId);
-    if (row && !options.open && row.messageCount === 0 && this.threads.draftWorktree(threadId)) {
+    if (row && !options.open && row.messageCount === 0 && (await this.threads.draftWorktree(threadId))) {
       await this.ensureDraftWorktree(threadId);
       row = await this.require(threadId);
     }

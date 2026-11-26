@@ -230,12 +230,15 @@ export class ThreadsRepository {
       );
   }
 
-  publishCopiedDraft(thread: Parameters<ThreadsRepository['insertDraft']>[0], record: (id: string) => void): void {
-    this.database.durable(() =>
+  async publishCopiedDraft(
+    thread: Parameters<ThreadsRepository['insertDraft']>[0],
+    record: (id: string) => void | Promise<void>,
+  ): Promise<void> {
+    await this.database.durable(() =>
       this.db
-        .transaction(() => {
-          this.insertDraft(thread);
-          record(thread.id);
+        .transaction(async () => {
+          await this.insertDraft(thread);
+          await record(thread.id);
         })
         .immediate(),
     );
@@ -305,38 +308,40 @@ export class ThreadsRepository {
   }
 
   /** Called in the draft creation transaction, before the thread is published. */
-  saveDraftWorktree(id: string, request: NewWorktree): void {
-    this.db
+  async saveDraftWorktree(id: string, request: NewWorktree): Promise<void> {
+    await this.db
       .prepare('INSERT INTO voice_worktree_drafts (thread_id, requested_json) VALUES (?, ?)')
       .run(id, JSON.stringify(request));
   }
 
-  draftWorktree(id: string): DraftWorktree | undefined {
-    return this.db.prepare('SELECT * FROM voice_worktree_drafts WHERE thread_id = ?').get(id) as
+  async draftWorktree(id: string): Promise<DraftWorktree | undefined> {
+    return (await this.db.prepare('SELECT * FROM voice_worktree_drafts WHERE thread_id = ?').get(id)) as
       DraftWorktree | undefined;
   }
 
-  startDraftWorktree(id: string): boolean {
+  async startDraftWorktree(id: string): Promise<boolean> {
     return this.database.durable(
-      () =>
-        this.db
-          .prepare(
-            'UPDATE voice_worktree_drafts SET placement_started = 1 WHERE thread_id = ? AND placement_started = 0',
-          )
-          .run(id).changes === 1,
+      async () =>
+        (
+          await this.db
+            .prepare(
+              'UPDATE voice_worktree_drafts SET placement_started = 1 WHERE thread_id = ? AND placement_started = 0',
+            )
+            .run(id)
+        ).changes === 1,
     );
   }
 
-  planDraftWorktree(id: string, path: string): void {
-    this.database.durable(() =>
+  async planDraftWorktree(id: string, path: string): Promise<void> {
+    await this.database.durable(() =>
       this.db
         .prepare('UPDATE voice_worktree_drafts SET planned_path = ? WHERE thread_id = ? AND planned_path IS NULL')
         .run(path, id),
     );
   }
 
-  recordDraftWorktreeReady(id: string, facts: WorktreeFacts): void {
-    this.database.durable(() =>
+  async recordDraftWorktreeReady(id: string, facts: WorktreeFacts): Promise<void> {
+    await this.database.durable(() =>
       this.db
         .prepare(
           'UPDATE voice_worktree_drafts SET ready_json = ? WHERE thread_id = ? AND planned_path = ? AND ready_json IS NULL',
@@ -345,13 +350,18 @@ export class ThreadsRepository {
     );
   }
 
-  finishDraftWorktree(id: string, sessionPath: string, worktree: WorktreeFacts, baseCommit: string | null): void {
-    this.database.durable(() =>
+  async finishDraftWorktree(
+    id: string,
+    sessionPath: string,
+    worktree: WorktreeFacts,
+    baseCommit: string | null,
+  ): Promise<void> {
+    await this.database.durable(() =>
       this.db
-        .transaction(() => {
-          this.relocateDraft(id, { sessionPath, worktree });
-          this.setBase(id, baseCommit, 'start');
-          this.db
+        .transaction(async () => {
+          await this.relocateDraft(id, { sessionPath, worktree });
+          await this.setBase(id, baseCommit, 'start');
+          await this.db
             .prepare('UPDATE voice_worktree_drafts SET actual_path = ? WHERE thread_id = ?')
             .run(worktree.path, id);
         })

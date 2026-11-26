@@ -654,3 +654,18 @@ live takeover/heartbeat/ending behavior remain for their concrete compatibility
 and lifecycle consumers. Legacy SQL rows, migrations and profile files remain
 untouched. The coordinator's external Merge Sprint Plan edit and two Python cache
 directories remain excluded. All changes are local; nothing was pushed or released.
+
+
+## MS4.1 — Awaited thread publication and draft placement
+
+Thread discovery now awaits saved rows and status projections without opening a
+session. Copied draft publication awaits its receipt inside the same async
+transaction, so a rejected receipt rolls back the draft. Draft worktree reads,
+reservation and final placement writes are awaited; worktree creation awaits its
+plan/ready callbacks before proceeding. Existing saved placement rows and normal
+Work placement remain in use; no parser, migration or replacement framework added.
+
+Two focused integration cases passed: real storage receipt rollback and successful
+placement across close/reopen, and controlled async Voice discovery without session
+opening. Prettier passed for the changed source. Older synchronous broad fixtures
+remain integration debt; no installed-SDK run or full build is claimed here.
