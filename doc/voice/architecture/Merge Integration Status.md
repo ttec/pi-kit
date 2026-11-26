@@ -513,3 +513,21 @@ MS6 environment issue. Full builds, application startup, Windows packaging and
 audible audio are still unverified. External Merge Sprint Plan changes and Python
 caches remain excluded. Local commits bypass unavailable shell hooks; the explicit
 focused checks above are the verification evidence.
+
+## MS3.1 — Async saved chat and configuration storage
+
+VoiceChatsRepository now uses main AsyncSqlite rather than the removed synchronous
+Drizzle adapter. PluginConfigRepository reads, writes, iteration and the config
+commit participant await actual storage completion within one writer transaction.
+Saved create fingerprints, revisions, JSON layouts and legacy default snapshots
+remain compatible. Credential references and the chat mutation still commit
+atomically; credential values remain outside chat configuration.
+
+Three direct real-database cases passed: saved chat replay/reopen/revision conflict,
+failed then successful credential-reference commit with rollback, and legacy
+snapshot defaults without replacement. The fixture caught raw SQL column names
+being passed to a strict config schema; decoding now selects only contract fields.
+No migration or existing user data changed. Configuration operation/version rows
+remain necessary for atomic native-secret reference publication and cleanup, not
+retired Work delivery proof. The next MS3 step ports configuration/chat consumers;
+this repository checkpoint does not establish callable integrated Voice behavior.
