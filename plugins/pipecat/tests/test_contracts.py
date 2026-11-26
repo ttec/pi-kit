@@ -121,7 +121,7 @@ class ContractTests(unittest.TestCase):
         contracts = Contracts(ARTIFACTS)
         for contract, schema, version in [
             ("C-D", "SendChatMessageCall", 1),
-            ("C-W", "TrackedQueueSnapshot", 1),
+            ("C-W", "UnsupportedQueueSchema", 1),
             ("C-A", "VoiceAudioHandshake", 2),
             ("C-L", "VoiceSubmitTextCall", 1),
             ("C-P", "VoicePluginConfigSnapshot", 1),

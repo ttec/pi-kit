@@ -375,7 +375,7 @@ export class DesktopVoiceWorkRouting extends VoiceWorkRouting {
     const body = VoiceWorkDeliverySendSchema.safeParse({
       handle,
       session,
-      call: { v: 1, op: 'sendChatMessage', callId, params: { requestId, target: threadRef, text, delivery: 'steer' } },
+      call: { v: 2, op: 'sendChatMessage', callId, params: { requestId, target: threadRef, text, delivery: 'steer' } },
     });
     if (!body.success) return 'unavailable' as const;
     const handoff = { source: ref, requestId, threadRef };
@@ -478,7 +478,7 @@ export class DesktopVoiceWorkRouting extends VoiceWorkRouting {
     const callId = crypto.randomUUID();
     const body = VoiceWorkDeliverySavedStatusSchema.parse({
       source,
-      call: { v: 1, op: 'getDeliveryStatus', callId, params: { requestId, threadRef } },
+      call: { v: 2, op: 'getDeliveryStatus', callId, params: { requestId, threadRef } },
     });
     const reply = GetDeliveryStatusReplySchema.parse(await this.postHandoff('saved-status', body, signal));
     signal.throwIfAborted();
@@ -497,7 +497,7 @@ export class DesktopVoiceWorkRouting extends VoiceWorkRouting {
     this.handoffs.update((entries) =>
       entries.map((entry) =>
         entry.requestId === handoff.requestId &&
-        (entry.receipt?.delivery.deliveryRevision ?? -1) <= delivery.deliveryRevision
+        (entry.receipt?.delivery.deliveryRevision ?? -1) < delivery.deliveryRevision
           ? { ...entry, receipt: { delivery } }
           : entry,
       ),

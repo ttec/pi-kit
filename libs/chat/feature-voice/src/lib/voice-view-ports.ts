@@ -39,8 +39,6 @@ type PersistentTarget = { status: 'ready'; chat: VoiceWorkCandidate } | { status
 
 export interface VoiceWorkReceipt {
   readonly delivery: DeliveryResult;
-  /** Authorized evidence already matched to this exact request and destination. */
-  readonly sdkEvidence?: 'accepted' | 'handled';
   /** Independent run outcome already matched to this exact request and destination. */
   readonly workOutcome?: 'finished' | 'error' | 'aborted';
 }

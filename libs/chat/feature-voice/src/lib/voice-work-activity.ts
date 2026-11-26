@@ -233,15 +233,10 @@ const proposalLabels = {
                       <p class="text-xs opacity-75">{{ chat.instanceName }} Â· {{ chat.projectName }}</p>
                     }
                     <p class="text-sm">{{ deliveryKey(item.delivery) | transloco }}</p>
-                    @if (item.sdkEvidence === 'accepted') {
-                      <p class="text-sm">{{ 'chat.voiceConversationView.routing.accepted' | transloco }}</p>
-                    } @else if (item.sdkEvidence === 'handled') {
-                      <p class="text-sm">{{ 'chat.voiceConversationView.routing.handled' | transloco }}</p>
-                    }
                     @if (item.workOutcome; as outcome) {
                       <p class="text-sm">{{ outcomes[outcome] | transloco }}</p>
                     }
-                    @if (item.delivery.status === 'unknown' && item.delivery.retry === 'blockedUnknown') {
+                    @if (item.delivery.status === 'unknown') {
                       <p class="mt-1 text-sm opacity-80">
                         {{ 'chat.voiceConversationView.routing.unknownHelp' | transloco }}
                       </p>

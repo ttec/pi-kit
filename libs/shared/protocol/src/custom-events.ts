@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { ComposerRegistrationSchema } from './composer';
-import { hasQueueEvidence, QueueSnapshotSchema, readQueueSnapshot, type QueueSnapshot } from './queue';
+import { QueueSnapshotSchema, readQueueSnapshot, type QueueSnapshot } from './queue';
 import { PreviewRegistrationSchema } from './preview';
 
 /**
@@ -26,46 +26,23 @@ const piQueueDisplay = z.object({
   followUpTexts: z.array(z.string()).optional(),
 });
 export const PiQueueSchema = piQueueDisplay.extend({
-  tracked: QueueSnapshotSchema.shape.tracked,
-  trackedRows: QueueSnapshotSchema.shape.trackedRows,
   editingBlocked: QueueSnapshotSchema.shape.editingBlocked,
 });
 
 export function readPiQueueEvent(value: unknown): z.infer<typeof PiQueueSchema> {
-  const display = piQueueDisplay.safeParse(value);
-  if (!display.success || !value || typeof value !== 'object') return { steer: 0, followUp: 0, editingBlocked: true };
-  if (!hasQueueEvidence(value)) return display.data;
-  const { steerTexts, followUpTexts } = display.data;
-  if (steerTexts?.length !== display.data.steer || followUpTexts?.length !== display.data.followUp) {
-    return { ...display.data, editingBlocked: true };
-  }
-  const { tracked, trackedRows, editingBlocked } = readQueueSnapshot({
-    ...value,
-    steering: steerTexts,
-    followUp: followUpTexts,
-  });
-  return {
-    ...display.data,
-    ...(editingBlocked ? { editingBlocked } : tracked && trackedRows ? { tracked, trackedRows } : {}),
-  };
+  const parsed = PiQueueSchema.safeParse(value);
+  if (!parsed.success) return { steer: 0, followUp: 0, editingBlocked: true };
+  // Saved v1 queue events may carry retired metadata. Display them without offering live edits.
+  if (value && typeof value === 'object' && (Object.hasOwn(value, 'tracked') || Object.hasOwn(value, 'trackedRows')))
+    return { ...parsed.data, editingBlocked: true };
+  return parsed.data;
 }
-
-export function queueSnapshotFromEvent(
-  event: z.infer<typeof PiQueueSchema>,
-  placeholder: string,
-  scope?: Parameters<typeof readQueueSnapshot>[1],
-): QueueSnapshot {
-  if (event.editingBlocked) {
-    return { steering: event.steerTexts ?? [], followUp: event.followUpTexts ?? [], editingBlocked: true };
-  }
-  return readQueueSnapshot(
-    {
-      ...event,
-      steering: event.steerTexts ?? Array.from({ length: event.steer }, () => placeholder),
-      followUp: event.followUpTexts ?? Array.from({ length: event.followUp }, () => placeholder),
-    },
-    scope,
-  );
+export function queueSnapshotFromEvent(event: z.infer<typeof PiQueueSchema>, placeholder: string): QueueSnapshot {
+  return readQueueSnapshot({
+    steering: event.steerTexts ?? Array.from({ length: event.steer }, () => placeholder),
+    followUp: event.followUpTexts ?? Array.from({ length: event.followUp }, () => placeholder),
+    ...(event.editingBlocked ? { editingBlocked: true } : {}),
+  });
 }
 
 export const PiRetrySchema = z.object({
@@ -144,7 +121,11 @@ export function isPiCustomEventName(name: string): name is PiCustomEventName {
 export function parsePiCustomEvent(event: { name: string; value: unknown }): PiCustomEvent | undefined {
   if (!isPiCustomEventName(event.name)) return undefined;
   if (event.name === 'pi.queue') {
-    if (!hasQueueEvidence(event.value) && !piQueueDisplay.safeParse(event.value).success) return undefined;
+    if (
+      !piQueueDisplay.safeParse(event.value).success &&
+      !(event.value && typeof event.value === 'object' && Object.hasOwn(event.value, 'editingBlocked'))
+    )
+      return undefined;
     return { name: event.name, value: readPiQueueEvent(event.value) };
   }
   const parsed = PI_CUSTOM_EVENTS[event.name].safeParse(event.value);

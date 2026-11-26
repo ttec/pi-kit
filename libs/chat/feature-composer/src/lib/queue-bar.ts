@@ -1,23 +1,8 @@
 import { TranslocoPipe } from '@pi-kit/i18n';
-import {
-  afterNextRender,
-  ChangeDetectionStrategy,
-  Component,
-  computed,
-  ElementRef,
-  inject,
-  Injector,
-  signal,
-  viewChild,
-} from '@angular/core';
-import type { QueueItem, StableQueueTarget } from '@pi-kit/protocol';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import type { QueueItem } from '@pi-kit/protocol';
 import { ChatStore } from '@pi-kit/chat/data';
 import { PkIcon } from '@pi-kit/design-system';
-
-interface QueueDraft {
-  target: StableQueueTarget;
-  text: string;
-}
 
 /**
  * The queue bar (doc/docs/design-system.md "Queue bar"): the messages pi holds for the running turn, docked
@@ -69,7 +54,7 @@ interface QueueDraft {
             </button>
           </div>
         }
-        @for (row of rows(); track row.stable?.queueEntryId ?? row.kind + ':' + row.index + ':' + row.text) {
+        @for (row of rows(); track row.kind + ':' + row.index + ':' + row.text) {
           <div class="item" [class.open]="open() === rowKey(row)" data-testid="queue-row" [attr.data-kind]="row.kind">
             <div class="row">
               <span class="kind" [class.steer]="row.kind === 'steer'">{{
@@ -102,12 +87,8 @@ interface QueueDraft {
                   <button
                     type="button"
                     class="btn btn-ghost btn-sm"
-                    [title]="
-                      (row.stable ? 'chat.queueBar.editQueuedMessage' : 'chat.queueBar.putTheTextBackInTheComposer')
-                        | transloco
-                    "
-                    [disabled]="!!editing()"
-                    (click)="edit(row, $event)"
+                    [title]="'chat.queueBar.putTheTextBackInTheComposer' | transloco"
+                    (click)="edit(row)"
                   >
                     {{ 'chat.queueBar.edit' | transloco }}
                   </button>
@@ -130,42 +111,13 @@ interface QueueDraft {
                     {{ 'chat.queueBar.steerNow' | transloco }}
                   </button>
                 }
-                <button type="button" class="btn btn-sm" [disabled]="!!editing()" (click)="edit(row, $event)">
+                <button type="button" class="btn btn-sm" (click)="edit(row)">
                   {{ 'chat.queueBar.edit' | transloco }}
                 </button>
               </div>
             }
           </div>
         }
-      </div>
-    }
-    @if (editing(); as draft) {
-      <div #queueEditor class="mt-2 rounded-box border border-base-300 bg-base-100 p-3" data-testid="queue-editor">
-        <label class="block">
-          <span class="font-semibold">{{ 'chat.queueBar.editQueuedMessage' | transloco }}</span>
-          <textarea
-            #queueDraft
-            class="textarea mt-1 w-full"
-            rows="3"
-            [value]="draft.text"
-            [readOnly]="saving()"
-            (input)="setEditText(queueDraft.value)"
-          ></textarea>
-        </label>
-        <p class="text-sm opacity-80">{{ 'chat.queueBar.queuedEditMayProgress' | transloco }}</p>
-        <div class="mt-2 flex justify-end gap-2">
-          <button type="button" class="btn btn-ghost btn-sm" [disabled]="saving()" (click)="cancelEdit()">
-            {{ 'chat.queueBar.cancelQueueEdit' | transloco }}
-          </button>
-          <button
-            type="button"
-            class="btn btn-primary btn-sm"
-            [disabled]="saving() || blocked() || !draft.text.trim()"
-            (click)="saveEdit(draft)"
-          >
-            {{ 'chat.queueBar.saveQueueEdit' | transloco }}
-          </button>
-        </div>
       </div>
     }
   `,
@@ -175,19 +127,8 @@ export class QueueBar {
   protected readonly rows = computed<QueueItem[]>(() => this.chat.queueRows());
   protected readonly blocked = computed(() => this.chat.queue().editingBlocked === true);
   protected readonly open = signal<string | undefined>(undefined);
-  private readonly draft = signal<QueueDraft | undefined>(undefined);
-  private readonly draftInput = viewChild<ElementRef<HTMLTextAreaElement>>('queueDraft');
-  private readonly editor = viewChild<ElementRef<HTMLElement>>('queueEditor');
-  private readonly injector = inject(Injector);
-  private opener?: HTMLButtonElement;
-  protected readonly saving = signal(false);
-  protected readonly editing = computed(() => {
-    const draft = this.draft();
-    return draft && draft.target.threadRef.threadId === this.chat.threadId() ? draft : undefined;
-  });
-
   protected rowKey(row: QueueItem): string {
-    return row.stable?.queueEntryId ?? `${row.kind}:${row.index}`;
+    return `${row.kind}:${row.index}`;
   }
 
   protected toggle(row: QueueItem): void {
@@ -195,50 +136,7 @@ export class QueueBar {
     this.open.update((current) => (current === key ? undefined : key));
   }
 
-  protected edit(row: QueueItem, event: Event): void {
-    if (this.blocked() || row.editingBlocked) return;
-    if (!row.stable) {
-      void this.chat.editQueued(row);
-      return;
-    }
-    if (event.currentTarget instanceof HTMLButtonElement) this.opener = event.currentTarget;
-    this.draft.set({ target: row.stable, text: row.text });
-    afterNextRender({ write: () => this.draftInput()?.nativeElement.focus() }, { injector: this.injector });
-  }
-
-  protected setEditText(text: string): void {
-    this.draft.update((draft) => draft && { ...draft, text });
-  }
-
-  protected cancelEdit(): void {
-    const editor = this.editor()?.nativeElement;
-    const restoreFocus =
-      editor &&
-      (editor.ownerDocument.activeElement === editor.ownerDocument.body ||
-        editor.contains(editor.ownerDocument.activeElement));
-    const opener = this.opener;
-    this.opener = undefined;
-    this.draft.set(undefined);
-    if (restoreFocus) {
-      afterNextRender(
-        {
-          write: () => {
-            if (opener?.isConnected) opener.focus();
-            else this.chat.focusComposer();
-          },
-        },
-        { injector: this.injector },
-      );
-    }
-  }
-
-  protected async saveEdit(draft: QueueDraft): Promise<void> {
-    if (this.saving() || this.blocked() || !draft.text.trim()) return;
-    this.saving.set(true);
-    try {
-      if ((await this.chat.saveQueueEdit(draft.target, draft.text)) && this.draft() === draft) this.cancelEdit();
-    } finally {
-      this.saving.set(false);
-    }
+  protected edit(row: QueueItem): void {
+    if (!this.blocked() && !row.editingBlocked) void this.chat.editQueued(row);
   }
 }

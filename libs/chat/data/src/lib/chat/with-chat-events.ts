@@ -28,8 +28,7 @@ export function withChatEvents<_>() {
         const translate = inject(Language).t;
         const bus = store._bus;
         const threads = store._threads;
-        const queueOwner = inject(WORKBENCH).ownerId;
-        const queueScope = () => ({ threadId: store.threadId() ?? undefined, instanceId: queueOwner });
+
         const previewScope = inject(WORKBENCH).ownerId ?? 'local';
 
         // The built-ins are the thread's (its commands, its folder, its `!shell`): a background agent's store, with a registry of its own, adds none.
@@ -165,7 +164,7 @@ export function withChatEvents<_>() {
                 const snapshot = event.value as ThreadHydration;
                 const id = previewThread();
                 if (id) bus.setPreview(id, snapshot.preview ?? { op: 'clear' }, false);
-                const queue = readQueueSnapshot(snapshot.view.queue, queueScope());
+                const queue = readQueueSnapshot(snapshot.view.queue);
                 patchState(store, {
                   ...snapshot.view,
                   queue,
@@ -196,11 +195,7 @@ export function withChatEvents<_>() {
                 }
                 case 'pi.queue': {
                   // A log written before the texts were carried replays with counts only: the rows say what they can.
-                  const queue = queueSnapshotFromEvent(
-                    parsed.value,
-                    translate('chat.withChatEvents.queuedMessage'),
-                    queueScope(),
-                  );
+                  const queue = queueSnapshotFromEvent(parsed.value, translate('chat.withChatEvents.queuedMessage'));
                   patchState(store, { queue });
                   if (queue.editingBlocked) void store.loadQueue();
                   break;

@@ -1,10 +1,10 @@
 # Simplified Voice delivery contract — MS0
 
-Revision 1, 26 November 2026. Normative implementation handoff for Merge Sprint
-revision 1, started by explicit user instruction on 26 November 2026. Awaiting the
-joint MS0 walkthrough and acceptance before MS1. This document freezes the successor
-contract; it does not enable a new route, advertise a capability or change live v1
-schemas. Zod remains the wire-schema authority when MS1 implements this contract.
+Revision 1, 26 November 2026. The user accepted the MS0 handoff and authorized
+implementation. MS1 publishes C-D v2 and affected C-L v2 source contracts; Zod is
+the wire-schema authority. The merged application remains unfinished until the
+later startup, storage and integrated verification tasks are complete. This
+contract grants no execution, durability or deterministic deduplication guarantee.
 
 ## Identity and agent input
 

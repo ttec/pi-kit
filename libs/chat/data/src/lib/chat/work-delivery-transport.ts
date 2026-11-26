@@ -14,7 +14,7 @@ const contract = VOICE_CONTRACT_HASHES.find((entry) => entry.name === 'C-D')!;
 const jsonHeaders = { 'Content-Type': 'application/json' };
 const readTimeout = () => AbortSignal.timeout(10_000);
 type DeliveryIdentity = Pick<DeliveryResult, 'requestId' | 'threadRef'>;
-export type ConfirmableDelivery = Extract<DeliveryResult, { status: 'failed' | 'unknown' }>;
+export type ResendableDelivery = Extract<DeliveryResult, { status: 'failed' | 'unknown' }>;
 
 function sameDelivery(left: DeliveryIdentity, right: DeliveryIdentity): boolean {
   return (
@@ -127,9 +127,9 @@ async function observeComposerDelivery(
   return undefined;
 }
 
-export async function retryComposerDelivery(
+export async function resendComposerDelivery(
   backend: Pick<BackendService, 'fetch'>,
-  failed: ConfirmableDelivery,
+  failed: ResendableDelivery,
   peer: boolean,
   current: () => boolean,
 ): Promise<DeliveryResult | undefined> {

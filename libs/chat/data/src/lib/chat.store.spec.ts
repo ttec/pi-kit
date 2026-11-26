@@ -13,7 +13,6 @@ import {
   queuePromote,
   queueQueue,
   queueRemove,
-  queueTrackedEdit,
   sessionListCommands,
   sessionModels,
   sessionSetModel,
@@ -110,7 +109,6 @@ describe('ChatStore', () => {
     removeQueued: vi.fn(
       async (id: string, target: unknown) => (void [id, target], { steering: ['a'], followUp: [] as string[] }),
     ),
-    trackedQueueEdit: vi.fn(async (id: string, target: unknown) => (void [id, target], { steering: [], followUp: [] })),
     mergeQueued: vi.fn(async (id: string) => (void id, { steering: ['a\n\nb'], followUp: [] })),
     clearQueued: vi.fn(async (id: string) => (void id, { steering: [], followUp: [] })),
   };
@@ -155,7 +153,6 @@ describe('ChatStore', () => {
             [queueQueue, api.queueSnapshot, (o) => [o.path?.['id']]],
             [queuePromote, api.promoteQueued, (o) => [o.path?.['id'], o.body]],
             [queueRemove, api.removeQueued, (o) => [o.path?.['id'], o.body]],
-            [queueTrackedEdit, api.trackedQueueEdit, (o) => [o.path?.['id'], o.body]],
             [queueMerge, api.mergeQueued, (o) => [o.path?.['id']]],
             [queueClear, api.clearQueued, (o) => [o.path?.['id']]],
           ],
@@ -947,236 +944,6 @@ describe('ChatStore', () => {
     expect(chat.draft()).toBe('already typed\n\na');
   });
 
-  it('uses the captured stable target for a tracked edit and leaves the normal draft intact', async () => {
-    const chat = await make();
-    const target = {
-      threadRef: { instanceId: '11111111-1111-4111-8111-111111111111', threadId: 't1' },
-      queueEntryId: '22222222-2222-4222-8222-222222222222',
-      expectedRevision: 14,
-    };
-    chat.setDraft('existing composer draft', 12);
-    api.trackedQueueEdit.mockRejectedValueOnce(new Error('The queue changed in the meantime.'));
-    expect(await chat.saveQueueEdit(target, 'edited text')).toBe(false);
-    expect(api.trackedQueueEdit).toHaveBeenCalledExactlyOnceWith('t1', {
-      kind: 'replace',
-      target,
-      text: 'edited text',
-    });
-    expect(api.removeQueued).not.toHaveBeenCalled();
-    expect(chat.draft()).toBe('existing composer draft');
-    expect(chat.notices().at(-1)?.text).toContain('The queue changed');
-  });
-
-  it.each(['legacy Edit', 'tracked Save'] as const)(
-    'reports accepted %s while preserving a newer blocked queue',
-    async (operation) => {
-      const subscribe = vi.spyOn(HttpAgent.prototype, 'subscribe');
-      try {
-        const legacy = operation === 'legacy Edit';
-        const target = {
-          threadRef: { instanceId: '11111111-1111-4111-8111-111111111111', threadId: 't1' },
-          queueEntryId: '22222222-2222-4222-8222-222222222222',
-          expectedRevision: 14,
-        };
-        if (!legacy) {
-          const trackedQueue = {
-            steering: [],
-            followUp: ['tracked'],
-            tracked: {
-              threadRef: target.threadRef,
-              revision: target.expectedRevision,
-              entries: [
-                {
-                  queueEntryId: target.queueEntryId,
-                  requestId: '33333333-3333-4333-8333-333333333333',
-                  kind: 'followUp',
-                  text: 'tracked',
-                },
-              ],
-            },
-            trackedRows: { steering: [], followUp: [target.queueEntryId] },
-          };
-          api.queueSnapshot.mockResolvedValueOnce(trackedQueue);
-        }
-        const chat = await make();
-        chat.setDraft('already typed', 13);
-        const empty = { steering: [], followUp: [] };
-        let reply!: (queue: typeof empty) => void;
-        if (legacy) {
-          api.removeQueued.mockImplementationOnce(() => new Promise((resolve) => (reply = resolve)));
-        } else {
-          api.trackedQueueEdit.mockImplementationOnce(() => new Promise((resolve) => (reply = resolve)));
-        }
-        api.queueSnapshot.mockClear();
-        api.queueSnapshot.mockRejectedValue(new Error('Queue refresh is unavailable.'));
-        const action = legacy ? chat.editQueued(chat.queueRows()[0]) : chat.saveQueueEdit(target, 'edited text');
-        expect(reply).toBeTypeOf('function');
-        const subscriber = subscribe.mock.calls
-          .map(([value]) => value)
-          .find(
-            (value): value is AgentSubscriber =>
-              !!value && typeof value === 'object' && 'onToolCallStartEvent' in value,
-          );
-        expect(subscriber?.onCustomEvent).toBeDefined();
-        subscriber?.onCustomEvent?.({
-          event: {
-            name: 'pi.queue',
-            value: { steer: 0, followUp: 1, steerTexts: [], followUpTexts: ['new event'], editingBlocked: true },
-          },
-        } as never);
-        reply(empty);
-        const outcome = await action;
-        await vi.advanceTimersByTimeAsync(0);
-        expect(api.queueSnapshot).toHaveBeenCalledWith('t1');
-        expect(chat.queue()).toEqual({ steering: [], followUp: ['new event'], editingBlocked: true });
-        expect(await chat.removeQueued(chat.queueRows()[0])).toBe(false);
-        expect(await chat.saveQueueEdit(target, 'later text')).toBe(false);
-        if (legacy) {
-          expect(api.removeQueued).toHaveBeenCalledExactlyOnceWith('t1', { kind: 'steer', index: 0, text: 'a' });
-          expect(api.trackedQueueEdit).not.toHaveBeenCalled();
-          expect(chat.draft()).toBe('already typed\n\na');
-        } else {
-          expect(outcome).toBe(true);
-          expect(api.trackedQueueEdit).toHaveBeenCalledExactlyOnceWith('t1', {
-            kind: 'replace',
-            target,
-            text: 'edited text',
-          });
-          expect(api.removeQueued).not.toHaveBeenCalled();
-          expect(chat.draft()).toBe('already typed');
-        }
-      } finally {
-        subscribe.mockRestore();
-        api.queueSnapshot.mockImplementation(async (id: string) => (void id, { steering: ['a'], followUp: ['b'] }));
-      }
-    },
-  );
-
-  it('does not fall back to the legacy merge if the backend no longer supports tracked edits', async () => {
-    const chat = await make();
-    const target = {
-      threadRef: { instanceId: '11111111-1111-4111-8111-111111111111', threadId: 't1' },
-      queueEntryId: '22222222-2222-4222-8222-222222222222',
-      expectedRevision: 14,
-    };
-    const queue = {
-      steering: ['ordinary'],
-      followUp: ['tracked'],
-      tracked: {
-        threadRef: target.threadRef,
-        revision: target.expectedRevision,
-        entries: [
-          {
-            queueEntryId: target.queueEntryId,
-            requestId: '33333333-3333-4333-8333-333333333333',
-            kind: 'followUp',
-            text: 'tracked',
-          },
-        ],
-      },
-      trackedRows: { steering: [null], followUp: [target.queueEntryId] },
-    };
-    api.queueSnapshot.mockResolvedValueOnce(queue);
-    await chat.loadQueue();
-    api.trackedQueueEdit.mockRejectedValueOnce(new Error('Tracked queue route unavailable'));
-    expect(await chat.mergeQueued()).toBe(false);
-    expect(api.trackedQueueEdit).toHaveBeenCalledExactlyOnceWith('t1', { kind: 'merge', target });
-    expect(api.mergeQueued).not.toHaveBeenCalled();
-    expect(api.clearQueued).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    ['event', 'misaligned'],
-    ['event', 'malformed'],
-    ['REST', 'partial'],
-    ['REST', 'producer-blocked'],
-    ['hydration', 'wrong owner'],
-    ['hydration', 'wrong thread'],
-  ] as const)('blocks every queue action on %s %s evidence until a valid refresh', async (source, fault) => {
-    const ownerId = '11111111-1111-4111-8111-111111111111';
-    TestBed.overrideProvider(WORKBENCH, { useValue: { ownerId, remote: false } });
-    const subscribe = vi.spyOn(HttpAgent.prototype, 'subscribe');
-    try {
-      const chat = await make();
-      chat.setDraft('ordinary composer');
-      const queueEntryId = '22222222-2222-4222-8222-222222222222';
-      const threadRef = {
-        threadId: fault === 'wrong thread' ? 'another-thread' : 't1',
-        instanceId: fault === 'wrong owner' ? '44444444-4444-4444-8444-444444444444' : ownerId,
-      };
-      const text = 'identical follow-up';
-      const plain = { steering: [], followUp: [text] };
-      const tracked = {
-        threadRef,
-        revision: 4,
-        entries: [{ queueEntryId, requestId: '33333333-3333-4333-8333-333333333333', kind: 'followUp', text }],
-      };
-      const metadata =
-        fault === 'producer-blocked'
-          ? { editingBlocked: true }
-          : fault === 'partial'
-            ? { tracked }
-            : {
-                tracked: fault === 'malformed' ? { revision: 'unverified' } : tracked,
-                trackedRows: { steering: [], followUp: [fault === 'misaligned' ? null : queueEntryId] },
-              };
-      const queue = { ...plain, ...metadata };
-      if (source === 'REST') api.queueSnapshot.mockResolvedValueOnce(queue);
-      api.queueSnapshot.mockRejectedValue(new Error('Queue refresh is unavailable.'));
-      if (source === 'REST') {
-        await chat.loadQueue();
-      } else {
-        const subscriber = subscribe.mock.calls
-          .map(([value]) => value)
-          .find(
-            (value): value is AgentSubscriber =>
-              !!value && typeof value === 'object' && 'onToolCallStartEvent' in value,
-          );
-        expect(subscriber?.onCustomEvent).toBeDefined();
-        subscriber?.onCustomEvent?.({
-          event:
-            source === 'event'
-              ? {
-                  name: 'pi.queue',
-                  value: { steer: 0, followUp: 1, steerTexts: [], followUpTexts: [text], ...metadata },
-                }
-              : {
-                  name: THREAD_HYDRATION_EVENT,
-                  value: { composers: [], view: { queue } },
-                },
-        } as never);
-      }
-      await vi.advanceTimersByTimeAsync(0);
-      const stale = chat.queueRows().find((row) => row.kind === 'followUp')!;
-      await chat.editQueued(stale);
-      await chat.removeQueued(stale);
-      await chat.steerQueued(stale);
-      await chat.mergeQueued();
-      await chat.clearQueued();
-      await chat.saveQueueEdit(
-        { threadRef: { instanceId: ownerId, threadId: 't1' }, queueEntryId, expectedRevision: 4 },
-        'new text',
-      );
-      expect(api.removeQueued).not.toHaveBeenCalled();
-      expect(api.promoteQueued).not.toHaveBeenCalled();
-      expect(api.mergeQueued).not.toHaveBeenCalled();
-      expect(api.clearQueued).not.toHaveBeenCalled();
-      expect(api.trackedQueueEdit).not.toHaveBeenCalled();
-      expect(chat.draft()).toBe('ordinary composer');
-      expect(chat.queue()).toMatchObject({ editingBlocked: true, followUp: [text] });
-      api.queueSnapshot.mockResolvedValueOnce(plain);
-      await chat.loadQueue();
-      expect(chat.queue()).toEqual(plain);
-      expect(await chat.removeQueued(stale)).toBe(false);
-      expect(api.removeQueued).not.toHaveBeenCalled();
-      expect(await chat.removeQueued(chat.queueRows()[0])).toBe(true);
-      expect(api.removeQueued).toHaveBeenCalledExactlyOnceWith('t1', { kind: 'followUp', index: 0, text });
-    } finally {
-      subscribe.mockRestore();
-      api.queueSnapshot.mockImplementation(async (id: string) => (void id, { steering: ['a'], followUp: ['b'] }));
-    }
-  });
-
   it('a queue action that fails says so and reads pi’s queue again', async () => {
     const chat = await make();
     api.queueSnapshot.mockClear();
@@ -1216,45 +983,6 @@ describe('ChatStore', () => {
       expect(chat.queue()).toEqual({ steering: [], followUp: ['new event'], editingBlocked: true });
       expect(await chat.removeQueued(chat.queueRows()[0])).toBe(false);
       expect(api.removeQueued).not.toHaveBeenCalled();
-    } finally {
-      subscribe.mockRestore();
-    }
-  });
-
-  it('blocks an oversized malformed queue event and refreshes without mutating the queue', async () => {
-    const subscribe = vi.spyOn(HttpAgent.prototype, 'subscribe');
-    try {
-      const chat = await make();
-      const olderRow = chat.queueRows()[0];
-      chat.setDraft('already typed');
-      api.queueSnapshot.mockClear();
-      api.queueSnapshot.mockRejectedValueOnce(new Error('Queue refresh is unavailable.'));
-      const subscriber = subscribe.mock.calls
-        .map(([value]) => value)
-        .find(
-          (value): value is AgentSubscriber => !!value && typeof value === 'object' && 'onToolCallStartEvent' in value,
-        );
-      expect(subscriber?.onCustomEvent).toBeDefined();
-      subscriber?.onCustomEvent?.({
-        event: {
-          name: 'pi.queue',
-          value: { steer: 4294967296, followUp: 0, tracked: { revision: 'invalid' } },
-        },
-      } as never);
-      await vi.advanceTimersByTimeAsync(0);
-      expect(api.queueSnapshot).toHaveBeenCalledExactlyOnceWith('t1');
-      expect(chat.queue()).toEqual({ steering: [], followUp: [], editingBlocked: true });
-      await chat.editQueued(olderRow);
-      expect(await chat.removeQueued(olderRow)).toBe(false);
-      expect(await chat.steerQueued(olderRow)).toBe(false);
-      expect(await chat.mergeQueued()).toBe(false);
-      expect(await chat.clearQueued()).toBe(false);
-      expect(api.removeQueued).not.toHaveBeenCalled();
-      expect(api.promoteQueued).not.toHaveBeenCalled();
-      expect(api.mergeQueued).not.toHaveBeenCalled();
-      expect(api.clearQueued).not.toHaveBeenCalled();
-      expect(api.trackedQueueEdit).not.toHaveBeenCalled();
-      expect(chat.draft()).toBe('already typed');
     } finally {
       subscribe.mockRestore();
     }

@@ -404,3 +404,55 @@ Remaining MS1 work: remove obsolete tracked-queue UI/contracts and the old
 confirmation-only client test, then run final affected checks. MS2 readiness and
 MS3 async history/event/storage wiring remain deliberately pending; no integrated
 application readiness is claimed. OpenAPI/SDK regeneration remains MS5.
+
+## MS1.5 — Final cleanup and bounded walkthrough
+
+Removed remaining tracked-queue schemas, editor/save UI, callers, orphan SDK queue
+storage and tests for retired queue/proof guarantees. Ordinary queue operations
+and installed-SDK attachment tests are retained. The shared queue reader still
+recognizes unsupported metadata in saved v1 event logs as display-only until a
+live refresh; it does not validate attempt identity or authorize any proof-based
+edit. New renderer handoff/status calls use C-D v2. The new submitted label is
+separate from visible in historical C-H v1 handoff history; that saved-data reader
+and its old label are intentionally retained for MS3 compatibility. No new v1
+visibility or SDK acceptance/handled projection is fabricated.
+
+Workbench confirmation now explicitly warns that a same-ID resend may duplicate
+work. Plugin help says queued/submitted is delivery/processing acceptance, unknown
+never automatically replays, and internal IDs stay out of speech. Removed unused
+queue-editor localization keys. Scoped exporter publication now replaces vector
+groups in place, so separate and combined C-D/C-L checks are order-independent.
+
+Final affected evidence: protocol TypeScript compilation passed; 12 protocol
+identity/version/ordinary-queue tests, three queue-event adapter cases and four
+lightweight client/presentation cases passed. Exporter isolation/idempotence and
+combined `--contract=C-D --contract=C-L --check` passed. Translation consistency
+passed for 5036 English/German messages. All 17 changed TypeScript files parsed
+without syntax diagnostics and `git diff --check` passed. Earlier unchanged
+backend controller/service/adapter (10), proposal/availability (3), loader (5)
+and Python pin/contract (9) evidence is preserved without redundant reruns.
+
+Owner scan found no remaining production strict SDK, retry-binding or tracked
+queue proof implementation/callers. Historical SQL rows/migrations, safety refs,
+witness files and historical documentation remain. Startup witness/enrollment
+modules and gates are deliberately MS2-owned; normal async Voice history/events,
+work actions and session repositories are MS3-owned. In particular MS3 must await
+`VoiceWorkEventsRepository` sender/access reads, remove its retired register
+availability call, and reconcile `VoiceLiveService.workEventAccess` with async
+thread access. OpenAPI/SDK and remote-route artifacts are MS5-owned. Their current
+merge-basis drift is not presented as regenerated or verified here.
+
+The bounded MS1 walkthrough is supported: a new request reaches the chosen Work
+adapter with exact separate metadata/text; a repeated admitted ID reads status;
+explicit resend keeps original identity/destination/text; genuinely new work gets
+a new ID; unknown restart outcomes never dispatch automatically. Result feedback
+carries its associated request ID and origin through C-L v2. Duplicate recognition
+by the agent remains best effort, and backup restoration may lose observations.
+
+The full application remains unfinished/non-runnable at this checkpoint. Eight
+real-SDK queue/attachment tests are blocked before assertions by the unresolved
+installed SDK package entry. No complete backend/renderer build, Windows package,
+application run or audible-quality test is claimed. The external Merge Sprint
+Plan edit and untracked Python test caches are excluded from this commit. Local
+Git hooks remain unavailable through Git's shell; scoped checks above are the
+actual evidence, not a claimed successful hook run.

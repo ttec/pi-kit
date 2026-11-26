@@ -402,14 +402,14 @@
       } @else {
         <span>{{ error.message }}</span>
       }
-      @if (error.deliveryRetry) {
+      @if (error.deliveryResend) {
         <button
           type="button"
           class="btn btn-xs"
-          [disabled]="chat.retryingWorkDelivery()"
-          (click)="chat.confirmWorkDeliveryRetry()"
+          [disabled]="chat.resendingWorkDelivery()"
+          (click)="chat.confirmWorkDeliveryResend()"
         >
-          {{ 'chat.withChatActions.deliveryRetry' | transloco }}
+          {{ 'chat.withChatActions.deliveryResend' | transloco }}
         </button>
       }
       <button type="button" class="btn btn-ghost btn-xs" (click)="chat.setRunError(undefined)">

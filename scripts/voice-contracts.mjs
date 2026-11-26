@@ -211,8 +211,16 @@ export async function selectVoiceContractArtifacts(artifacts, directory, names) 
     manifest.contracts = manifest.contracts.map((item) => (item.name === name ? entry : item));
     manifest.files[entry.file] = generated.files[entry.file];
   }
-  const fixtures = JSON.parse(original['fixtures.json']).filter((item) => !names.includes(item.contract));
-  fixtures.push(...JSON.parse(artifacts['fixtures.json']).filter((item) => names.includes(item.contract)));
+  const generatedFixtures = JSON.parse(artifacts['fixtures.json']);
+  const replaced = new Set();
+  const fixtures = JSON.parse(original['fixtures.json']).flatMap((item) => {
+    if (!names.includes(item.contract)) return [item];
+    if (replaced.has(item.contract)) return [];
+    replaced.add(item.contract);
+    return generatedFixtures.filter((entry) => entry.contract === item.contract);
+  });
+  for (const name of names)
+    if (!replaced.has(name)) fixtures.push(...generatedFixtures.filter((item) => item.contract === name));
   original['fixtures.json'] = await json(fixtures);
   manifest.files['fixtures.json'] = hash(original['fixtures.json']);
   original['manifest.json'] = await json(manifest);

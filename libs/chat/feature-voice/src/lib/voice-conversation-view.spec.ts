@@ -83,64 +83,45 @@ const receipts: VoiceWorkActivity['receipts'] = [
   {
     delivery: {
       ...receipt(1),
-      receipt: 'confirmed',
-      receiptAt: date,
+
       status: 'queued',
-      queueAcceptedAt: date,
-      retry: 'notNeeded',
     },
   },
   {
     delivery: {
       ...receipt(2),
-      receipt: 'confirmed',
-      receiptAt: date,
+
       status: 'queued',
-      queueAcceptedAt: date,
-      retry: 'notNeeded',
     },
-    sdkEvidence: 'accepted',
   },
   {
     delivery: {
       ...receipt(3),
-      receipt: 'confirmed',
-      receiptAt: date,
+
       status: 'unknown',
-      reason: 'ATTEMPT_UNRESOLVED',
-      retry: 'blockedUnknown',
+      reason: 'OUTCOME_UNAVAILABLE',
     },
-    sdkEvidence: 'handled',
   },
   {
     delivery: {
       ...receipt(4),
-      receipt: 'confirmed',
-      receiptAt: date,
-      status: 'visible',
-      messageId: 'visible',
-      visibleAt: date,
-      retry: 'notNeeded',
+
+      status: 'submitted',
     },
   },
   {
     delivery: {
       ...receipt(5),
-      receipt: 'notConfirmed',
+
       status: 'unknown',
       reason: 'REPLY_LOST',
-      retry: 'blockedUnknown',
     },
   },
   {
     delivery: {
       ...receipt(6),
-      receipt: 'confirmed',
-      receiptAt: date,
-      status: 'visible',
-      messageId: 'completed',
-      visibleAt: date,
-      retry: 'notNeeded',
+
+      status: 'submitted',
     },
     workOutcome: 'finished',
   },
@@ -765,9 +746,9 @@ describe('voice conversation view', () => {
     expect(f.get<HTMLSelectElement>('voice-one-off-select').value).toBe(workSelection(secondWork));
     const proofs = [...f.root.querySelectorAll('[data-testid="voice-work-receipt"]')].map((row) => row.textContent);
     expect(proofs[0]).toContain('Queued');
-    expect(proofs[1]).toContain('Accepted by the work thread');
-    expect(proofs[2]).toContain('Taken up by the work thread');
-    expect(proofs[3]).toContain('Appended to the work transcript');
+    expect(proofs[1]).toContain('Queued');
+    expect(proofs[2]).toContain('Delivery outcome unknown');
+    expect(proofs[3]).toContain('Accepted for processing');
     expect(proofs[4]).toContain('Delivery outcome unknown');
     expect(proofs.slice(0, 5).every((text) => !text?.includes('Work completed'))).toBe(true);
     expect(proofs[5]).toContain('Work completed');

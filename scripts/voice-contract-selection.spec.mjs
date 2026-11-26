@@ -34,6 +34,10 @@ test('publishes only selected contract bytes and keeps unrelated vectors and neg
     assert.deepEqual(JSON.parse(selected['manifest.json']).contracts, [entry('C-H', 1), entry('C-D', 2)]);
     assert.deepEqual(JSON.parse(selected['fixtures.json']), [fixture('C-H', 'old'), fixture('C-D', 'new')]);
     assert.equal(readFileSync(join(directory, 'C-D.json'), 'utf8'), 'delivery-v1');
+    for (const [name, content] of Object.entries(selected)) writeFileSync(join(directory, name), content);
+    assert.deepEqual(await selectVoiceContractArtifacts(generated, directory, ['C-D']), selected);
+    const both = await selectVoiceContractArtifacts(generated, directory, ['C-D', 'C-H']);
+    assert.deepEqual(JSON.parse(both['fixtures.json']), [fixture('C-H', 'new'), fixture('C-D', 'new')]);
     await assert.rejects(selectVoiceContractArtifacts(generated, directory, ['unknown']), /Unknown voice contract/);
   } finally {
     rmSync(directory, { recursive: true, force: true });

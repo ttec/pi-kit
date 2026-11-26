@@ -12,7 +12,6 @@ import {
   queuePromote,
   queueQueue,
   queueRemove,
-  queueTrackedEdit,
   sessionBash,
   sessionListCommands,
   sessionStats,
@@ -30,8 +29,6 @@ import {
   type QueueSnapshot,
   type ReviewComment,
   type SessionStats,
-  type StableQueueTarget,
-  type TrackedQueueEdit,
   parsePiCustomEvent,
   readQueueSnapshot,
 } from '@pi-kit/protocol';
@@ -43,7 +40,7 @@ import { registerChatBuiltIns } from './chat-built-ins';
 import { createChatComposerActions } from './chat-composer-actions';
 import { type ChatStoreState, type Notice, adaptCommand, errorText, lastUserTextOf, userContent } from './chat-state';
 import { withChatComposerView } from './with-chat-composer-view';
-import { ComposerDeliveryAttempt, composerDeliveryMode, retryComposerDelivery } from './work-delivery-transport';
+import { ComposerDeliveryAttempt, composerDeliveryMode, resendComposerDelivery } from './work-delivery-transport';
 
 /** Orchestrates sending, queue edits, models and feedback. */
 export function withChatActions<_>() {
@@ -53,14 +50,14 @@ export function withChatActions<_>() {
       const translate = inject(Language).t;
       const destroyRef = inject(DestroyRef);
       const workbench = inject(WORKBENCH);
-      const queueOwner = workbench.ownerId;
+
       const api = store._api;
       const bus = store._bus;
       const internal = store._internal;
       const tree = () => store._injector.get(ChatTree);
       const queuedSends = new Map<string, Promise<void>>();
       const composerAdmissions = new Map<string, Promise<void>>();
-      const retryingWorkDelivery = signal(false);
+      const resendingWorkDelivery = signal(false);
 
       function say(level: Notice['level'], text: string): void {
         const id = ++internal.noticeId;
@@ -96,7 +93,6 @@ export function withChatActions<_>() {
         | undefined;
       const currentQueueSelection = (threadId: string, selection: number) =>
         !destroyRef.destroyed && store.threadId() === threadId && internal.selectionEpoch === selection;
-      const queueScope = (threadId: string) => ({ threadId, instanceId: queueOwner });
 
       /** Runs one queue action; the answer is pi's queue afterwards. A stale click (409) or a failure shows a notice and re-reads the queue. */
       async function queueEdit(run: (threadId: string) => Promise<QueueSnapshot>): Promise<boolean> {
@@ -107,7 +103,7 @@ export function withChatActions<_>() {
         try {
           const reply = await run(threadId);
           if (!currentQueueSelection(threadId, selection)) return false;
-          const queue = readQueueSnapshot(reply, queueScope(threadId));
+          const queue = readQueueSnapshot(reply);
           const current = store.queue() === before;
           if (current) patchState(store, { queue });
           if (!current || queue.editingBlocked) void loadQueueOf(threadId);
@@ -138,7 +134,7 @@ export function withChatActions<_>() {
               try {
                 const reply = await unwrap(queueQueue({ client: api.client, path: { id: threadId } }));
                 if (currentQueueSelection(threadId, selection) && store.queue() === before) {
-                  patchState(store, { queue: readQueueSnapshot(reply, queueScope(threadId)) });
+                  patchState(store, { queue: readQueueSnapshot(reply) });
                 }
               } catch {
                 // Keep the last observed queue, including any blocked state.
@@ -154,11 +150,7 @@ export function withChatActions<_>() {
       }
 
       const queueTarget = ({ kind, index, text }: QueueItem) => ({ kind, index, text });
-      const trackedQueueEdit = (body: TrackedQueueEdit) =>
-        queueEdit((id) => unwrap(queueTrackedEdit({ client: api.client, path: { id }, body })));
       const bulkQueueEdit = (kind: 'merge' | 'clear') => {
-        const target = store.queueRows().find((item) => item.stable)?.stable;
-        if (target) return trackedQueueEdit({ kind, target });
         return queueEdit((id) => {
           const options = { client: api.client, path: { id } };
           return kind === 'merge' ? unwrap(queueMerge(options)) : unwrap(queueClear(options));
@@ -181,32 +173,32 @@ export function withChatActions<_>() {
               ? 'chat.withChatActions.deliveryPending'
               : 'chat.withChatActions.deliveryUnknown',
         );
-        const deliveryRetry = delivery?.status === 'failed' || delivery?.status === 'unknown' ? delivery : undefined;
-        patchState(store, { runError: { message, deliveryRetry } });
+        const deliveryResend = delivery?.status === 'failed' || delivery?.status === 'unknown' ? delivery : undefined;
+        patchState(store, { runError: { message, deliveryResend } });
       }
 
-      async function confirmWorkDeliveryRetry(): Promise<void> {
-        const failed = store.runError()?.deliveryRetry;
+      async function confirmWorkDeliveryResend(): Promise<void> {
+        const failed = store.runError()?.deliveryResend;
         const threadId = store.threadId();
         const threadOwner = store._threads.selected()?.instanceId;
         const selection = internal.selectionEpoch;
         if (
           !failed ||
-          retryingWorkDelivery() ||
+          resendingWorkDelivery() ||
           threadId !== failed.threadRef.threadId ||
           (workbench.ownerId ?? threadOwner) !== failed.threadRef.instanceId ||
           (threadOwner && workbench.ownerId && threadOwner !== workbench.ownerId)
         )
           return;
-        if (!window.confirm(translate('chat.withChatActions.deliveryConfirmRetry'))) return;
+        if (!window.confirm(translate('chat.withChatActions.deliveryConfirmResend'))) return;
         const current = () => currentQueueSelection(threadId, selection);
-        retryingWorkDelivery.set(true);
+        resendingWorkDelivery.set(true);
         patchState(store, { runError: undefined });
         try {
-          const result = await retryComposerDelivery(store._backend, failed, workbench.remote, current);
+          const result = await resendComposerDelivery(store._backend, failed, workbench.remote, current);
           if (current()) showDelivery(threadId, result);
         } finally {
-          retryingWorkDelivery.set(false);
+          resendingWorkDelivery.set(false);
         }
       }
 
@@ -740,8 +732,8 @@ export function withChatActions<_>() {
         dismissDiagnostics: (): void => patchState(store, { dismissedDiagnostics: store.diagnosticsKey() }),
         refreshStats,
         setRunError: (error: ChatStoreState['runError']): void => patchState(store, { runError: error }),
-        confirmWorkDeliveryRetry,
-        retryingWorkDelivery: retryingWorkDelivery.asReadonly(),
+        confirmWorkDeliveryResend,
+        resendingWorkDelivery: resendingWorkDelivery.asReadonly(),
         send,
         submit,
         /** Stops the run. A thread blocked in a dialog has no run: dismiss the dialog, then end its interrupt. */
@@ -846,20 +838,12 @@ export function withChatActions<_>() {
           threadId ? loadQueueOf(threadId) : Promise.resolve(),
         /** Steer now: a follow-up is delivered after the current turn instead of after the run. */
         steerQueued: (item: QueueItem) =>
-          item.editingBlocked
-            ? Promise.resolve(false)
-            : item.stable
-              ? trackedQueueEdit({ kind: 'promote', target: item.stable })
-              : queueEdit((id) => unwrap(queuePromote({ client: api.client, path: { id }, body: queueTarget(item) }))),
+          queueEdit((id) => unwrap(queuePromote({ client: api.client, path: { id }, body: queueTarget(item) }))),
         removeQueued: (item: QueueItem) =>
-          item.editingBlocked
-            ? Promise.resolve(false)
-            : item.stable
-              ? trackedQueueEdit({ kind: 'remove', target: item.stable })
-              : queueEdit((id) => unwrap(queueRemove({ client: api.client, path: { id }, body: queueTarget(item) }))),
+          queueEdit((id) => unwrap(queueRemove({ client: api.client, path: { id }, body: queueTarget(item) }))),
         /** Edit: out of the queue and back into the composer (below what is already typed there). */
         async editQueued(item: QueueItem): Promise<void> {
-          if (item.stable || item.editingBlocked) return;
+          if (item.editingBlocked) return;
           const done = await queueEdit((id) =>
             unwrap(queueRemove({ client: api.client, path: { id }, body: queueTarget(item) })),
           );
@@ -869,10 +853,6 @@ export function withChatActions<_>() {
           setDraft(next, next.length);
           bus.focusComposer();
         },
-        saveQueueEdit: (target: StableQueueTarget, text: string) =>
-          target.threadRef.threadId === store.threadId() && (!queueOwner || target.threadRef.instanceId === queueOwner)
-            ? trackedQueueEdit({ kind: 'replace', target, text })
-            : Promise.resolve(false),
         mergeQueued: () => bulkQueueEdit('merge'),
         clearQueued: () => bulkQueueEdit('clear'),
         /** Regenerate: navigate to the parent turn (the leaf moves above the user message) and prompt the same text again as its sibling. */

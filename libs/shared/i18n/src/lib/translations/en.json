@@ -730,11 +730,7 @@
       "deliverAfterTheCurrentTurnInsteadOf": "Deliver after the current turn instead of after the run",
       "steerNow": "Steer now",
       "putTheTextBackInTheComposer": "Put the text back in the composer",
-      "editQueuedMessage": "Edit queued message",
-      "queuedEditMayProgress": "The original message stays queued and may be delivered while you edit.",
-      "saveQueueEdit": "Save edit",
-      "cancelQueueEdit": "Cancel edit",
-      "queueUnavailable": "Queue edits are unavailable until the queue can be verified.",
+      "queueUnavailable": "Refresh the queue before editing it.",
       "refreshQueue": "Refresh queue",
       "edit": "Edit",
       "remove": "Remove"
@@ -941,11 +937,11 @@
       "queue": "Queue: {{value1}}",
       "theShellCommandProducedNoResult": "The shell command produced no result.",
       "deliveryUnavailable": "Sending is currently unavailable.",
-      "deliveryUnknown": "Delivery could not be confirmed. Check the thread and queue before sending again.",
+      "deliveryUnknown": "Delivery is uncertain. Sending again may duplicate work.",
       "deliveryFailed": "The message could not be delivered.",
-      "deliveryPending": "The message was saved and is waiting for delivery.",
-      "deliveryRetry": "Retry delivery",
-      "deliveryConfirmRetry": "Do you want to retry delivery of this message?",
+      "deliveryPending": "Delivery is still pending.",
+      "deliveryResend": "Resend message",
+      "deliveryConfirmResend": "Send this same assignment again? It may duplicate work.",
       "regenerate": "Regenerate: {{value1}}"
     },
     "withChatComposerView": {
@@ -1521,8 +1517,6 @@
         "noReceipts": "No handoff receipts yet.",
         "deliveries": "Handoff receipts",
         "queued": "Queued",
-        "accepted": "Accepted by the work thread",
-        "handled": "Taken up by the work thread",
         "visible": "Appended to the work transcript",
         "failed": "Delivery failed",
         "awaiting": "Receipt saved; awaiting delivery",
@@ -1530,7 +1524,8 @@
         "finished": "Work completed",
         "workError": "Work ended with an error",
         "aborted": "Work was stopped",
-        "unknownHelp": "Refresh for new evidence before sending again."
+        "unknownHelp": "The outcome is uncertain. Sending again may duplicate work.",
+        "submitted": "Accepted for processing"
       }
     },
     "voiceConversation": {

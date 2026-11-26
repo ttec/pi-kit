@@ -221,7 +221,7 @@ describe('desktop voice shell', () => {
       expect(source).toEqual(ref);
       expect(call.params).toEqual({ requestId, threadRef });
       return Response.json({
-        v: 1,
+        v: 2,
         callId: call.callId,
         ok: true,
         result: {
@@ -230,12 +230,8 @@ describe('desktop voice shell', () => {
             requestId,
             threadRef,
             deliveryRevision: 2,
-            receipt: 'confirmed',
-            receiptAt: '2026-01-01T00:00:00.000Z',
-            status: 'visible',
-            visibleAt: '2026-01-01T00:00:01.000Z',
-            messageId: 'visible-message',
-            retry: 'notNeeded',
+
+            status: 'submitted',
           },
         },
       });
@@ -253,7 +249,7 @@ describe('desktop voice shell', () => {
     await vi.waitFor(() => expect(routing.activity(ref).access).toBe('ready'));
     TestBed.tick();
     await vi.waitFor(() =>
-      expect(routing.activity(ref).receipts.map(({ delivery }) => delivery.status)).toEqual(['visible']),
+      expect(routing.activity(ref).receipts.map(({ delivery }) => delivery.status)).toEqual(['submitted']),
     );
     expect(routing.activity(ref).canDelegate).toBe(false);
     expect(backendFetch.mock.calls.map(([path]) => path)).toEqual([
@@ -272,18 +268,16 @@ describe('desktop voice shell', () => {
       const sent = VoiceWorkDeliverySendSchema.parse(JSON.parse(init!.body as string));
       post(sent);
       return Response.json({
-        v: 1,
+        v: 2,
         callId: sent.call.callId,
         ok: true,
         result: {
           requestId: sent.call.params.requestId,
           threadRef,
           deliveryRevision: 1,
-          receipt: 'confirmed',
-          receiptAt: '2026-01-01T00:00:00.000Z',
+
           status: 'unknown',
           reason: 'AWAITING_DISPATCH',
-          retry: 'notNeeded',
         },
       });
     });

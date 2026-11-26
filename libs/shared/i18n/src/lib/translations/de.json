@@ -730,11 +730,7 @@
       "deliverAfterTheCurrentTurnInsteadOf": "Nach dem aktuellen Durchgang statt nach dem Durchlauf liefern",
       "steerNow": "Jetzt steuern",
       "putTheTextBackInTheComposer": "Text zurück in den Editor setzen",
-      "editQueuedMessage": "Nachricht in der Warteschlange bearbeiten",
-      "queuedEditMayProgress": "Die ursprüngliche Nachricht bleibt in der Warteschlange und kann während der Bearbeitung zugestellt werden.",
-      "saveQueueEdit": "Änderung speichern",
-      "cancelQueueEdit": "Bearbeitung abbrechen",
-      "queueUnavailable": "Die Warteschlange kann erst bearbeitet werden, wenn ihr aktueller Stand geprüft ist.",
+      "queueUnavailable": "Aktualisiere die Warteschlange vor dem Bearbeiten.",
       "refreshQueue": "Warteschlange aktualisieren",
       "edit": "Bearbeiten",
       "remove": "Entfernen"
@@ -941,11 +937,11 @@
       "queue": "Warteschlange: {{value1}}",
       "theShellCommandProducedNoResult": "Der Shell-Befehl hat kein Ergebnis geliefert.",
       "deliveryUnavailable": "Der Versand ist derzeit nicht verfügbar.",
-      "deliveryUnknown": "Der Versandstatus konnte nicht bestätigt werden. Prüfe den Thread und die Warteschlange, bevor du erneut sendest.",
+      "deliveryUnknown": "Der Versandstatus ist ungewiss. Erneutes Senden kann Aufgaben doppelt ausführen.",
       "deliveryFailed": "Die Nachricht konnte nicht zugestellt werden.",
-      "deliveryPending": "Die Nachricht wurde gespeichert und wartet auf Zustellung.",
-      "deliveryRetry": "Zustellung erneut versuchen",
-      "deliveryConfirmRetry": "Möchtest du die Zustellung dieser Nachricht erneut versuchen?",
+      "deliveryPending": "Die Zustellung steht noch aus.",
+      "deliveryResend": "Nachricht erneut senden",
+      "deliveryConfirmResend": "Diesen Auftrag erneut senden? Aufgaben könnten doppelt ausgeführt werden.",
       "regenerate": "Neu generieren: {{value1}}"
     },
     "withChatComposerView": {
@@ -1521,8 +1517,6 @@
         "noReceipts": "Es gibt noch keine Belege für Arbeitsübergaben.",
         "deliveries": "Belege für Arbeitsübergaben",
         "queued": "In Warteschlange",
-        "accepted": "Vom Arbeitsthread angenommen",
-        "handled": "Vom Arbeitsthread übernommen",
         "visible": "Im Arbeitsverlauf sichtbar",
         "failed": "Zustellung fehlgeschlagen",
         "awaiting": "Eingang gespeichert, Zustellung steht aus",
@@ -1530,7 +1524,8 @@
         "finished": "Arbeit abgeschlossen",
         "workError": "Arbeit mit Fehler beendet",
         "aborted": "Arbeit wurde abgebrochen",
-        "unknownHelp": "Aktualisiere die Ansicht, um den Stand vor einem erneuten Senden zu prüfen."
+        "unknownHelp": "Der Ausgang ist ungewiss. Erneutes Senden kann Aufgaben doppelt ausführen.",
+        "submitted": "Zur Verarbeitung angenommen"
       }
     },
     "voiceConversation": {
