@@ -7,26 +7,31 @@ import { HistoryMetadataRepository } from './history-metadata.repository';
 import { MetaRepository } from './meta.repository';
 import { ThreadsRepository } from './threads.repository';
 
-it('persists navigation generation and a private cursor signing key across database reopen', () => {
+it('persists navigation generation and a private cursor signing key across database reopen', async () => {
   const dataDir = mkdtempSync(join(tmpdir(), 'pk-history-metadata-'));
-  let database = new DatabaseService({ dataDir });
+  let database = await DatabaseService.create({ dataDir });
   try {
     const threads = new ThreadsRepository(database);
-    threads.insertDraft({ id: 'thread', sessionPath: join(dataDir, 'thread.jsonl'), cwd: dataDir, baseCommit: null });
+    await threads.insertDraft({
+      id: 'thread',
+      sessionPath: join(dataDir, 'thread.jsonl'),
+      cwd: dataDir,
+      baseCommit: null,
+    });
     const initial = new HistoryMetadataRepository(database);
-    expect(initial.generation('thread')).toBe(0);
-    initial.bumpGeneration('thread');
-    initial.bumpGeneration('thread');
-    const key = initial.cursorSigningKey();
+    expect(await initial.generation('thread')).toBe(0);
+    await initial.bumpGeneration('thread');
+    await initial.bumpGeneration('thread');
+    const key = await initial.cursorSigningKey();
     expect(key.byteLength).toBe(32);
-    expect(new MetaRepository(database).allSettings()).toEqual({});
-    database.onApplicationShutdown();
-    database = new DatabaseService({ dataDir });
+    expect(await new MetaRepository(database).allSettings()).toEqual({});
+    await database.onApplicationShutdown();
+    database = await DatabaseService.create({ dataDir });
     const restarted = new HistoryMetadataRepository(database);
-    expect(restarted.generation('thread')).toBe(2);
-    expect(restarted.cursorSigningKey()).toEqual(key);
+    expect(await restarted.generation('thread')).toBe(2);
+    expect(await restarted.cursorSigningKey()).toEqual(key);
   } finally {
-    database.onApplicationShutdown();
+    await database.onApplicationShutdown();
     rmSync(dataDir, { recursive: true, force: true });
   }
 });

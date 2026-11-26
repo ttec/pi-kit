@@ -25,15 +25,20 @@ const oldRoot = process.env['PI_KIT_WORKTREE_ROOT'];
 const oldGh = process.env['PI_KIT_GH'];
 
 const git = (cwd: string, ...args: string[]): string =>
-  execFileSync('git', ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], {
-    encoding: 'utf8',
-  });
+  execFileSync(
+    'git',
+    ['-C', cwd, '-c', 'core.autocrlf=false', '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args],
+    {
+      encoding: 'utf8',
+    },
+  );
 
 beforeEach(async () => {
   base = realpathSync(mkdtempSync(join(tmpdir(), 'pk-wt-')));
   project = join(base, 'proj');
   mkdirSync(project);
   git(project, 'init', '-q', '-b', 'main');
+  git(project, 'config', 'core.autocrlf', 'false');
   writeFileSync(join(project, 'a.txt'), 'one\n');
   writeFileSync(join(project, 'b.txt'), 'bee\n');
   git(project, 'add', '-A');
@@ -87,18 +92,18 @@ describe('confirmed voice worktree actions', () => {
   it('keeps the worktree when the removal setting changes after the confirmation guard', async () => {
     const row = await newThread('voice-handoff', 'Voice handoff');
     const meta = new MetaRepository(db);
-    meta.setWorktreeSettings(project, { remove: 'never' });
+    await meta.setWorktreeSettings(project, { remove: 'never' });
     const result = await service.handoff(
       row,
       { to: 'local' },
       async () => {
-        meta.setWorktreeSettings(project, { remove: 'now' });
+        await meta.setWorktreeSettings(project, { remove: 'now' });
       },
       'never',
     );
     expect(result.removed).toBe(false);
     expect(existsSync(row.worktreePath!)).toBe(true);
-    expect(threads.get(row.id)?.worktreePath).toBeNull();
+    expect((await threads.get(row.id))?.worktreePath).toBeNull();
   }, 30_000);
 
   it('refuses to continue a merge in progress', async () => {

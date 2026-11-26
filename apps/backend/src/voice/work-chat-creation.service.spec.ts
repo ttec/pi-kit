@@ -19,11 +19,11 @@ import type { VoiceWorkIntent } from './voice-work-intent';
 import { WorkChatCreationService } from './work-chat-creation.service';
 
 const cleanups: (() => void)[] = [];
-afterEach(() => {
-  for (const cleanup of cleanups.splice(0).reverse()) cleanup();
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
-function fixture() {
+async function fixture() {
   const root = fileURLToPath(new URL('../../../../tmp/t30-work-creation-tests', import.meta.url));
   mkdirSync(root, { recursive: true });
   const canonicalRoot = realpathSync.native(root);
@@ -41,9 +41,9 @@ function fixture() {
   const listChanged = vi.fn();
   const track = vi.fn(async () => undefined);
 
-  function open() {
-    const database = new DatabaseService({ dataDir });
-    cleanups.push(() => database.onApplicationShutdown());
+  async function open() {
+    const database = await DatabaseService.create({ dataDir });
+    cleanups.push(async () => await database.onApplicationShutdown());
     const instance = new InstanceRepository(database);
     const meta = new MetaRepository(database, instance);
     const threads = new ThreadsRepository(database);
@@ -77,10 +77,10 @@ function fixture() {
     const service = new WorkChatCreationService(database, instance, meta, threads, drafts, voiceChats);
     return { database, instance, meta, threads, voices, service, drafts, voiceChats, worktrees };
   }
-  const current = open();
-  current.meta.touchWorkspace(cwd);
+  const current = await open();
+  await current.meta.touchWorkspace(cwd);
   const voiceChatId = randomUUID();
-  current.voices.create({
+  await current.voices.create({
     id: voiceChatId,
     createId: randomUUID(),
     createFingerprint: 'fixture',
@@ -113,8 +113,8 @@ function fixture() {
   };
 }
 
-function commandFixture() {
-  const f = fixture();
+async function commandFixture() {
+  const f = await fixture();
   const session = { voiceChatRef: f.authority.source, sessionId: randomUUID(), generation: 1 };
   const surfaceId = randomUUID();
   const binding = { session, surfaceId, pluginId: 'fixture', fixedConfigHash: 'a'.repeat(64) };
@@ -143,26 +143,26 @@ function commandFixture() {
     f.service,
     { send, status, availabilityError } as unknown as ConstructorParameters<typeof VoiceWorkActions>[11],
   );
-  const execute = (turn: { id: string; intent: VoiceWorkIntent }) =>
-    actions.executeAuthorized(lease, new AbortController().signal, turn.id, turn.intent);
+  const execute = async (turn: { id: string; intent: VoiceWorkIntent }) =>
+    await actions.executeAuthorized(lease, new AbortController().signal, turn.id, turn.intent);
   return { ...f, execute, lease, send, status, select, current, recent, availabilityError };
 }
 
 describe('spoken work actions', () => {
   it('rejects duplicate names and accepts an exact pinned target', async () => {
-    const f = commandFixture();
+    const f = await commandFixture();
     const otherProject = join(f.scratch, 'other');
     mkdirSync(otherProject);
-    f.meta.touchWorkspace(otherProject);
-    const add = (cwd: string) => {
+    await f.meta.touchWorkspace(otherProject);
+    const add = async (cwd: string) => {
       const id = randomUUID();
-      f.threads.insertDraft({ id, title: 'Sprachtest', cwd, sessionPath: f.sessionPath(id) });
+      await f.threads.insertDraft({ id, title: 'Sprachtest', cwd, sessionPath: f.sessionPath(id) });
       return { instanceId: f.instance.instanceId, threadId: id };
     };
-    const used = add(f.projectRef.cwd);
-    const other = add(otherProject);
-    const focus = (target: Extract<VoiceWorkIntent, { target: unknown }>['target']) =>
-      f.execute({ id: randomUUID(), intent: { op: 'focus', target } });
+    const used = await add(f.projectRef.cwd);
+    const other = await add(otherProject);
+    const focus = async (target: Extract<VoiceWorkIntent, { target: unknown }>['target']) =>
+      await f.execute({ id: randomUUID(), intent: { op: 'focus', target } });
     expect(await focus({ kind: 'named', name: 'Sprachtest' })).toMatchObject({ status: 'ambiguous' });
     expect(await focus({ kind: 'pinned', ref: used })).toMatchObject({ status: 'done', target: used });
     expect(await focus({ kind: 'pinned', ref: other })).toMatchObject({ status: 'done', target: other });
@@ -170,13 +170,13 @@ describe('spoken work actions', () => {
   });
 
   it('retains a committed focus receipt when the selection reply is lost', async () => {
-    const f = commandFixture();
+    const f = await commandFixture();
     const id = randomUUID();
     const ref = { instanceId: f.instance.instanceId, threadId: id };
-    f.threads.insertDraft({ id, title: 'Audio', cwd: f.projectRef.cwd, sessionPath: f.sessionPath(id) });
+    await f.threads.insertDraft({ id, title: 'Audio', cwd: f.projectRef.cwd, sessionPath: f.sessionPath(id) });
     f.select.mockImplementationOnce(async (_call, context) => {
-      context.assertCurrent();
-      context.selectionRecorded?.();
+      await context.assertCurrent();
+      await context.selectionRecorded?.();
       throw new Error('Selection reply lost after publication');
     });
     const turn = { id: randomUUID(), intent: { op: 'focus', target: { kind: 'pinned', ref } } as const };
@@ -187,27 +187,29 @@ describe('spoken work actions', () => {
   });
 
   it('rejects an archived focus target at selection publication', async () => {
-    const f = commandFixture();
+    const f = await commandFixture();
     const id = randomUUID();
     const ref = { instanceId: f.instance.instanceId, threadId: id };
-    f.threads.insertDraft({ id, title: 'Audio', cwd: f.projectRef.cwd, sessionPath: f.sessionPath(id) });
+    await f.threads.insertDraft({ id, title: 'Audio', cwd: f.projectRef.cwd, sessionPath: f.sessionPath(id) });
     f.select.mockImplementationOnce(async (_call, context) => {
-      f.threads.update(id, { archived: true });
-      context.assertCurrent();
-      context.selectionRecorded?.();
+      await f.threads.update(id, { archived: true });
+      await context.assertCurrent();
+      await context.selectionRecorded?.();
       return { ok: true };
     });
     expect(
       await f.execute({ id: randomUUID(), intent: { op: 'focus', target: { kind: 'pinned', ref } } }),
     ).toMatchObject({ status: 'unavailable' });
-    expect(f.database.db.prepare('SELECT mutation_done FROM voice_work_commands').get()).toEqual({ mutation_done: 0 });
+    expect(await f.database.db.prepare('SELECT mutation_done FROM voice_work_commands').get()).toEqual({
+      mutation_done: 0,
+    });
   });
 
   it('reports unconfigured delivery before attempting or reconciling a send', async () => {
-    const f = commandFixture();
+    const f = await commandFixture();
     const id = randomUUID();
-    f.threads.insertDraft({ id, title: 'Sprachtest', cwd: f.projectRef.cwd, sessionPath: f.sessionPath(id) });
-    f.threads.saveDraftWorktree(id, {});
+    await f.threads.insertDraft({ id, title: 'Sprachtest', cwd: f.projectRef.cwd, sessionPath: f.sessionPath(id) });
+    await f.threads.saveDraftWorktree(id, {});
     const placement = vi.spyOn(f.drafts, 'ensureDraftWorktree');
     const error = {
       code: 'INSTANCE_UNAVAILABLE' as const,
@@ -222,7 +224,7 @@ describe('spoken work actions', () => {
     for (let attempt = 0; attempt < 2; attempt++) {
       expect(await f.execute(turn)).toMatchObject({ status: 'unavailable', op: 'send', error });
       expect(
-        f.database.db.prepare('SELECT delivery_started FROM voice_work_commands WHERE turn_id = ?').get(turn.id),
+        await f.database.db.prepare('SELECT delivery_started FROM voice_work_commands WHERE turn_id = ?').get(turn.id),
       ).toEqual({ delivery_started: 0 });
     }
     expect(f.send).not.toHaveBeenCalled();
@@ -231,25 +233,25 @@ describe('spoken work actions', () => {
   });
 
   it('uses the active default for bare sends and preserves it on one-off sends', async () => {
-    const f = commandFixture();
+    const f = await commandFixture();
     const ref = (threadId: string) => ({ instanceId: f.instance.instanceId, threadId });
-    const add = (title: string) => {
+    const add = async (title: string) => {
       const id = randomUUID();
-      f.threads.insertDraft({ id, title, cwd: f.projectRef.cwd, sessionPath: f.sessionPath(id) });
+      await f.threads.insertDraft({ id, title, cwd: f.projectRef.cwd, sessionPath: f.sessionPath(id) });
       return ref(id);
     };
-    const initial = add('Initial');
-    const intended = add('Sprachtest');
-    add('Duplicate');
-    add('Duplicate');
+    const initial = await add('Initial');
+    const intended = await add('Sprachtest');
+    await add('Duplicate');
+    await add('Duplicate');
     f.current.mockReturnValue({ chat: { chatRef: initial } });
     f.select.mockImplementation(async ({ params: { threadRef } }, context) => {
-      context.assertCurrent();
+      await context.assertCurrent();
       f.current.mockReturnValue({ chat: { chatRef: threadRef } });
-      context.selectionRecorded?.();
+      await context.selectionRecorded?.();
       return { ok: true };
     });
-    const execute = (intent: VoiceWorkIntent) => f.execute({ id: randomUUID(), intent });
+    const execute = async (intent: VoiceWorkIntent) => await f.execute({ id: randomUUID(), intent });
     expect(await execute({ op: 'focus', target: { kind: 'named', name: 'Duplicate' } })).toMatchObject({
       op: 'focus',
       status: 'ambiguous',
@@ -266,7 +268,7 @@ describe('spoken work actions', () => {
     });
     expect(f.select.mock.calls[0][0]).toMatchObject({ op: 'setCurrentChat', params: { threadRef: intended } });
     expect(f.send).not.toHaveBeenCalled();
-    f.send.mockResolvedValue({ ok: true, result: { status: 'queued', retry: 'notNeeded' } });
+    f.send.mockResolvedValue({ ok: true, result: { status: 'queued' } });
     expect(f.send).not.toHaveBeenCalled();
     expect(await execute({ op: 'send', target: { kind: 'current' }, text: 'Prüfe den Build.' })).toMatchObject({
       status: 'done',
@@ -288,9 +290,9 @@ describe('spoken work actions', () => {
   });
 
   it('requires an exact project match for a polite create request', async () => {
-    const f = commandFixture();
+    const f = await commandFixture();
     const id = randomUUID();
-    f.threads.insertDraft({
+    await f.threads.insertDraft({
       id,
       title: 'T35 Compatibility',
       cwd: f.projectRef.cwd,
@@ -302,18 +304,17 @@ describe('spoken work actions', () => {
         intent: { op: 'create', project: 'T35 Compatibility', worktree: false },
       }),
     ).toEqual({ op: 'create', status: 'unavailable' });
-    expect(f.threads.all()).toHaveLength(1);
+    expect(await f.threads.all()).toHaveLength(1);
     expect(f.select).not.toHaveBeenCalled();
   });
 
-  it('checks creation and delivery receipts after lost replies and never repeats either side effect', async () => {
-    const f = commandFixture();
+  it('reads known creation and delivery observations after lost replies without redispatching', async () => {
+    const f = await commandFixture();
     const create = f.service.create.bind(f.service);
     const createLost = vi.spyOn(f.service, 'create').mockImplementation(async (...args) => {
       await create(...args);
       throw new Error('Lost creation reply');
     });
-    const now = new Date().toISOString();
     f.send.mockRejectedValue(new Error('Lost delivery reply'));
     f.status.mockImplementation(async (_lease, _signal, call) => ({
       ok: true,
@@ -322,10 +323,7 @@ describe('spoken work actions', () => {
         delivery: {
           ...call.params,
           status: 'queued',
-          receipt: 'confirmed',
-          receiptAt: now,
-          queueAcceptedAt: now,
-          retry: 'notNeeded',
+          deliveryRevision: 1,
         },
       },
     }));
@@ -345,7 +343,7 @@ describe('spoken work actions', () => {
     });
     expect(createLost).toHaveBeenCalledOnce();
     expect(f.send).toHaveBeenCalledOnce();
-    expect(f.threads.all()).toHaveLength(1);
+    expect(await f.threads.all()).toHaveLength(1);
     const intake = f.send.mock.calls[0][2].params;
     expect(intake).toMatchObject({ target: first.target, text: 'Check the build' });
     for (const [, , call] of f.status.mock.calls) {
@@ -358,21 +356,21 @@ describe('spoken work actions', () => {
   });
 
   it('preserves literal separator characters in authorized titles', async () => {
-    const f = commandFixture();
+    const f = await commandFixture();
     for (const title of ['Build: later', 'Plan and send later']) {
       expect(await f.execute({ id: randomUUID(), intent: { op: 'create', title, worktree: false } })).toMatchObject({
         status: 'done',
         title,
       });
     }
-    expect(f.threads.all()).toHaveLength(2);
+    expect(await f.threads.all()).toHaveLength(2);
     expect(f.send).not.toHaveBeenCalled();
   });
 
   it.each([false, true])(
     'replays Git placement safely after reply loss (ready receipt: %s)',
     async (recorded) => {
-      const f = commandFixture();
+      const f = await commandFixture();
       const cwd = f.projectRef.cwd;
       const git = (...args: string[]) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8' });
       git('init', '-b', 'main');
@@ -386,7 +384,7 @@ describe('spoken work actions', () => {
         '-m',
         'Initial',
       );
-      f.meta.setSetting('worktree.defaults', { root: join(f.scratch, 'worktrees') });
+      await f.meta.setSetting('worktree.defaults', { root: join(f.scratch, 'worktrees') });
       if (!recorded) {
         vi.spyOn(f.threads, 'recordDraftWorktreeReady').mockImplementation(() => {
           throw new Error('Lost before placement receipt');
@@ -398,9 +396,9 @@ describe('spoken work actions', () => {
         throw new Error('Lost placement reply');
       });
       f.send.mockImplementation(async (_lease, _signal, call) => {
-        const thread = f.threads.get(call.params.target.threadId);
+        const thread = await f.threads.get(call.params.target.threadId);
         expect(thread?.worktreePath).toBeTruthy();
-        return { ok: true, result: { status: 'queued', retry: 'notNeeded' } };
+        return { ok: true, result: { status: 'queued' } };
       });
       const turn = {
         id: randomUUID(),
@@ -409,17 +407,17 @@ describe('spoken work actions', () => {
       expect(await f.execute(turn)).toMatchObject({ status: 'unknown', title: 'Build' });
       expect(f.send).not.toHaveBeenCalled();
       expect(await f.execute(turn)).toMatchObject({ status: recorded ? 'done' : 'unknown', title: 'Build' });
-      expect(f.threads.all()).toHaveLength(1);
+      expect(await f.threads.all()).toHaveLength(1);
       expect(git('worktree', 'list', '--porcelain').match(/^worktree /gm)).toHaveLength(2);
       expect(createLost).toHaveBeenCalledOnce();
       expect(f.send).toHaveBeenCalledTimes(recorded ? 1 : 0);
       if (recorded) {
-        const [row] = f.threads.all();
+        const [row] = await f.threads.all();
         await f.worktrees.handoff(row, { to: 'local', remove: false });
         f.send.mockImplementation(async (_lease, _signal, call) => {
           expect(call.params.target.threadId).toBe(row.id);
-          expect(f.threads.get(row.id)?.worktreePath).toBeNull();
-          return { ok: true, result: { status: 'queued', retry: 'notNeeded' } };
+          expect((await f.threads.get(row.id))?.worktreePath).toBeNull();
+          return { ok: true, result: { status: 'queued' } };
         });
         expect(
           await f.execute({
@@ -438,21 +436,21 @@ describe('spoken work actions', () => {
 
 describe('work chat creation', () => {
   it('publishes one ordinary draft for concurrent same-ID calls and replays after database reopen', async () => {
-    const f = fixture();
+    const f = await fixture();
     const [a, b] = await Promise.all([
-      f.service.create({ ...f.input, title: '  Draft  ' }, f.authority),
-      f.service.create({ ...f.input, title: 'Draft' }, f.authority),
+      await f.service.create({ ...f.input, title: '  Draft  ' }, f.authority),
+      await f.service.create({ ...f.input, title: 'Draft' }, f.authority),
     ]);
     expect(a).toEqual(b);
-    expect(f.threads.all()).toHaveLength(1);
-    expect(f.threads.get(a.threadRef.threadId)).toMatchObject({ title: 'Draft', messageCount: 0, origin: 'app' });
+    expect(await f.threads.all()).toHaveLength(1);
+    expect(await f.threads.get(a.threadRef.threadId)).toMatchObject({ title: 'Draft', messageCount: 0, origin: 'app' });
     expect(existsSync(f.sessionPath(a.threadRef.threadId))).toBe(false);
-    expect(f.database.db.prepare('SELECT COUNT(*) AS n FROM thread_events').get()).toEqual({ n: 0 });
+    expect(await f.database.db.prepare('SELECT COUNT(*) AS n FROM thread_events').get()).toEqual({ n: 0 });
     expect(f.listChanged).toHaveBeenCalledOnce();
     expect(f.track).toHaveBeenCalledOnce();
     const preparations = f.createSession.mock.calls.length;
-    f.database.onApplicationShutdown();
-    const reopened = f.open();
+    await f.database.onApplicationShutdown();
+    const reopened = await f.open();
     expect(await reopened.service.create({ ...f.input, title: 'Draft' }, f.authority)).toEqual(a);
     expect(f.createSession).toHaveBeenCalledTimes(preparations);
     await expect(reopened.service.create({ ...f.input, title: 'Different' }, f.authority)).rejects.toMatchObject({
@@ -461,41 +459,41 @@ describe('work chat creation', () => {
   });
 
   it('rolls back the draft if journal publication fails and permits exactly one later result', async () => {
-    const f = fixture();
-    f.database.db.exec(`
+    const f = await fixture();
+    await f.database.db.exec(`
       CREATE TRIGGER refuse_creation BEFORE INSERT ON voice_work_creations
       BEGIN SELECT RAISE(ABORT, 'fixture failure'); END;
     `);
     await expect(f.service.create(f.input, f.authority)).rejects.toThrow('fixture failure');
-    expect(f.threads.all()).toHaveLength(0);
+    expect(await f.threads.all()).toHaveLength(0);
     expect(f.listChanged).not.toHaveBeenCalled();
-    f.database.db.exec('DROP TRIGGER refuse_creation');
+    await f.database.db.exec('DROP TRIGGER refuse_creation');
     const created = await f.service.create(f.input, f.authority);
     expect(await f.service.create(f.input, f.authority)).toEqual(created);
-    expect(f.threads.all()).toHaveLength(1);
+    expect(await f.threads.all()).toHaveLength(1);
   });
 
   it('rechecks an explicit registered target after draft preparation and on replay', async () => {
-    const f = fixture();
+    const f = await fixture();
     const otherCwd = join(dirname(f.projectRef.cwd), 'other-project');
     mkdirSync(otherCwd);
-    f.meta.touchWorkspace(otherCwd);
+    await f.meta.touchWorkspace(otherCwd);
     const input = { ...f.input, projectRef: { ...f.projectRef, cwd: otherCwd } };
     f.createSession.mockImplementationOnce(async (cwd, id) => {
-      f.meta.forgetWorkspace(otherCwd);
-      return f.makeDraft(cwd, id);
+      await f.meta.forgetWorkspace(otherCwd);
+      return await f.makeDraft(cwd, id);
     });
     await expect(f.service.create(input, f.authority)).rejects.toMatchObject({ code: 'NOT_FOUND' });
-    expect(f.threads.all()).toHaveLength(0);
-    f.meta.touchWorkspace(otherCwd);
+    expect(await f.threads.all()).toHaveLength(0);
+    await f.meta.touchWorkspace(otherCwd);
     const created = await f.service.create(input, f.authority);
-    expect(f.threads.get(created.threadRef.threadId)?.cwd).toBe(otherCwd);
-    f.meta.forgetWorkspace(otherCwd);
+    expect((await f.threads.get(created.threadRef.threadId))?.cwd).toBe(otherCwd);
+    await f.meta.forgetWorkspace(otherCwd);
     await expect(f.service.create(input, f.authority)).rejects.toMatchObject({ code: 'NOT_FOUND' });
   });
 
   it('refuses revoked authority, remote targets, and unsupported explicit model or effort choices', async () => {
-    const f = fixture();
+    const f = await fixture();
     for (const input of [
       { ...f.input, projectRef: { ...f.projectRef, instanceId: randomUUID() } },
       { ...f.input, model: { provider: 'test', id: 'model' } },
@@ -508,18 +506,18 @@ describe('work chat creation', () => {
       f.authority.assertCurrent.mockImplementation(() => {
         throw new Error('fixture revoked');
       });
-      return f.makeDraft(cwd, id);
+      return await f.makeDraft(cwd, id);
     });
     await expect(f.service.create(f.input, f.authority)).rejects.toThrow('fixture revoked');
-    expect(f.threads.all()).toHaveLength(0);
+    expect(await f.threads.all()).toHaveLength(0);
   });
 
   it('retains a deleted result binding without reviving or replacing the chat', async () => {
-    const f = fixture();
+    const f = await fixture();
     const created = await f.service.create(f.input, f.authority);
-    f.database.db.prepare('DELETE FROM threads WHERE id = ?').run(created.threadRef.threadId);
+    await f.database.db.prepare('DELETE FROM threads WHERE id = ?').run(created.threadRef.threadId);
     await expect(f.service.create(f.input, f.authority)).rejects.toMatchObject({ code: 'NOT_FOUND' });
     expect(f.createSession).toHaveBeenCalledOnce();
-    expect(f.threads.all()).toHaveLength(0);
+    expect(await f.threads.all()).toHaveLength(0);
   });
 });

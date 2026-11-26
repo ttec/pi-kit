@@ -25,7 +25,7 @@ it.each(['closed', 'open'] as const)(
   'reads the selected stored prefix and rechecks %s-source mutation after the chunk worker',
   async (mode) => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), 'pk-stored-output-')));
-    const db = new DatabaseService({ dataDir: join(root, 'data') });
+    const db = await DatabaseService.create({ dataDir: join(root, 'data') });
     try {
       const rows = new ThreadsRepository(db);
       const meta = new MetaRepository(db);
@@ -43,10 +43,10 @@ it.each(['closed', 'open'] as const)(
         ThreadProtectionTesting.bypass(),
       );
       const redaction = new RedactionService(meta, rows);
-      redaction.save({ offFor: [root], patterns: [{ name: 'private value', regex: 'PRIVATE' }] });
+      await redaction.save({ offFor: [root], patterns: [{ name: 'private value', regex: 'PRIVATE' }] });
       expect(redaction.enabledForCwd(root)).toBe(false);
       const source = new WorkHistorySource(threads, sessions, metadata);
-      const snapshots = new HistorySnapshots(new HistoryCursorStore(metadata.cursorSigningKey()), () =>
+      const snapshots = new HistorySnapshots(new HistoryCursorStore(await metadata.cursorSigningKey()), () =>
         redaction.historyPolicy(),
       );
       const service = new StoredToolOutputService(snapshots, source);
@@ -90,13 +90,13 @@ it.each(['closed', 'open'] as const)(
       ];
       writeFileSync(path, records.map((record) => JSON.stringify(record)).join('\n') + '\n');
       writeFileSync(join(root, 'not-output.txt'), 'CURRENT FILE MUST NOT BE READ');
-      rows.insertDraft({ id: 'stored', sessionPath: path, cwd: root, baseCommit: null });
+      await rows.insertDraft({ id: 'stored', sessionPath: path, cwd: root, baseCommit: null });
       const instanceId = '7fc915e5-177b-497f-9d7b-2d2e9c6e0093';
       const access = {
         authorize: () => ({ principalId: 'principal', connectionId: 'connection', ownerInstanceId: instanceId }),
       };
-      const get = (entryId: string, cursor?: string) =>
-        service.get(access, {
+      const get = async (entryId: string, cursor?: string) =>
+        await service.get(access, {
           v: 1,
           callId: '3c71b48d-5ca7-4c3e-a9eb-9b3bb48c2bc9',
           op: 'getStoredToolOutput',
@@ -137,8 +137,8 @@ it.each(['closed', 'open'] as const)(
       const inode = statSync(path, { bigint: true }).ino;
       const run = processing.runHistoryJob;
       let chunks = 0;
-      const worker = vi.spyOn(processing, 'runHistoryJob').mockImplementation((job, input, budget) => {
-        const pending = run(job, input, budget);
+      const worker = vi.spyOn(processing, 'runHistoryJob').mockImplementation(async (job, input, budget) => {
+        const pending = await run(job, input, budget);
         if (job === 'storedToolChunk') {
           chunks++;
           if (live) {
@@ -162,7 +162,7 @@ it.each(['closed', 'open'] as const)(
         liveSpy?.mockRestore();
       }
     } finally {
-      db.onApplicationShutdown();
+      await db.onApplicationShutdown();
       rmSync(root, { recursive: true, force: true });
     }
   },

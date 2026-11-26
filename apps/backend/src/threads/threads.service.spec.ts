@@ -33,7 +33,13 @@ import * as external from './external-sessions';
 import * as files from '../pi/session-files';
 import { SessionIndex } from '../pi/session-index';
 
-vi.mock('../pi/load-pi', () => ({ loadPi: async () => await import('@earendil-works/pi-coding-agent') }));
+vi.mock('../pi/load-pi', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../pi/load-pi')>()),
+  piResolution: () => ({
+    packageDir: join(import.meta.dirname, '../../../../node_modules/@earendil-works/pi-coding-agent'),
+  }),
+  loadPi: async () => await import('@earendil-works/pi-coding-agent'),
+}));
 
 let base: string;
 let project: string;
@@ -44,9 +50,9 @@ let meta: MetaRepository;
 let sessions: PiSessionService;
 let service: ThreadsService;
 
-function historyPort(id: string) {
+async function historyPort(id: string) {
   const metadata = new HistoryMetadataRepository(db);
-  const snapshots = new HistorySnapshots(new HistoryCursorStore(metadata.cursorSigningKey()), () => ({
+  const snapshots = new HistorySnapshots(new HistoryCursorStore(await metadata.cursorSigningKey()), () => ({
     identity: 'policy',
     patterns: [],
   }));
@@ -58,11 +64,11 @@ function historyPort(id: string) {
   return { snapshots, source, access, chatRef: { type: 'work', instanceId, threadId: id } as const };
 }
 
-function historyRequest(id: string) {
-  const { snapshots, source, access, chatRef } = historyPort(id);
+async function historyRequest(id: string) {
+  const { snapshots, source, access, chatRef } = await historyPort(id);
   const history = new ChatHistoryService(snapshots, source);
-  return (cursor?: string) =>
-    history.get(access, {
+  return async (cursor?: string) =>
+    await history.get(access, {
       v: 1,
       callId: '3c71b48d-5ca7-4c3e-a9eb-9b3bb48c2bc9',
       op: 'getChatHistory',
@@ -70,7 +76,7 @@ function historyRequest(id: string) {
     });
 }
 
-function linearHistory(id: string) {
+async function linearHistory(id: string) {
   const path = join(base, `${id}.jsonl`);
   const record = (index: number) => ({
     type: 'message',
@@ -84,7 +90,7 @@ function linearHistory(id: string) {
       .map((entry) => JSON.stringify(entry))
       .join('\n') + '\n',
   );
-  rows.insertDraft({ id, sessionPath: path, cwd: project, baseCommit: null });
+  await rows.insertDraft({ id, sessionPath: path, cwd: project, baseCommit: null });
   return { path, record };
 }
 
@@ -103,7 +109,7 @@ function duringProjection(action: () => void) {
     this: WorkHistorySource,
     ...args
   ) {
-    const result = project.call(this, ...args);
+    const result = await project.call(this, ...args);
     await new Promise<void>((resolve) => setImmediate(resolve));
     action();
     return result;
@@ -172,7 +178,7 @@ describe('readSelectedBranch', () => {
     ];
     const file = fixture.map((entry) => JSON.stringify(entry)).join('\n');
     writeFileSync(sessionPath, file);
-    rows.upsertFromSession({
+    await rows.upsertFromSession({
       id: 'imported',
       sessionPath,
       cwd: project,
@@ -184,8 +190,8 @@ describe('readSelectedBranch', () => {
       updatedAt: 1,
     });
     const mtime = sessionMtime(sessionPath)!;
-    rows.setLeaf('imported', 'left', mtime);
-    const before = rows.get('imported');
+    await rows.setLeaf('imported', 'left', mtime);
+    const before = await rows.get('imported');
     await expect(service.readSelectedBranch('imported')).resolves.toEqual({
       entries: fixture.slice(1, 3),
       leafId: 'left',
@@ -194,32 +200,32 @@ describe('readSelectedBranch', () => {
       fileIdentity: expect.any(String),
       verifyPersistedPrefix: expect.any(Function),
     });
-    expect(rows.get('imported')).toEqual(before);
+    expect(await rows.get('imported')).toEqual(before);
     expect(readFileSync(sessionPath, 'utf8')).toBe(file);
     expect(sessions.has('imported')).toBe(false);
 
-    rows.setLeaf('imported', 'left', mtime - 1);
+    await rows.setLeaf('imported', 'left', mtime - 1);
     await expect(service.readSelectedBranch('imported')).resolves.toMatchObject({ leafId: 'right' });
-    rows.setLeaf('imported', 'missing', mtime);
+    await rows.setLeaf('imported', 'missing', mtime);
     await expect(service.readSelectedBranch('imported')).resolves.toMatchObject({ leafId: 'right' });
 
     await service.treeSource('imported');
-    expect(rows.get('imported')).toMatchObject({ forkCount: 1, forkCountAt: sessionMtime(sessionPath) });
+    expect(await rows.get('imported')).toMatchObject({ forkCount: 1, forkCountAt: sessionMtime(sessionPath) });
   }, 30_000);
 
   it('returns an empty draft without touching a missing worktree or creating a session file', async () => {
     const sessionPath = join(base, 'draft.jsonl');
-    rows.insertDraft({
+    await rows.insertDraft({
       id: 'draft',
       sessionPath,
       cwd: project,
       baseCommit: null,
       worktree: { path: join(base, 'missing'), branch: 'draft', projectCwd: project, base: 'a'.repeat(40) },
     });
-    const before = rows.get('draft');
+    const before = await rows.get('draft');
     const open = vi.spyOn(sessions, 'open');
     await expect(service.readSelectedBranch('draft')).resolves.toEqual({ entries: [], leafId: null, path: undefined });
-    expect(rows.get('draft')).toEqual(before);
+    expect(await rows.get('draft')).toEqual(before);
     expect(existsSync(sessionPath)).toBe(false);
     expect(open).not.toHaveBeenCalled();
   });
@@ -244,8 +250,8 @@ describe('readSelectedBranch', () => {
       .map((entry) => JSON.stringify(entry))
       .join('\n');
     writeFileSync(path, fixture);
-    rows.insertDraft({ id, sessionPath: path, cwd: project, baseCommit: null });
-    const get = historyRequest(id);
+    await rows.insertDraft({ id, sessionPath: path, cwd: project, baseCommit: null });
+    const get = await historyRequest(id);
     const { nextCursor } = await get();
     expect(nextCursor).toBeDefined();
     appendFileSync(path, '\n' + JSON.stringify(record(56)));
@@ -273,7 +279,7 @@ describe('readSelectedBranch', () => {
         .map((entry) => JSON.stringify(entry))
         .join('\n') + '\n';
     writeFileSync(path, fixture);
-    rows.insertDraft({ id, sessionPath: path, cwd: project, baseCommit: null });
+    await rows.insertDraft({ id, sessionPath: path, cwd: project, baseCommit: null });
     const { SessionManager } = await import('@earendil-works/pi-coding-agent');
     const sessionManager = SessionManager.open(path);
     const noteId = sessionManager.appendCustomMessageEntry('fixture', 'Extension note without details', true);
@@ -293,7 +299,7 @@ describe('readSelectedBranch', () => {
     vi.spyOn(sessions['lifecycle'], 'threads', 'get').mockReturnValue(
       new Map([[id, { session: { sessionManager, sessionFile: path } }]]) as never,
     );
-    const get = historyRequest(id);
+    const get = await historyRequest(id);
     const { nextCursor } = await get();
     expect(nextCursor).toBeDefined();
     sessionManager.appendMessage({ role: 'user', content: 'ordinary appended descendant', timestamp: 0 });
@@ -308,7 +314,7 @@ describe('readSelectedBranch', () => {
     'rejects a same-inode prefix edit during %s history projection',
     async (mode) => {
       const id = 'projection-race';
-      const { path } = linearHistory(id);
+      const { path } = await linearHistory(id);
       const live = mode === 'open' ? await openHistory(id, path) : undefined;
       const inode = statSync(path, { bigint: true }).ino;
       const projection = duringProjection(() => {
@@ -321,7 +327,7 @@ describe('readSelectedBranch', () => {
         expect(statSync(path, { bigint: true }).ino).toBe(inode);
       });
       try {
-        await expect(historyRequest(id)()).rejects.toMatchObject({ code: 'HISTORY_CHANGED' });
+        await expect((await historyRequest(id))()).rejects.toMatchObject({ code: 'HISTORY_CHANGED' });
       } finally {
         projection.mockRestore();
         live?.spy.mockRestore();
@@ -332,10 +338,10 @@ describe('readSelectedBranch', () => {
 
   it('allows a descendant appended to the closed branch during projection', async () => {
     const id = 'append-race';
-    const { path, record } = linearHistory(id);
+    const { path, record } = await linearHistory(id);
     const projection = duringProjection(() => appendFileSync(path, JSON.stringify(record(56)) + '\n'));
     try {
-      const get = historyRequest(id);
+      const get = await historyRequest(id);
       const { nextCursor } = await get();
       expect(nextCursor).toBeDefined();
       expect((await get(nextCursor)).items.map(({ id }) => id)).toEqual(['51', '52', '53', '54', '55']);
@@ -346,12 +352,12 @@ describe('readSelectedBranch', () => {
 
   it('rejects an appended entry selecting a different closed branch during projection', async () => {
     const id = 'switch-race';
-    const { path, record } = linearHistory(id);
+    const { path, record } = await linearHistory(id);
     const projection = duringProjection(() =>
       appendFileSync(path, JSON.stringify({ ...record(56), parentId: '1' }) + '\n'),
     );
     try {
-      await expect(historyRequest(id)()).rejects.toMatchObject({ code: 'HISTORY_CHANGED' });
+      await expect((await historyRequest(id))()).rejects.toMatchObject({ code: 'HISTORY_CHANGED' });
     } finally {
       projection.mockRestore();
     }
@@ -359,7 +365,7 @@ describe('readSelectedBranch', () => {
 
   it('rejects a live custom toJSON hook without invoking it again', async () => {
     const id = 'custom-hook';
-    const { path } = linearHistory(id);
+    const { path } = await linearHistory(id);
     const { sessionManager, spy } = await openHistory(id, path);
     const toJSON = vi.fn(() => ({ fixture: true }));
     sessionManager.appendCustomMessageEntry(
@@ -370,7 +376,7 @@ describe('readSelectedBranch', () => {
     );
     expect(toJSON).toHaveBeenCalledTimes(1);
     try {
-      const [result] = await Promise.allSettled([historyRequest(id)()]);
+      const [result] = await Promise.allSettled([(await historyRequest(id))()]);
       expect(toJSON).toHaveBeenCalledTimes(1);
       expect(result).toMatchObject({ status: 'rejected', reason: { code: 'HISTORY_CORRUPT' } });
     } finally {
@@ -380,8 +386,8 @@ describe('readSelectedBranch', () => {
 
   it('revalidates the persisted prefix before finishing a stored-output read after another await', async () => {
     const id = 'finish-race';
-    const { path } = linearHistory(id);
-    const { snapshots, source, access, chatRef } = historyPort(id);
+    const { path } = await linearHistory(id);
+    const { snapshots, source, access, chatRef } = await historyPort(id);
     const read = await snapshots.open(access, source, chatRef, 'getStoredToolOutput', { entryId: '1' });
     await new Promise<void>((resolve) => setImmediate(resolve));
     writeFileSync(path, readFileSync(path, 'utf8').replace('stale 1', 'fresh 1'));
@@ -401,8 +407,8 @@ describe('readSelectedBranch', () => {
     writeAbandonedMedia(path, 'abandoned-first', 65);
     writeAbandonedMedia(path, 'abandoned-second', 34);
     appendFileSync(path, '\n' + JSON.stringify({ ...root, id: 'leaf', parentId: 'root' }));
-    rows.insertDraft({ id, sessionPath: path, cwd: project, baseCommit: null });
-    const reading = historyRequest(id)();
+    await rows.insertDraft({ id, sessionPath: path, cwd: project, baseCommit: null });
+    const reading = (await historyRequest(id))();
     const heartbeat = new Promise((resolve) => setImmediate(() => resolve('responsive')));
     await expect(Promise.race([reading, heartbeat])).resolves.toBe('responsive');
     expect((await reading).items.map(({ id }) => id)).toEqual(['root', 'leaf']);
@@ -510,8 +516,8 @@ describe('external imports', () => {
   it('deduplicates simultaneous and repeated imports while leaving native pi parent paths empty', async () => {
     const request = { key: snapshot.key, fingerprint: snapshot.fingerprint };
     const [first, concurrent] = await Promise.all([
-      imports.importSession(project, request),
-      imports.importSession(project, request),
+      await imports.importSession(project, request),
+      await imports.importSession(project, request),
     ]);
     expect(concurrent.id).toBe(first.id);
     expect((await imports.importSession(project, request)).id).toBe(first.id);

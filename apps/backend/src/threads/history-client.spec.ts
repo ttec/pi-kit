@@ -66,7 +66,7 @@ describe('generated history client against the actual HTTP boundary', () => {
     const invalid = await historyRead({ ...connection, body: { ...f.readCall(), actor: 'forged' } as never });
     expect(invalid.response?.status).toBe(400);
     expect(invalid.error).toMatchObject({ statusCode: 400 });
-    f.projects.forgetWorkspace(f.config.defaultCwd);
+    await f.projects.forgetWorkspace(f.config.defaultCwd);
     const denied = await historyRead({ ...connection, body: f.readCall() });
     expect(denied.response?.status).toBe(200);
     expect(GetChatHistoryReplySchema.parse(denied.data)).toMatchObject({ ok: false, error: { code: 'ACCESS_DENIED' } });
@@ -78,14 +78,14 @@ describe('generated history client against the actual HTTP boundary', () => {
     fixtures.push(a);
     const b = await historyApiFixture('sdk-owner', addresses);
     fixtures.push(b);
-    pairHistoryFixtures(a, b);
+    await pairHistoryFixtures(a, b);
     const reply = await historyRead({ baseUrl: a.url, auth: a.config.token, body: b.readCall() });
     const page = GetChatHistoryReplySchema.parse(reply.data);
     expect(page).toMatchObject({ ok: true, result: { chatRef: b.chatRef } });
     if (!page.ok) throw new Error(page.error.message);
     expect(page.result.items).toHaveLength(50);
     expect(page.result.items[0].text).toBe('selected 0');
-    a.peerRecords.revoke(b.instances.instanceId, false);
+    await a.peerRecords.revoke(b.instances.instanceId, false);
     const revoked = await historyRead({ baseUrl: a.url, auth: a.config.token, body: b.readCall() });
     expect(GetChatHistoryReplySchema.parse(revoked.data)).toMatchObject({
       ok: false,

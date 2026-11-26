@@ -19,8 +19,8 @@ afterEach(async () => {
   for (const fixture of fixtures.splice(0).reverse()) await fixture.close();
 });
 
-const get = (fixture: Fixture, path: string) =>
-  fetch(fixture.url + path, { headers: { authorization: `Bearer ${fixture.config.token}` }, redirect: 'error' });
+const get = async (fixture: Fixture, path: string) =>
+  await fetch(fixture.url + path, { headers: { authorization: `Bearer ${fixture.config.token}` }, redirect: 'error' });
 
 it('serves workbench admission reads only through the selected reciprocal owner', async () => {
   const addresses = new Map<string, string>();
@@ -28,9 +28,9 @@ it('serves workbench admission reads only through the selected reciprocal owner'
   fixtures.push(entry);
   const remote = await historyApiFixture('remote', addresses, false, { workbench: true });
   fixtures.push(remote);
-  pairHistoryFixtures(entry, remote);
-  entry.records.update('thread', { title: 'Entry work' });
-  remote.records.update('thread', { title: 'Remote work' });
+  await pairHistoryFixtures(entry, remote);
+  await entry.records.update('thread', { title: 'Entry work' });
+  await remote.records.update('thread', { title: 'Remote work' });
   const prefix = `/api/instances/${remote.instances.instanceId}/proxy`;
 
   expect((await fetch(entry.url + '/api/instances')).status).toBe(401);
@@ -42,16 +42,16 @@ it('serves workbench admission reads only through the selected reciprocal owner'
     remote.instances.instanceId,
   );
   const list = async () => z.array(ThreadSummarySchema).parse(await (await get(entry, prefix + '/api/threads')).json());
-  const openedAt = remote.records.get('thread')?.lastOpenedAt;
+  const openedAt = (await remote.records.get('thread'))?.lastOpenedAt;
   expect(await list()).toEqual([
     expect.objectContaining({ id: 'thread', instanceId: remote.instances.instanceId, title: 'Remote work' }),
   ]);
-  expect(remote.records.get('thread')?.lastOpenedAt).toBe(openedAt);
-  remote.records.update('thread', { archived: true });
+  expect((await remote.records.get('thread'))?.lastOpenedAt).toBe(openedAt);
+  await remote.records.update('thread', { archived: true });
   expect(await list()).toEqual([]);
 
   // A still lists B, but revocation on B rejects a fresh scoped identity request.
-  remote.peerRecords.revoke(entry.instances.instanceId, false);
+  await remote.peerRecords.revoke(entry.instances.instanceId, false);
   expect(PeerManagerSchema.parse(await (await get(entry, '/api/instances')).json()).peers[0]?.state).toBe('active');
   expect((await get(entry, prefix + '/api/instance')).ok).toBe(false);
 });
@@ -62,7 +62,7 @@ it('distinguishes a legacy peer from unavailable delivery and binds each signed 
   fixtures.push(entry);
   const remote = await historyApiFixture('work-remote', addresses, false, { workbench: true });
   fixtures.push(remote);
-  pairHistoryFixtures(entry, remote);
+  await pairHistoryFixtures(entry, remote);
   const target = { instanceId: remote.instances.instanceId, threadId: remote.chatRef.threadId };
   const stopAfterAdmission = new Error('fixture admission reached');
   const receiveAndQueue = vi.fn(() => {
@@ -72,7 +72,7 @@ it('distinguishes a legacy peer from unavailable delivery and binds each signed 
   const delivery = { receiveAndQueue } as unknown as WorkDeliveryService;
   const caller = new WorkPeerDelivery(entry.instances, entry.sessions, entry.proofs, entry.proxy, host, delivery);
   const receiver = new WorkPeerDelivery(remote.instances, remote.sessions, remote.proofs, remote.proxy, host, delivery);
-  const current = caller.pin(target.instanceId);
+  const current = await caller.pin(target.instanceId);
   const postWork = vi.spyOn(entry.proxy, 'workDelivery');
 
   // Real authenticated GET through the same reciprocal gateway with the baseline response shape.
@@ -84,7 +84,7 @@ it('distinguishes a legacy peer from unavailable delivery and binds each signed 
   await expect(caller.requireCapability(target.instanceId, current)).rejects.toMatchObject({ status: 503 });
   advertised = { state: 'blocked' };
   await expect(caller.requireCapability(target.instanceId, current)).rejects.toMatchObject({ status: 503 });
-  advertised = { state: 'ready', version: 1, sha256: digest, operations: ['peer'] };
+  advertised = { state: 'ready', version: 2, sha256: digest, operations: ['peer'] };
   await expect(caller.requireCapability(target.instanceId, current)).resolves.toBeUndefined();
   addresses.delete(remote.identity.origin);
   await expect(caller.requireCapability(target.instanceId, current)).rejects.toThrow('Unknown fixture owner');
@@ -103,23 +103,23 @@ it('distinguishes a legacy peer from unavailable delivery and binds each signed 
   const callId = randomUUID();
   const deadline = Date.now() + 15_000;
   const path = '/api/work-delivery/peer';
-  const sign = (bootId: string) =>
-    entry.proofs.sign({
+  const sign = async (bootId: string) =>
+    await entry.proofs.sign({
       aud: target.instanceId,
       purpose: 'work-delivery',
       nonce: callId,
-      pairId: entry.sessions.active(target.instanceId).pairId,
+      pairId: (await entry.sessions.active(target.instanceId)).pairId,
       bootId,
-      binding: PeerProofs.digest('pi-kit:work-delivery-peer:v1', callId, deadline, workJson(command)),
+      binding: PeerProofs.digest('pi-kit:work-delivery-peer:v2', callId, deadline, workJson(command)),
       relay: false,
     });
-  const receive = (proof: string, received = command) => {
+  const receive = async (proof: string, received = command) => {
     const ticket = forwardAuthenticatedRequest(
       {
         identity: { kind: 'peer', token },
         signal: new AbortController().signal,
-        assertCurrent: () => {
-          remote.sessions.authorize(token);
+        assertCurrent: async () => {
+          await remote.sessions.authorize(token);
         },
       },
       'POST',
@@ -128,7 +128,7 @@ it('distinguishes a legacy peer from unavailable delivery and binds each signed 
     const request = { method: 'POST', originalUrl: path, headers: ticket.headers } as Request;
     const response = new EventEmitter() as unknown as Response;
     authenticateRequest(request, response, remote.config.token, 'fixture');
-    return receiver.receive(request, { v: 1, callId, deadline, command: received, proof });
+    return await receiver.receive(request, { v: 2, callId, deadline, command: received, proof });
   };
 
   await expect(receive(await sign(randomUUID()))).rejects.toMatchObject({ status: 401 });
@@ -141,7 +141,7 @@ it('distinguishes a legacy peer from unavailable delivery and binds each signed 
   await expect(receive(proof)).rejects.toThrow('already used');
   expect(receiveAndQueue).toHaveBeenCalledOnce();
 
-  remote.peerRecords.revoke(entry.instances.instanceId, false);
+  await remote.peerRecords.revoke(entry.instances.instanceId, false);
   await expect(caller.requireCapability(target.instanceId, current)).rejects.toMatchObject({ status: 403 });
   expect(postWork).not.toHaveBeenCalled();
 });

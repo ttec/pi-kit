@@ -47,7 +47,7 @@ it('waits for navigation metadata before changing the SDK leaf and publishes one
     navigateTree: vi.fn(async () => ({ cancelled: false })),
     sessionManager: { getLeafId: () => 'target' },
   };
-  service['lifecycle'].threads.set('work', { session } as never);
+  service['lifecycle']['opened'].set('work', { session } as never);
   const changed = vi.fn();
   service.onTreeChanged(changed);
   const navigation = service.navigate('work', 'target');
@@ -74,7 +74,7 @@ it('leaves the SDK leaf unchanged when navigation metadata cannot be saved', asy
     } as never,
   );
   const navigateTree = vi.fn();
-  service['lifecycle'].threads.set('work', { session: { navigateTree } } as never);
+  service['lifecycle']['opened'].set('work', { session: { navigateTree } } as never);
   await expect(service.navigate('work', 'target')).rejects.toThrow('storage failed');
   expect(navigateTree).not.toHaveBeenCalled();
   expect(service.isNavigatingTree('work')).toBe(false);

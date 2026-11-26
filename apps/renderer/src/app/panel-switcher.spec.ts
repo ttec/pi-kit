@@ -95,23 +95,23 @@ describe('PanelSwitcher', () => {
     expect(getComputedStyle(strip).display).not.toBe('none');
     const actions = [...strip.querySelectorAll<HTMLButtonElement>('button')];
     expect(actions.map((button) => button.getAttribute('aria-label'))).toEqual([
-      'Profile and Settings',
       'Work Threads',
+      'Profile and Settings',
     ]);
-    actions[1].click();
+    actions[0].click();
     await fixture.whenStable();
     expect(panel()).toBe('voice-work');
-    expect(actions[1].getAttribute('aria-pressed')).toBe('true');
-    actions[1].click();
+    expect(actions[0].getAttribute('aria-pressed')).toBe('true');
+    actions[0].click();
     await fixture.whenStable();
     expect(panel()).toBeUndefined();
     fixture.componentInstance.focusPanelAction('voice-work');
-    expect(document.activeElement).toBe(actions[1]);
+    expect(document.activeElement).toBe(actions[0]);
 
     const menu = await open();
     const items = [...menu.querySelectorAll<HTMLButtonElement>('button')];
-    expect(items.map((item) => item.textContent?.trim())).toEqual(['Profile and Settings', 'Work Threads']);
-    items[0].click();
+    expect(items.map((item) => item.textContent?.trim())).toEqual(['Work Threads', 'Profile and Settings']);
+    items[1].click();
     await fixture.whenStable();
     expect(panel()).toBe('voice-profile');
     strip.style.display = 'none';

@@ -42,17 +42,18 @@ const emitsPairing = `console.log(${JSON.stringify(JSON.stringify(pairing))});`;
 const exitsOnEof = 'process.stdin.on("end", () => process.exit(0)); process.stdin.resume();';
 
 describe('managed Pipecat', () => {
-  it('forwards only fixed work-action diagnostics from the child', async () => {
+  it('forwards only fixed diagnostics from the child', async () => {
     const valid = 'PI_KIT_WORK_ACTION gpt-live selected resolveWorkRequest';
     const binding = 'PI_KIT_WORK_ACTION gpt-live bindingCrossedTurn -';
+    const realtime = 'PI_KIT_REALTIME_START provider_invalid_request';
     const f = fixture(
       emitsPairing +
-        `process.stderr.write(${JSON.stringify(`provider transcript\n${valid} private argument\n${'x'.repeat(256)}\n${valid}\n${binding}\n`)});` +
+        `process.stderr.write(${JSON.stringify(`provider transcript\n${valid} private argument\n${realtime} private argument\n${'x'.repeat(256)}\n${valid}\n${binding}\n${realtime}\n`)});` +
         exitsOnEof,
     );
     try {
       await f.start();
-      await vi.waitFor(() => expect(f.diagnostic.mock.calls).toEqual([[valid], [binding]]));
+      await vi.waitFor(() => expect(f.diagnostic.mock.calls).toEqual([[valid], [binding], [realtime]]));
     } finally {
       await f.owner.stop();
     }

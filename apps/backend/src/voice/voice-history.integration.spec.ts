@@ -19,8 +19,8 @@ async function pair() {
   fixtures.push(a);
   const b = await historyApiFixture('voice-owner', addresses, true);
   fixtures.push(b);
-  pairHistoryFixtures(a, b);
-  const created = b.voiceChats.create({
+  await pairHistoryFixtures(a, b);
+  const created = await b.voiceChats.create({
     createId: randomUUID(),
     projectRef: { instanceId: b.instances.instanceId, cwd: b.directory },
     title: 'Voice',
@@ -37,13 +37,13 @@ async function pair() {
   const ref = created.chat.voiceChatRef;
   const receipts = new VoiceConversationReceiptRepository(b.database, b.voiceGuard, b.voiceRecords);
   const sessions = new VoiceSessionRepository(b.database, b.voiceGuard, receipts);
-  const start = sessions.start({ startId: randomUUID(), voiceChatRef: ref, surfaceId: 'fixture' });
+  const start = await sessions.start({ startId: randomUUID(), voiceChatRef: ref, surfaceId: 'fixture' });
   if (start.kind !== 'assigned') throw new Error('Fixture assignment');
-  const authority = sessions.binding(start.status.session);
-  sessions.ready(authority);
+  const authority = await sessions.binding(start.status.session);
+  await sessions.ready(authority);
   const inputs = new VoiceInputRepository(b.database, b.voiceGuard, b.voiceRecords);
   for (let index = 0; index < 60; index++)
-    inputs.submit(authority, { inputId: randomUUID(), text: `voice item ${index}` });
+    await inputs.submit(authority, { inputId: randomUUID(), text: `voice item ${index}` });
   new VoiceStateRepository(b.database, b.voiceGuard, b.voiceRecords).save(authority, {
     writeId: randomUUID(),
     expectedRevision: 0,
@@ -75,7 +75,7 @@ it('dispatches both sources through actual local and paired controllers with app
   expect(remote.result.items).toHaveLength(50);
   expect(JSON.stringify(remote)).not.toContain('privateOperational');
   expect(await f.read(f.a, local.result.nextCursor)).toMatchObject({ ok: false, error: { code: 'CURSOR_MISMATCH' } });
-  f.inputs.submit(f.authority, { inputId: randomUUID(), text: 'newer append' });
+  await f.inputs.submit(f.authority, { inputId: randomUUID(), text: 'newer append' });
   const second = await f.read(f.a, remote.result.nextCursor);
   expect(second).toMatchObject({ ok: true, result: { snapshotId: remote.result.snapshotId } });
   if (!second.ok) throw new Error('Expected continuation');
@@ -100,14 +100,14 @@ it('rechecks paired access during voice projection and rejects included-prefix e
   const f = await pair();
   const first = await f.read();
   if (!first.ok) throw new Error('Expected page');
-  f.b.database.db
+  await f.b.database.db
     .prepare('UPDATE voice_history SET row_revision = row_revision + 1 WHERE chat_id = ? AND history_seq = 1')
     .run(f.ref.voiceChatId);
   expect(await f.read(f.a, first.result.nextCursor)).toMatchObject({ ok: false, error: { code: 'HISTORY_CHANGED' } });
   const original = f.b.voiceSource.project.bind(f.b.voiceSource);
   vi.spyOn(f.b.voiceSource, 'project').mockImplementationOnce(async (...args) => {
     const result = await original(...args);
-    f.b.peerRecords.revoke(f.a.instances.instanceId, false);
+    await f.b.peerRecords.revoke(f.a.instances.instanceId, false);
     return result;
   });
   expect(await f.read()).toMatchObject({ ok: false, error: { code: 'ACCESS_DENIED' } });
@@ -139,7 +139,7 @@ it('preserves actual paired-device authority and cancellation while reading anot
   vi.spyOn(f.b.voiceSource, 'read').mockImplementationOnce(async (...args) => {
     entered();
     await gate;
-    return original(...args);
+    return await original(...args);
   });
   const pending = gatewayCall(f.a, path, 'POST', f.call(), device.headers);
   const outcome = pending.then(

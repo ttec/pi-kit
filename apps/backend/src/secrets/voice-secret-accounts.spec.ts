@@ -7,7 +7,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { SecretsService } from './secrets.service';
 
 const dirs: string[] = [];
-afterEach(() => {
+afterEach(async () => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 function setup() {
@@ -15,7 +15,7 @@ function setup() {
   dirs.push(dataDir);
   const store = new MemorySecretStore();
   const getSetting = vi.fn(() => true);
-  const service = new SecretsService(store, { dataDir }, {} as never, { getSetting } as never);
+  const service = new SecretsService(store, { dataDir }, { getSetting } as never);
   return { service, store, getSetting };
 }
 

@@ -68,14 +68,14 @@ export async function historyApiFixture(
   options: { workbench?: true } = {},
 ) {
   const directory = mkdtempSync(join(tmpdir(), 'pi-kit-history-api-'));
-  const database = new DatabaseService({ dataDir: directory });
+  const database = await DatabaseService.create({ dataDir: directory });
   const instances = new InstanceRepository(database);
   const projects = new MetaRepository(database, instances);
   const records = new ThreadsRepository(database);
   const peerRecords = new PeersRepository(database);
   const config = { dev: false, token: randomUUID(), port: 0, defaultCwd: directory } as BackendConfig;
-  projects.touchWorkspace(directory);
-  records.insertDraft({ id: 'thread', sessionPath: join(directory, 'selected.jsonl'), cwd: directory });
+  await projects.touchWorkspace(directory);
+  await records.insertDraft({ id: 'thread', sessionPath: join(directory, 'selected.jsonl'), cwd: directory });
   const entries: PiSessionEntry[] = Array.from({ length: 60 }, (_, index) => ({
     type: 'message',
     id: `entry-${index}`,
@@ -133,10 +133,13 @@ export async function historyApiFixture(
   const metadata = new HistoryMetadataRepository(database);
   const source = new WorkHistorySource(threads, pi, metadata);
   const clock = { now: 0 };
-  const snapshots = new HistorySnapshots(new HistoryCursorStore(metadata.cursorSigningKey(), () => clock.now), () => ({
-    identity: 'policy',
-    patterns: [],
-  }));
+  const snapshots = new HistorySnapshots(
+    new HistoryCursorStore(await metadata.cursorSigningKey(), () => clock.now),
+    () => ({
+      identity: 'policy',
+      patterns: [],
+    }),
+  );
   const history = new ChatHistoryService(snapshots, source);
   const tools = new StoredToolOutputService(snapshots, source);
   // Production HTTPS/signature policy is unchanged; fixture transport only resolves known fixture origins to their real local gateways.
@@ -177,15 +180,19 @@ export async function historyApiFixture(
         .setExpirationTime('30s')
         .sign(keys.privateKey),
   } as unknown as DesktopBridge;
-  const identity: PeerIdentity = { ...instances.identity(), ...info, origin: `https://${label}.fixture.ts.net` };
+  const identity: PeerIdentity = {
+    ...(await instances.identity()),
+    ...info,
+    origin: `https://${label}.fixture.ts.net`,
+  };
   const proofs = new PeerProofs(instances, signer, network);
   const sessions = new PeerSessions(instances, peerRecords, network, proofs);
   const peerService = options.workbench
     ? new PeersService(instances, peerRecords, signer, network, proofs, sessions)
     : undefined;
   if (peerService) {
-    peerRecords.bindKey(info);
-    peerRecords.setOrigin(identity.origin);
+    await peerRecords.bindKey(info);
+    await peerRecords.setOrigin(identity.origin);
     Reflect.defineMetadata('design:paramtypes', [InstanceRepository, PeersRepository], InstanceController);
     Reflect.defineMetadata('design:paramtypes', [PeersService, PeersRepository, PeerProxy], PeersController);
     Reflect.defineMetadata(
@@ -250,9 +257,9 @@ export async function historyApiFixture(
     publicOrigin: identity.origin,
     backend: () => ({ url, token: config.token }),
     grants: {
-      load: async () => instances.devices(),
-      save: async (grant) => instances.saveDevice(grant),
-      revoke: async (id) => instances.revokeDevice(id),
+      load: async () => await instances.devices(),
+      save: async (grant) => await instances.saveDevice(grant),
+      revoke: async (id) => await instances.revokeDevice(id),
     },
   });
   const gatewayUrl = await gateway.listen();
@@ -264,8 +271,8 @@ export async function historyApiFixture(
     op: 'getChatHistory' as const,
     params: { chatRef, selection: { kind: 'all' as const }, ...(cursor ? { cursor } : {}) },
   });
-  const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
-    fetch(url + path, {
+  const post = async (path: string, body: unknown, headers: Record<string, string> = {}) =>
+    await fetch(url + path, {
       method: 'POST',
       headers: { authorization: `Bearer ${config.token}`, 'content-type': 'application/json', ...headers },
       body: JSON.stringify(body),
@@ -304,18 +311,18 @@ export async function historyApiFixture(
       await gateway.close();
       await app.close();
       sessions.onModuleDestroy();
-      database.onApplicationShutdown();
+      await database.onApplicationShutdown();
       if (!resolve(directory).startsWith(resolve(tmpdir()) + sep)) throw new Error('Unexpected fixture cleanup path');
       rmSync(directory, { recursive: true, force: true });
     },
   };
 }
 
-export function pairHistoryFixtures(
+export async function pairHistoryFixtures(
   a: Awaited<ReturnType<typeof historyApiFixture>>,
   b: Awaited<ReturnType<typeof historyApiFixture>>,
 ) {
   const pairId = randomUUID();
-  a.peerRecords.remember(b.identity, pairId, true, true, 'active', true, 'inviter');
-  b.peerRecords.remember(a.identity, pairId, true, true, 'active', true, 'joiner');
+  await a.peerRecords.remember(b.identity, pairId, true, true, 'active', true, 'inviter');
+  await b.peerRecords.remember(a.identity, pairId, true, true, 'active', true, 'joiner');
 }

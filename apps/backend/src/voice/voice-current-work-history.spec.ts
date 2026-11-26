@@ -39,7 +39,7 @@ function fixture(initial = selected) {
   const stopped = new AbortController();
   const committed = vi.fn();
   const get = vi.fn<VoiceHistoryReaderService['get']>(async (principal, call) => {
-    expect(principal.authorize().relayAllowed).toBe(true);
+    expect((await principal.authorize()).relayAllowed).toBe(true);
     expect(call.params.chatRef).toEqual(initial.chat.chatRef);
     expect(call.params.selection).toEqual({ kind: 'latest', count: 10 });
     return {
@@ -51,16 +51,16 @@ function fixture(initial = selected) {
   });
   const service = new VoiceCurrentWorkHistory(
     {
-      current: () => current,
-      record: (binding, chat, action, check) => {
-        check();
+      current: async () => current,
+      record: async (binding, chat, action, check) => {
+        await check();
         committed(binding, chat, action);
       },
     } satisfies Pick<VoiceWorkAssignmentsRepository, 'current' | 'record'> as unknown as VoiceWorkAssignmentsRepository,
     {
       get,
-      assertLocalWorkAccess: (principal) => {
-        principal.authorize();
+      assertLocalWorkAccess: async (principal) => {
+        await principal.authorize();
         if (workDeleted) throw new HistoryError('NOT_FOUND');
       },
     } satisfies Pick<
@@ -68,7 +68,7 @@ function fixture(initial = selected) {
       'get' | 'assertLocalWorkAccess'
     > as unknown as VoiceHistoryReaderService,
     {
-      pinHistoryOwner: () => () => {
+      pinHistoryOwner: async () => async () => {
         if (peerRevoked) throw new ForbiddenException();
       },
     } satisfies Pick<PeerProxy, 'pinHistoryOwner'> as unknown as PeerProxy,
@@ -89,8 +89,8 @@ function fixture(initial = selected) {
         chat: { ...selected.chat, chatRef: { ...selected.chat.chatRef, threadId: 'new-work' } },
       };
     },
-    prepare: (relayAllowed = true) =>
-      service.prepare(
+    prepare: async (relayAllowed = true) =>
+      await service.prepare(
         { authority, signal: stopped.signal, assertCurrent: () => undefined, relayAllowed },
         { callId, count: 10 },
       ),
@@ -102,7 +102,7 @@ describe('current work history', () => {
     const f = fixture();
     const publish = await f.prepare();
     expect(f.committed).not.toHaveBeenCalled();
-    expect(publish()).toMatchObject({ callId, ok: true, result: { chatRef: selected.chat.chatRef } });
+    expect(await publish()).toMatchObject({ callId, ok: true, result: { chatRef: selected.chat.chatRef } });
     expect(f.committed).toHaveBeenCalledWith(authority, selected.chat, 'read');
   });
 
@@ -110,13 +110,13 @@ describe('current work history', () => {
     const changed = fixture();
     const publish = await changed.prepare();
     changed.replace();
-    expect(publish()).toMatchObject({ callId, ok: false, error: { code: 'ACCESS_DENIED' } });
+    expect(await publish()).toMatchObject({ callId, ok: false, error: { code: 'ACCESS_DENIED' } });
     expect(changed.committed).not.toHaveBeenCalled();
 
     const ended = fixture();
     const publishAfterEnd = await ended.prepare();
     ended.stop();
-    expect(publishAfterEnd()).toMatchObject({ callId, ok: false, error: { code: 'ACCESS_DENIED' } });
+    expect(await publishAfterEnd()).toMatchObject({ callId, ok: false, error: { code: 'ACCESS_DENIED' } });
     expect(ended.committed).not.toHaveBeenCalled();
   });
 
@@ -124,7 +124,7 @@ describe('current work history', () => {
     const f = fixture();
     const publish = await f.prepare();
     f.revokePeer();
-    expect(publish()).toMatchObject({ callId, ok: false, error: { code: 'ACCESS_DENIED' } });
+    expect(await publish()).toMatchObject({ callId, ok: false, error: { code: 'ACCESS_DENIED' } });
     expect(f.committed).not.toHaveBeenCalled();
   });
 
@@ -139,14 +139,14 @@ describe('current work history', () => {
     });
     const publish = await f.prepare();
     f.deleteWork();
-    expect(publish()).toMatchObject({ callId, ok: false, error: { code: 'NOT_FOUND' } });
+    expect(await publish()).toMatchObject({ callId, ok: false, error: { code: 'NOT_FOUND' } });
     expect(f.committed).not.toHaveBeenCalled();
   });
 
   it('requires trusted relay permission before reaching a selected remote history', async () => {
     const f = fixture();
     const publish = await f.prepare(false);
-    expect(publish()).toMatchObject({ callId, ok: false, error: { code: 'ACCESS_DENIED' } });
+    expect(await publish()).toMatchObject({ callId, ok: false, error: { code: 'ACCESS_DENIED' } });
     expect(f.get).not.toHaveBeenCalled();
     expect(f.committed).not.toHaveBeenCalled();
   });

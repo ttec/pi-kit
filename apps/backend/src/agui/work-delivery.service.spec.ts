@@ -9,7 +9,7 @@ import { WorkDeliveryRejected, type WorkGuard, type ReceiverScope } from '../db/
 import { WorkDeliveryService, type WorkRuntimeRun } from './work-delivery.service';
 const connections: AsyncSqlite[] = [];
 afterEach(async () => {
-  await Promise.all(connections.splice(0).map((db) => db.close()));
+  await Promise.all(connections.splice(0).map(async (db) => await db.close()));
 });
 const intake: WorkIntakeEnvelope = {
   requestId: '22222222-2222-4222-8222-222222222222',
@@ -21,7 +21,7 @@ const intake: WorkIntakeEnvelope = {
   chips: [],
 };
 const scope = { actor: 'owner', requestId: intake.requestId, threadRef: intake.threadRef };
-const guard: WorkGuard<ReceiverScope> = async () => true;
+const guard: WorkGuard<ReceiverScope> = async () => true as const;
 async function fixture(run: (work: WorkRuntimeRun) => Promise<void> = async (work) => work.accepted('submitted')) {
   const db = await AsyncSqlite.open(':memory:');
   connections.push(db);

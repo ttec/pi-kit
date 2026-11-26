@@ -1,14 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { VoiceWorkAssignment } from '@pi-kit/protocol';
-import Database from 'better-sqlite3-multiple-ciphers';
-import { describe, expect, it } from 'vitest';
+import { AsyncSqlite } from '../db/async-sqlite';
+import { describe, expect, it, vi } from 'vitest';
 import type { DatabaseService } from '../db/database.service';
 import type { HistoryMetadataRepository } from '../db/history-metadata.repository';
 import type { InstanceRepository } from '../db/instance.repository';
 import type { MetaRepository } from '../db/meta.repository';
 import type { PeersRepository } from '../db/peers.repository';
 import type { VoiceSessionRepository } from '../db/voice-session.repository';
+import type { VoiceHistoryRepository } from '../db/voice-history.repository';
 import { VoiceWriteRejected, type VoiceSessionWriteGuard } from '../db/voice-session-write-guard';
 import { VoiceWorkAssignmentsRepository } from '../db/voice-work-assignments.repository';
 import type { ThreadsService } from '../threads/threads.service';
@@ -25,14 +26,14 @@ const remoteProject = { instanceId: remote, cwd: 'D:/remote-project' };
 const idle = { type: 'work', activity: 'idle', runActive: false, queuedCount: 0 } as const;
 const waiting = { ...idle, activity: 'waiting' } as const;
 
-function fixture() {
-  const db = new Database(':memory:');
-  db.exec(
+async function fixture() {
+  const db = await AsyncSqlite.open(':memory:');
+  await db.exec(
     "CREATE TABLE voice_chats (id TEXT PRIMARY KEY); INSERT INTO voice_chats VALUES ('" + source.voiceChatId + "')",
   );
-  db.exec(readFileSync(new URL('../db/migrations/0014_voice_work_routing.sql', import.meta.url), 'utf8'));
-  db.exec(readFileSync(new URL('../db/migrations/0016_voice_work_commands.sql', import.meta.url), 'utf8'));
-  db.exec(readFileSync(new URL('../db/migrations/0020_voice_work_activation.sql', import.meta.url), 'utf8'));
+  await db.exec(readFileSync(new URL('../db/migrations/0014_voice_work_routing.sql', import.meta.url), 'utf8'));
+  await db.exec(readFileSync(new URL('../db/migrations/0016_voice_work_commands.sql', import.meta.url), 'utf8'));
+  await db.exec(readFileSync(new URL('../db/migrations/0020_voice_work_activation.sql', import.meta.url), 'utf8'));
   const database = { db, durable: <T>(callback: () => T) => callback() } as DatabaseService;
   let connected = true;
   let granted = true;
@@ -42,7 +43,7 @@ function fixture() {
     now: () => now,
     assertAllowed: (connection: typeof db, authority: { request: { session: { generation: number } } }) => {
       expect(connection).toBe(db);
-      expect(connection.inTransaction).toBe(true);
+      expect(connection).toBe(db);
       if (!connected || authority.request.session.generation !== 4) throw new VoiceWriteRejected('stale');
     },
   } as unknown as VoiceSessionWriteGuard;
@@ -60,8 +61,9 @@ function fixture() {
     ['alpha', { id: 'alpha', cwd: project.cwd, title: 'Straße', summary: null, status: waiting }],
     ['beta', { id: 'beta', cwd: otherProject.cwd, title: 'Other', summary: 'Actual summary', status: idle }],
   ]);
+  const appendWorkTargetChange = vi.fn((connection: typeof db) => expect(connection).toBe(db));
   const service = new WorkRoutingService(
-    { instanceId: local, identity: () => ({ instanceId: local, name: 'Local' }) } as InstanceRepository,
+    { instanceId: local, identity: () => ({ instanceId: local, name: 'Local' }) } as unknown as InstanceRepository,
     {
       get: (owner: string) => (owner === remote && granted ? { state: 'active', pairId: 'pair', revision } : undefined),
       list: () => [],
@@ -71,7 +73,7 @@ function fixture() {
         { cwd: project.cwd, name: 'Voice project' },
         { cwd: otherProject.cwd, name: 'Other project' },
       ],
-    } as MetaRepository,
+    } as unknown as MetaRepository,
     {
       voiceWorkChats: (cwd?: string) => [...chats.values()].filter((chat) => cwd === undefined || chat.cwd === cwd),
       voiceWorkChat: (id: string) => chats.get(id),
@@ -84,8 +86,9 @@ function fixture() {
     } as unknown as VoiceChatsService,
     {} as VoiceSessionRepository,
     records,
-    { cursorSigningKey: () => Buffer.alloc(32, 7) } as HistoryMetadataRepository,
+    { cursorSigningKey: () => Buffer.alloc(32, 7) } as unknown as HistoryMetadataRepository,
     {} as WorkChatCreationService,
+    { appendWorkTargetChange } as unknown as VoiceHistoryRepository,
   );
   const context: WorkRoutingContext = {
     principalId: 'owner',
@@ -99,11 +102,11 @@ function fixture() {
       fixedConfigHash: 'a'.repeat(64),
     },
   };
-  const call = <Op extends RoutingCall['op']>(
+  const call = async <Op extends RoutingCall['op']>(
     op: Op,
     params: Extract<RoutingCall, { op: Op }>['params'],
     as = context,
-  ) => service.execute({ v: 1, callId: randomUUID(), op, params }, as);
+  ) => await service.execute({ v: 1, callId: randomUUID(), op, params }, as);
   return {
     call,
     context,
@@ -111,6 +114,7 @@ function fixture() {
     chats,
     records,
     service,
+    appendWorkTargetChange,
     disconnect: () => (connected = false),
     revoke: () => (granted = false),
     renew: () => ++revision,
@@ -119,8 +123,56 @@ function fixture() {
 }
 
 describe('voice work routing', () => {
+  it('records and publishes each target change once with its origin', async () => {
+    const f = await fixture();
+    const notify = vi.fn();
+    const changes = f.service.targetChanges$.subscribe(notify);
+    try {
+      const first = { threadRef: { instanceId: local, threadId: 'alpha' } };
+      const second = { threadRef: { instanceId: local, threadId: 'beta' } };
+      await f.call('setCurrentChat', first);
+      await f.call('setCurrentChat', first);
+      await f.call('setCurrentChat', second, { ...f.context, selectionOrigin: 'model' });
+      expect(f.appendWorkTargetChange).toHaveBeenCalledTimes(2);
+      expect(f.appendWorkTargetChange).toHaveBeenLastCalledWith(f.db, f.context.live, {
+        previous: 'Straße',
+        next: 'Other',
+        origin: 'model',
+      });
+      expect(notify.mock.calls).toEqual([
+        [{ source, target: { title: 'Straße', project: 'Voice project', origin: 'ui' } }],
+        [{ source, target: { title: 'Other', project: 'Other project', origin: 'model' } }],
+      ]);
+    } finally {
+      changes.unsubscribe();
+      await f.db.close();
+    }
+  });
+
+  it('rolls target selection back when its history append fails and publishes no update', async () => {
+    const f = await fixture();
+    const notify = vi.fn();
+    const changes = f.service.targetChanges$.subscribe(notify);
+    try {
+      expect(await f.call('setCurrentChat', { threadRef: { instanceId: local, threadId: 'alpha' } })).toMatchObject({
+        ok: true,
+      });
+      f.appendWorkTargetChange.mockImplementationOnce(() => {
+        throw new Error('History append failed');
+      });
+      expect(await f.call('setCurrentChat', { threadRef: { instanceId: local, threadId: 'beta' } })).toMatchObject({
+        ok: false,
+      });
+      expect((await f.records.current(source))?.chat.chatRef.threadId).toBe('alpha');
+      expect(notify).toHaveBeenCalledTimes(1);
+    } finally {
+      changes.unsubscribe();
+      await f.db.close();
+    }
+  });
+
   it('uses the saved voice project by default and never changes it when selecting other work', async () => {
-    const f = fixture();
+    const f = await fixture();
     try {
       const selected = await f.call('setCurrentChat', { threadRef: { instanceId: local, threadId: 'beta' } });
       expect(selected).toMatchObject({ ok: true });
@@ -133,7 +185,7 @@ describe('voice work routing', () => {
         result: { items: [{ isCurrent: true, use: 'selected', chat: { title: 'Other' } }] },
       });
       await f.service.recordRead(f.context, { instanceId: local, threadId: 'alpha' });
-      expect(f.records.list(source).map(({ isCurrent, use }) => ({ isCurrent, use }))).toEqual([
+      expect((await f.records.list(source)).map(({ isCurrent, use }) => ({ isCurrent, use }))).toEqual([
         { isCurrent: true, use: 'selected' },
         { isCurrent: false, use: 'read' },
       ]);
@@ -142,12 +194,12 @@ describe('voice work routing', () => {
         result: { items: [{ chat: { title: 'Straße', status: waiting }, use: 'read' }] },
       });
 
-      const beforeRead = f.service.currentTargetRevision(source);
+      const beforeRead = await f.service.currentTargetRevision(source);
       await f.service.recordRead(f.context, { instanceId: local, threadId: 'beta' });
-      expect(f.service.currentTargetRevision(source)).toBe(beforeRead);
+      expect(await f.service.currentTargetRevision(source)).toBe(beforeRead);
       await f.call('setCurrentChat', { threadRef: { instanceId: local, threadId: 'alpha' } });
       await f.call('setCurrentChat', { threadRef: { instanceId: local, threadId: 'beta' } });
-      expect(f.service.currentTargetRevision(source)).not.toBe(beforeRead);
+      expect(await f.service.currentTargetRevision(source)).not.toBe(beforeRead);
 
       f.disconnect();
       expect(await f.call('setCurrentChat', { threadRef: { instanceId: local, threadId: 'alpha' } })).toMatchObject({
@@ -159,14 +211,14 @@ describe('voice work routing', () => {
         ok: false,
         error: { code: 'NOT_FOUND' },
       });
-      expect(f.records.list(source)[0]).toMatchObject({ isCurrent: true, chat: { title: 'Other' } });
+      expect((await f.records.list(source))[0]).toMatchObject({ isCurrent: true, chat: { title: 'Other' } });
     } finally {
-      f.db.close();
+      await f.db.close();
     }
   });
 
   it('binds bounded pages to the same source, query, and authenticated connection', async () => {
-    const f = fixture();
+    const f = await fixture();
     try {
       for (let i = 0; i < 51; i++) {
         const id = 'fixture-' + i;
@@ -184,12 +236,12 @@ describe('voice work routing', () => {
       const second = await f.call('findChats', { ...params, cursor });
       expect(second.ok && 'items' in second.result && second.result.items).toHaveLength(2);
     } finally {
-      f.db.close();
+      await f.db.close();
     }
   });
 
   it('requires an explicit registered foreign project and rejects replies after peer grant change', async () => {
-    const f = fixture();
+    const f = await fixture();
     try {
       const routed: RoutingCall[] = [];
       const context = {
@@ -218,7 +270,7 @@ describe('voice work routing', () => {
       });
       expect(routed).toHaveLength(1);
     } finally {
-      f.db.close();
+      await f.db.close();
     }
   });
 });

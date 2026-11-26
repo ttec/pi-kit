@@ -18,9 +18,9 @@ import { PluginConfigService } from './plugin-config.service';
 import { VoicePluginRegistry } from './plugin-registry';
 import { VoiceChatsService } from './voice-chats.service';
 
-const dispose: (() => void)[] = [];
-afterEach(() => {
-  for (const cleanup of dispose.splice(0).reverse()) cleanup();
+const dispose: (() => void | Promise<void>)[] = [];
+afterEach(async () => {
+  for (const cleanup of dispose.splice(0).reverse()) await cleanup();
 });
 const canonical = z.strictObject({
   profileId: z.literal('fake'),
@@ -28,15 +28,15 @@ const canonical = z.strictObject({
   mutableConfig: z.strictObject({ voice: z.string() }),
 });
 
-function setup(directory?: string, store = new MemorySecretStore()) {
+async function setup(directory?: string, store = new MemorySecretStore()) {
   const dir = directory ?? mkdtempSync(join(tmpdir(), 'pk-plugin-config-'));
   if (!directory) dispose.push(() => rmSync(dir, { recursive: true, force: true }));
-  const database = new DatabaseService({ dataDir: dir });
-  dispose.push(() => database.onApplicationShutdown());
+  const database = await DatabaseService.create({ dataDir: dir });
+  dispose.push(async () => await database.onApplicationShutdown());
   const instance = new InstanceRepository(database);
   const meta = new MetaRepository(database);
   const chats = new VoiceChatsService(new VoiceChatsRepository(database), instance, meta);
-  const secrets = new SecretsService(store, { dataDir: dir }, database, meta);
+  const secrets = new SecretsService(store, { dataDir: dir }, meta);
   const repository = new PluginConfigRepository(database);
   const registry = new VoicePluginRegistry();
   let defaultModel = 'model-one';
@@ -73,8 +73,8 @@ function setup(directory?: string, store = new MemorySecretStore()) {
     configSchemaVersion: 1,
     uiLanguage: 'en' as const,
   };
-  const create = (extra = {}) =>
-    service.open({
+  const create = async (extra = {}) =>
+    await service.open({
       ...common,
       dialogId: randomUUID(),
       scope: 'voiceChat',
@@ -118,9 +118,9 @@ function candidate(
 }
 
 it('normalizes once, persists canonical snapshots, and never reads credentials while opening', async () => {
-  const f = setup();
+  const f = await setup();
   const read = vi.spyOn(f.store, 'get');
-  const dialog = f.create();
+  const dialog = await f.create();
   const request = candidate(dialog);
   const saved = await f.service.save(dialog, request);
   expect(saved.reply.type).toBe('saved');
@@ -128,8 +128,8 @@ it('normalizes once, persists canonical snapshots, and never reads credentials w
   expect(await f.service.save(dialog, request)).toEqual(saved);
   expect(f.normalize).toHaveBeenCalledTimes(1);
   f.changeDefault();
-  expect(f.chats.getConfig(saved.voiceChatRef!)?.fixedConfig.model).toBe('model-one');
-  const edit = f.service.open({
+  expect((await f.chats.getConfig(saved.voiceChatRef!))?.fixedConfig.model).toBe('model-one');
+  const edit = await f.service.open({
     ...f.common,
     scope: 'voiceChat',
     mode: 'edit',
@@ -143,8 +143,8 @@ it('normalizes once, persists canonical snapshots, and never reads credentials w
 });
 
 it('rejects malformed canonical results, forged bindings and unknown or omitted secret slots', async () => {
-  const f = setup();
-  const dialog = f.create();
+  const f = await setup();
+  const dialog = await f.create();
   const message = candidate(dialog);
   expect((await f.service.save({ ...dialog }, message)).reply.type).toBe('saveFailed');
   expect((await f.service.save(dialog, { ...message, dialogId: randomUUID() })).reply.type).toBe('saveFailed');
@@ -166,12 +166,12 @@ it('rejects malformed canonical results, forged bindings and unknown or omitted 
     unexpected: true,
   } as never);
   expect((await f.service.save(dialog, candidate(dialog))).reply.type).toBe('saveFailed');
-  expect(f.database.db.prepare('SELECT count(*) AS n FROM voice_chats').get()).toEqual({ n: 0 });
+  expect(await f.database.db.prepare('SELECT count(*) AS n FROM voice_chats').get()).toEqual({ n: 0 });
 });
 
 it('binds retry identity to replacement values, returns only statuses, and retains it after restart', async () => {
-  const f = setup();
-  const dialog = f.create();
+  const f = await setup();
+  const dialog = await f.create();
   const request = candidate(dialog, undefined, { action: 'replace', value: 'private-value-one' });
   const saved = await f.service.save(dialog, request);
   expect(saved.reply.type).toBe('saved');
@@ -185,21 +185,21 @@ it('binds retry identity to replacement values, returns only statuses, and retai
       })
     ).reply.type,
   ).toBe('saveFailed');
-  const rows = f.database.db.prepare('SELECT * FROM voice_config_operations').all();
+  const rows = await f.database.db.prepare('SELECT * FROM voice_config_operations').all();
   expect(JSON.stringify(rows)).not.toContain('private-value');
-  const second = setup(f.dir, f.store);
-  const restored = second.service.open(f.service.binding(dialog));
+  const second = await setup(f.dir, f.store);
+  const restored = await second.service.open(f.service.binding(dialog));
   expect(await second.service.save(restored, request)).toEqual(saved);
   expect(second.normalize).not.toHaveBeenCalled();
 });
 
 it('fails closed on credential denial and keeps legacy keep behavior separate', async () => {
-  const f = setup();
+  const f = await setup();
   const keep = vi.spyOn(f.secrets, 'keep');
   vi.spyOn(f.store, 'set').mockImplementation(() => {
     throw new Error('denied private-value');
   });
-  const dialog = f.create();
+  const dialog = await f.create();
   const result = await f.service.save(
     dialog,
     candidate(dialog, undefined, { action: 'replace', value: 'private-value' }),
@@ -207,23 +207,23 @@ it('fails closed on credential denial and keeps legacy keep behavior separate', 
   expect(result.reply.type).toBe('saveFailed');
   expect(JSON.stringify(result)).not.toContain('private-value');
   expect(keep).not.toHaveBeenCalled();
-  expect(f.database.db.prepare('SELECT count(*) AS n FROM voice_chats').get()).toEqual({ n: 0 });
+  expect(await f.database.db.prepare('SELECT count(*) AS n FROM voice_chats').get()).toEqual({ n: 0 });
 });
 
 it('seeds defaults references without reading credentials and isolates later rotations', async () => {
-  const f = setup();
-  const defaults = f.service.open({ ...f.common, scope: 'pluginDefaults', mode: 'edit', expectedRevision: 0 });
+  const f = await setup();
+  const defaults = await f.service.open({ ...f.common, scope: 'pluginDefaults', mode: 'edit', expectedRevision: 0 });
   expect(
     (await f.service.save(defaults, candidate(defaults, undefined, { action: 'replace', value: 'default-secret' })))
       .reply.type,
   ).toBe('saved');
   const read = vi.spyOn(f.store, 'get');
-  const chat = f.create({ defaultsRevision: 1 });
+  const chat = await f.create({ defaultsRevision: 1 });
   const saved = await f.service.save(chat, candidate(chat, chat.init.payload.values));
   expect(saved.reply.type).toBe('saved');
   expect(read).not.toHaveBeenCalled();
-  const stale = f.create({ defaultsRevision: 1 });
-  const edit = f.service.open({
+  const stale = await f.create({ defaultsRevision: 1 });
+  const edit = await f.service.open({
     ...f.common,
     dialogId: randomUUID(),
     scope: 'pluginDefaults',
@@ -248,15 +248,15 @@ it('seeds defaults references without reading credentials and isolates later rot
   ).toBe('saved');
   expect((await f.service.save(stale, candidate(stale, stale.init.payload.values))).reply.type).toBe('saveFailed');
   await f.service.cleanup();
-  expect(f.chats.getConfig(saved.voiceChatRef!)?.fixedConfig.model).toBe('model-one');
+  expect((await f.chats.getConfig(saved.voiceChatRef!))?.fixedConfig.model).toBe('model-one');
   const values = await Promise.all((await f.store.list()).map((account) => f.store.get(account)));
   expect(values).toContain('default-secret');
   expect(values).toContain('rotated-secret');
 });
 
 it('revokes closed and expired bindings, including a pending native write and a reopened UUID', async () => {
-  const f = setup();
-  const dialog = f.create();
+  const f = await setup();
+  const dialog = await f.create();
   const hostBinding = f.service.binding(dialog);
   const nativeSet = f.store.set.bind(f.store);
   let release!: () => void;
@@ -275,32 +275,32 @@ it('revokes closed and expired bindings, including a pending native write and a 
   });
   const pending = f.service.save(dialog, candidate(dialog, undefined, { action: 'replace', value: 'late-secret' }));
   await started;
-  f.service.close(dialog);
-  expect(() => f.service.open(hostBinding)).toThrow();
+  await f.service.close(dialog);
+  await expect(async () => await f.service.open(hostBinding)).rejects.toThrow();
   release();
   expect((await pending).reply.type).toBe('saveFailed');
-  expect(f.database.db.prepare('SELECT count(*) AS n FROM voice_chats').get()).toEqual({ n: 0 });
-  f.service.discardDialogsBefore(Date.now() + 1);
-  const reopened = f.service.open(hostBinding);
+  expect(await f.database.db.prepare('SELECT count(*) AS n FROM voice_chats').get()).toEqual({ n: 0 });
+  await f.service.discardDialogsBefore(Date.now() + 1);
+  const reopened = await f.service.open(hostBinding);
   expect((await f.service.save(dialog, candidate(dialog))).reply.type).toBe('saveFailed');
   expect((await f.service.save(reopened, candidate(reopened))).reply.type).toBe('saved');
 });
 
 it('preserves the winning reference on competing edits and refuses another operation for one createId', async () => {
-  const f = setup();
-  const first = f.create();
+  const f = await setup();
+  const first = await f.create();
   const created = await f.service.save(
     first,
     candidate(first, undefined, { action: 'replace', value: 'original-secret' }),
   );
-  const originalOwner = f.repository.getChatOwner(created.voiceChatRef!.voiceChatId)!;
-  const original = f.repository.getReferences(originalOwner).speech;
-  const duplicate = f.service.open({ ...f.service.binding(first), dialogId: randomUUID() });
+  const originalOwner = (await f.repository.getChatOwner(created.voiceChatRef!.voiceChatId))!;
+  const original = (await f.repository.getReferences(originalOwner)).speech;
+  const duplicate = await f.service.open({ ...f.service.binding(first), dialogId: randomUUID() });
   expect(
     (await f.service.save(duplicate, candidate(duplicate, undefined, { action: 'replace', value: 'duplicate-secret' })))
       .reply.type,
   ).toBe('saveFailed');
-  expect(f.repository.getReferences(originalOwner).speech).toBe(original);
+  expect((await f.repository.getReferences(originalOwner)).speech).toBe(original);
   const editBinding = {
     ...f.common,
     scope: 'voiceChat',
@@ -308,27 +308,30 @@ it('preserves the winning reference on competing edits and refuses another opera
     voiceChatRef: created.voiceChatRef!,
     expectedRevision: 0,
   };
-  const left = f.service.open({ ...editBinding, dialogId: randomUUID() });
-  const right = f.service.open({ ...editBinding, dialogId: randomUUID() });
+  const left = await f.service.open({ ...editBinding, dialogId: randomUUID() });
+  const right = await f.service.open({ ...editBinding, dialogId: randomUUID() });
   const results = await Promise.all([
-    f.service.save(left, candidate(left, left.init.payload.values, { action: 'replace', value: 'left-secret' })),
-    f.service.save(right, candidate(right, right.init.payload.values, { action: 'replace', value: 'right-secret' })),
+    await f.service.save(left, candidate(left, left.init.payload.values, { action: 'replace', value: 'left-secret' })),
+    await f.service.save(
+      right,
+      candidate(right, right.init.payload.values, { action: 'replace', value: 'right-secret' }),
+    ),
   ]);
   expect(results.filter((result) => result.reply.type === 'saved')).toHaveLength(1);
-  expect(f.chats.getConfig(created.voiceChatRef!)?.configRevision).toBe(1);
-  const active = f.repository.getReferences(originalOwner).speech;
+  expect((await f.chats.getConfig(created.voiceChatRef!))?.configRevision).toBe(1);
+  const active = (await f.repository.getReferences(originalOwner)).speech;
   await f.service.cleanup(true);
   expect(await f.store.get(active)).toBe(results[0].reply.type === 'saved' ? 'left-secret' : 'right-secret');
   expect(await f.store.get(original)).toBeUndefined();
 });
 
 it('recovers a partial staged write after restart without changing the old usable reference', async () => {
-  const f = setup();
-  const first = f.create();
+  const f = await setup();
+  const first = await f.create();
   const created = await f.service.save(first, candidate(first, undefined, { action: 'replace', value: 'old-secret' }));
-  const owner = f.repository.getChatOwner(created.voiceChatRef!.voiceChatId)!;
-  const previous = f.repository.getReferences(owner).speech;
-  const edit = f.service.open({
+  const owner = (await f.repository.getChatOwner(created.voiceChatRef!.voiceChatId))!;
+  const previous = (await f.repository.getReferences(owner)).speech;
+  const edit = await f.service.open({
     ...f.common,
     scope: 'voiceChat',
     mode: 'edit',
@@ -342,20 +345,20 @@ it('recovers a partial staged write after restart without changing the old usabl
     if (account.startsWith('voice-credential-')) throw new Error('failure after native write');
   });
   expect((await f.service.save(edit, request)).reply.type).toBe('saveFailed');
-  expect(f.repository.getReferences(owner).speech).toBe(previous);
+  expect((await f.repository.getReferences(owner)).speech).toBe(previous);
   expect(await f.store.get(previous)).toBe('old-secret');
   set.mockRestore();
-  const reopened = setup(f.dir, f.store);
+  const reopened = await setup(f.dir, f.store);
   await reopened.service.cleanup(true);
-  const restored = reopened.service.open(f.service.binding(edit));
+  const restored = await reopened.service.open(f.service.binding(edit));
   expect((await reopened.service.save(restored, request)).reply.type).toBe('saved');
   expect(reopened.normalize).not.toHaveBeenCalled();
-  expect(await f.store.get(reopened.repository.getReferences(owner).speech)).toBe('new-secret');
+  expect(await f.store.get((await reopened.repository.getReferences(owner)).speech)).toBe('new-secret');
 });
 
 it('keeps a delayed superseded write tombstoned and deletes it on a later cleanup', async () => {
-  const f = setup();
-  const dialog = f.create();
+  const f = await setup();
+  const dialog = await f.create();
   const request = candidate(dialog, undefined, { action: 'replace', value: 'delayed-secret' });
   const nativeSet = f.store.set.bind(f.store);
   let release!: () => void;
@@ -376,9 +379,9 @@ it('keeps a delayed superseded write tombstoned and deletes it on a later cleanu
   });
   const pending = f.service.save(dialog, request);
   await started;
-  const reopened = setup(f.dir, f.store);
+  const reopened = await setup(f.dir, f.store);
   await reopened.service.cleanup(true);
-  const restored = reopened.service.open(f.service.binding(dialog));
+  const restored = await reopened.service.open(f.service.binding(dialog));
   const winner = await reopened.service.save(restored, request);
   expect(winner.reply.type).toBe('saved');
   release();
@@ -387,22 +390,22 @@ it('keeps a delayed superseded write tombstoned and deletes it on a later cleanu
   expect(await f.store.get(delayedAccount)).toBe('delayed-secret');
   await reopened.service.cleanup();
   expect(await f.store.get(delayedAccount)).toBeUndefined();
-  const active = reopened.repository.getReferences(
-    reopened.repository.getChatOwner(winner.voiceChatRef!.voiceChatId)!,
+  const active = (
+    await reopened.repository.getReferences((await reopened.repository.getChatOwner(winner.voiceChatRef!.voiceChatId))!)
   ).speech;
   expect(await f.store.get(active)).toBe('delayed-secret');
 });
 
 it('rolls back config and references together when completion fails, then replays a lost acknowledgement', async () => {
-  const f = setup();
-  const create = f.create();
+  const f = await setup();
+  const create = await f.create();
   const created = await f.service.save(
     create,
     candidate(create, undefined, { action: 'replace', value: 'initial-key' }),
   );
-  const owner = f.repository.getChatOwner(created.voiceChatRef!.voiceChatId)!;
-  const previous = f.repository.getReferences(owner).speech;
-  const edit = f.service.open({
+  const owner = (await f.repository.getChatOwner(created.voiceChatRef!.voiceChatId))!;
+  const previous = (await f.repository.getReferences(owner)).speech;
+  const edit = await f.service.open({
     ...f.common,
     scope: 'voiceChat',
     mode: 'edit',
@@ -414,33 +417,33 @@ it('rolls back config and references together when completion fails, then replay
     { ...edit.init.payload.values, mutableConfig: { voice: 'changed-voice' } },
     { action: 'replace', value: 'updated-key' },
   );
-  f.database.db.exec(
+  await f.database.db.exec(
     "CREATE TRIGGER stop_commit BEFORE UPDATE OF result_json ON voice_config_operations BEGIN SELECT RAISE(ABORT, 'interrupted'); END",
   );
   expect((await f.service.save(edit, request)).reply.type).toBe('saveFailed');
-  expect(f.repository.getReferences(owner).speech).toBe(previous);
-  expect(f.chats.getConfig(created.voiceChatRef!)?.configRevision).toBe(0);
-  f.database.db.exec('DROP TRIGGER stop_commit');
+  expect((await f.repository.getReferences(owner)).speech).toBe(previous);
+  expect((await f.chats.getConfig(created.voiceChatRef!))?.configRevision).toBe(0);
+  await f.database.db.exec('DROP TRIGGER stop_commit');
   const update = f.chats.updateConfig.bind(f.chats);
-  const interrupted = vi.spyOn(f.chats, 'updateConfig').mockImplementationOnce((...args) => {
-    update(...args);
+  const interrupted = vi.spyOn(f.chats, 'updateConfig').mockImplementationOnce(async (...args) => {
+    await update(...args);
     throw new Error('lost acknowledgement after commit');
   });
   expect((await f.service.save(edit, request)).reply.type).toBe('saveFailed');
   interrupted.mockRestore();
-  const restarted = setup(f.dir, f.store);
+  const restarted = await setup(f.dir, f.store);
   await restarted.service.cleanup(true);
-  const replay = await restarted.service.save(restarted.service.open(f.service.binding(edit)), request);
+  const replay = await restarted.service.save(await restarted.service.open(f.service.binding(edit)), request);
   expect(replay.reply.type).toBe('saved');
-  expect(restarted.chats.getConfig(created.voiceChatRef!)?.configRevision).toBe(1);
-  expect(restarted.chats.getConfig(created.voiceChatRef!)?.mutableConfig.voice).toBe('changed-voice');
-  expect(await f.store.get(restarted.repository.getReferences(owner).speech)).toBe('updated-key');
+  expect((await restarted.chats.getConfig(created.voiceChatRef!))?.configRevision).toBe(1);
+  expect((await restarted.chats.getConfig(created.voiceChatRef!))?.mutableConfig.voice).toBe('changed-voice');
+  expect(await f.store.get((await restarted.repository.getReferences(owner)).speech)).toBe('updated-key');
   expect(restarted.normalize).not.toHaveBeenCalled();
 });
 
 it('rejects changed replacement values while the original request is still staged', async () => {
-  const f = setup();
-  const dialog = f.create();
+  const f = await setup();
+  const dialog = await f.create();
   const message = candidate(dialog, undefined, { action: 'replace', value: 'first-value' });
   const nativeSet = f.store.set.bind(f.store);
   let release!: () => void;
@@ -469,10 +472,10 @@ it('rejects changed replacement values while the original request is still stage
 });
 
 it('rejects fixed mutation and plugin output that embeds a replacement credential', async () => {
-  const f = setup();
-  const create = f.create();
+  const f = await setup();
+  const create = await f.create();
   const created = await f.service.save(create, candidate(create));
-  const edit = f.service.open({
+  const edit = await f.service.open({
     ...f.common,
     scope: 'voiceChat',
     mode: 'edit',
@@ -482,7 +485,7 @@ it('rejects fixed mutation and plugin output that embeds a replacement credentia
   const changed = { ...edit.init.payload.values, fixedConfig: { model: 'different', credentialSlot: 'speech' } };
   expect((await f.service.save(edit, candidate(edit, changed))).reply.type).toBe('saveFailed');
   expect(f.normalize).toHaveBeenCalledTimes(1);
-  const other = f.create();
+  const other = await f.create();
   f.normalize.mockReturnValueOnce({
     profileId: 'fake',
     fixedConfig: { model: 'secret-in-config', credentialSlot: 'speech' },
@@ -494,12 +497,12 @@ it('rejects fixed mutation and plugin output that embeds a replacement credentia
   );
   expect(result.reply.type).toBe('saveFailed');
   expect(JSON.stringify(result)).not.toContain('secret-in-config');
-  expect(f.database.db.prepare('SELECT count(*) AS n FROM voice_chats').get()).toEqual({ n: 1 });
+  expect(await f.database.db.prepare('SELECT count(*) AS n FROM voice_chats').get()).toEqual({ n: 1 });
 });
 
 it('gives the authoritative validator prospective statuses for required and dependent options', async () => {
-  const f = setup();
-  const dialog = f.create();
+  const f = await setup();
+  const dialog = await f.create();
   f.normalize.mockImplementationOnce((input, status) => {
     if (status.speech !== 'present') throw new Error('Required speech credential');
     return canonical.parse(input);
@@ -525,16 +528,16 @@ it('gives the authoritative validator prospective statuses for required and depe
 });
 
 it('keeps and clears credentials explicitly without reading values, and retains operation identity keys', async () => {
-  const f = setup();
-  const dialog = f.create();
+  const f = await setup();
+  const dialog = await f.create();
   const created = await f.service.save(
     dialog,
     candidate(dialog, undefined, { action: 'replace', value: 'clearable-key' }),
   );
-  const owner = f.repository.getChatOwner(created.voiceChatRef!.voiceChatId)!;
-  const account = f.repository.getReferences(owner).speech;
+  const owner = (await f.repository.getChatOwner(created.voiceChatRef!.voiceChatId))!;
+  const account = (await f.repository.getReferences(owner)).speech;
   const read = vi.spyOn(f.store, 'get');
-  const keep = f.service.open({
+  const keep = await f.service.open({
     ...f.common,
     scope: 'voiceChat',
     mode: 'edit',
@@ -542,8 +545,8 @@ it('keeps and clears credentials explicitly without reading values, and retains 
     expectedRevision: 0,
   });
   expect((await f.service.save(keep, candidate(keep, keep.init.payload.values))).reply.type).toBe('saved');
-  expect(f.repository.getReferences(owner).speech).toBe(account);
-  const clear = f.service.open({
+  expect((await f.repository.getReferences(owner)).speech).toBe(account);
+  const clear = await f.service.open({
     ...f.common,
     dialogId: randomUUID(),
     scope: 'voiceChat',
@@ -556,18 +559,18 @@ it('keeps and clears credentials explicitly without reading values, and retains 
   expect(read).not.toHaveBeenCalled();
   await f.service.cleanup();
   expect(await f.store.get(account)).toBeUndefined();
-  const identity = f.database.db
+  const identity = (await f.database.db
     .prepare('SELECT identity_account FROM voice_config_operations WHERE identity_account IS NOT NULL')
-    .get() as { identity_account: string };
+    .get()) as { identity_account: string };
   expect(await f.store.get(identity.identity_account)).toMatch(/^[0-9a-f]{64}$/);
   expect(
-    f.database.db.prepare('SELECT count(*) AS n FROM voice_config_operations WHERE plan_json IS NOT NULL').get(),
+    await f.database.db.prepare('SELECT count(*) AS n FROM voice_config_operations WHERE plan_json IS NOT NULL').get(),
   ).toEqual({ n: 0 });
 });
 
 it('cleans the losing identity account without deleting the winning concurrent request key', async () => {
-  const f = setup();
-  const dialog = f.create();
+  const f = await setup();
+  const dialog = await f.create();
   const message = candidate(dialog, undefined, { action: 'replace', value: 'concurrent-key' });
   const nativeSet = f.store.set.bind(f.store);
   let release!: () => void;
@@ -598,8 +601,8 @@ it('cleans the losing identity account without deleting the winning concurrent r
 });
 
 it('fences cancelled saves after identity access and retires abandoned operation keys', async () => {
-  const f = setup();
-  const dialog = f.create();
+  const f = await setup();
+  const dialog = await f.create();
   const get = f.store.get.bind(f.store);
   let release!: () => void;
   let entered!: () => void;
@@ -617,18 +620,18 @@ it('fences cancelled saves after identity access and retires abandoned operation
   const request = candidate(dialog, undefined, { action: 'replace', value: 'cancelled-key' });
   const pending = f.service.save(dialog, request);
   await started;
-  f.service.close(dialog);
+  await f.service.close(dialog);
   release();
   expect((await pending).reply.type).toBe('saveFailed');
   expect(set.mock.calls.some(([account]) => account.startsWith('voice-credential-'))).toBe(false);
   await f.service.cleanup(true);
   expect(await f.store.list()).toEqual([]);
-  expect(f.repository.getOperation(request.messageId)).toBeUndefined();
+  expect(await f.repository.getOperation(request.messageId)).toBeUndefined();
 });
 
 it('refuses a changed installed slot list instead of silently dropping a saved reference', async () => {
-  const f = setup();
-  const dialog = f.create();
+  const f = await setup();
+  const dialog = await f.create();
   const created = await f.service.save(
     dialog,
     candidate(dialog, undefined, { action: 'replace', value: 'retained-key' }),
@@ -637,18 +640,21 @@ it('refuses a changed installed slot list instead of silently dropping a saved r
   const registry = new VoicePluginRegistry();
   registry.register(selected.manifest, [{ ...selected.profile, secretSlots: [] }]);
   const service = new PluginConfigService(registry, f.chats, f.repository, f.secrets);
-  expect(() =>
-    service.open({
-      ...f.common,
-      scope: 'voiceChat',
-      mode: 'edit',
-      voiceChatRef: created.voiceChatRef!,
-      expectedRevision: 0,
-    }),
-  ).toThrow();
-  expect(() => service.open(f.service.binding(dialog))).toThrow();
+  await expect(
+    async () =>
+      await service.open({
+        ...f.common,
+        scope: 'voiceChat',
+        mode: 'edit',
+        voiceChatRef: created.voiceChatRef!,
+        expectedRevision: 0,
+      }),
+  ).rejects.toThrow();
+  await expect(async () => await service.open(f.service.binding(dialog))).rejects.toThrow();
   expect(
-    Object.keys(f.repository.getReferences(f.repository.getChatOwner(created.voiceChatRef!.voiceChatId)!)),
+    Object.keys(
+      await f.repository.getReferences((await f.repository.getChatOwner(created.voiceChatRef!.voiceChatId))!),
+    ),
   ).toEqual(['speech']);
 });
 
@@ -672,15 +678,15 @@ it.each(['identity-set', 'identity-read', 'credential-set'] as const)(
   'quiesces a paused %s before database shutdown, for both native resolution and rejection',
   async (stage) => {
     for (const outcome of ['resolve', 'reject']) {
-      const f = setup();
-      const create = f.create();
+      const f = await setup();
+      const create = await f.create();
       const created = await f.service.save(
         create,
         candidate(create, undefined, { action: 'replace', value: 'old-provider-value' }),
       );
-      const owner = f.repository.getChatOwner(created.voiceChatRef!.voiceChatId)!;
-      const active = f.repository.getReferences(owner).speech;
-      const dialog = f.service.open({
+      const owner = (await f.repository.getChatOwner(created.voiceChatRef!.voiceChatId))!;
+      const active = (await f.repository.getReferences(owner)).speech;
+      const dialog = await f.service.open({
         ...f.common,
         scope: 'voiceChat',
         mode: 'edit',
@@ -713,46 +719,46 @@ it.each(['identity-set', 'identity-read', 'credential-set'] as const)(
         candidate(dialog, dialog.init.payload.values, { action: 'replace', value: 'late-provider-value' }),
       );
       await started.promise;
-      f.service.close(dialog);
+      await f.service.close(dialog);
       f.service.quiesce();
       const calls = [...observeMethods(f.repository), ...observeMethods(f.chats)];
-      f.database.onApplicationShutdown();
+      await f.database.onApplicationShutdown();
       if (outcome === 'resolve') native.resolve();
       else native.reject(new Error('native rejection'));
       expect((await pending).reply.type).toBe('saveFailed');
-      f.service.close(dialog);
-      expect(() => f.service.open(f.common)).toThrow();
+      await f.service.close(dialog);
+      await expect(async () => await f.service.open(f.common)).rejects.toThrow();
       expect(() => f.service.binding(dialog)).toThrow();
-      expect(() => f.service.discardDialogsBefore(Date.now())).toThrow();
-      expect(() => f.service.recover()).toThrow();
+      await expect(async () => await f.service.discardDialogsBefore(Date.now())).rejects.toThrow();
+      await expect(async () => await f.service.recover()).rejects.toThrow();
       await expect(f.service.cleanupBatch()).rejects.toThrow();
       expect((await f.service.save(dialog, candidate(dialog))).reply.type).toBe('saveFailed');
       for (const call of calls) expect(call).not.toHaveBeenCalled();
       set.mockRestore();
       get.mockRestore();
-      const restarted = setup(f.dir, f.store);
-      expect(restarted.service.recover()).toBeUndefined();
+      const restarted = await setup(f.dir, f.store);
+      expect(await restarted.service.recover()).toBeUndefined();
       await restarted.service.cleanupBatch();
-      expect(restarted.repository.getReferences(owner).speech).toBe(active);
+      expect((await restarted.repository.getReferences(owner)).speech).toBe(active);
       expect(await restarted.store.get(active)).toBe('old-provider-value');
-      expect(restarted.chats.getConfig(created.voiceChatRef!)?.configRevision).toBe(0);
+      expect((await restarted.chats.getConfig(created.voiceChatRef!))?.configRevision).toBe(0);
     }
   },
 );
 
-async function orphanIdentities(f: ReturnType<typeof setup>, count: number) {
+async function orphanIdentities(f: Awaited<ReturnType<typeof setup>>, count: number) {
   const accounts: string[] = [];
   for (let i = 0; i < count; i++) {
-    const account = f.repository.reserveIdentity(randomUUID());
+    const account = await f.repository.reserveIdentity(randomUUID());
     await f.secrets.writeVoiceVersion(account, 'a'.repeat(64));
-    f.repository.retireIdentity(account);
+    await f.repository.retireIdentity(account);
     accounts.push(account);
   }
   return accounts.sort();
 }
 
 it('recovers synchronously without native deletion and fairly cleans beyond failed and stalled early accounts', async () => {
-  const f = setup();
+  const f = await setup();
   const accounts = await orphanIdentities(f, 13);
   const stalled = deferred<void>();
   const nativeDelete = f.store.delete.bind(f.store);
@@ -767,7 +773,7 @@ it('recovers synchronously without native deletion and fairly cleans beyond fail
     return nativeDelete(account);
   });
   try {
-    expect(f.service.recover()).toBeUndefined();
+    expect(await f.service.recover()).toBeUndefined();
     expect(remove).not.toHaveBeenCalled();
     for (let page = 0; page < 30; page++) {
       const result = await f.service.cleanupBatch({ limit: 3, waitMs: 100 });
@@ -784,7 +790,9 @@ it('recovers synchronously without native deletion and fairly cleans beyond fail
     expect(attempted.filter((account) => account === accounts[0])).toHaveLength(1);
     expect(attempted.filter((account) => account === accounts[1]).length).toBeGreaterThan(1);
     expect(
-      f.database.db.prepare("SELECT COUNT(*) AS n FROM voice_credential_versions WHERE state = 'tombstone'").get(),
+      await f.database.db
+        .prepare("SELECT COUNT(*) AS n FROM voice_credential_versions WHERE state = 'tombstone'")
+        .get(),
     ).toEqual({ n: accounts.length });
   } finally {
     f.service.quiesce();
@@ -794,9 +802,9 @@ it('recovers synchronously without native deletion and fairly cleans beyond fail
 });
 
 it('caps unresolved deletion calls at four, joins overlapping batches, and recovers capacity without duplicate admission', async () => {
-  const f = setup();
+  const f = await setup();
   await orphanIdentities(f, 10);
-  const another = setup();
+  const another = await setup();
   await orphanIdentities(another, 1);
   const releases = new Map<string, ReturnType<typeof deferred<void>>>();
   const nativeDelete = f.store.delete.bind(f.store);
@@ -829,7 +837,7 @@ it('caps unresolved deletion calls at four, joins overlapping batches, and recov
     expect(new Set(remove.mock.calls.map(([account]) => account)).size).toBe(5);
     f.service.quiesce();
     const calls = observeMethods(f.repository);
-    f.database.onApplicationShutdown();
+    await f.database.onApplicationShutdown();
     for (const gate of releases.values()) gate.reject(new Error('late deletion rejection'));
     await waitForCallbacks();
     for (const call of calls) expect(call).not.toHaveBeenCalled();
@@ -842,7 +850,7 @@ it('caps unresolved deletion calls at four, joins overlapping batches, and recov
 });
 
 it('stops an active cleanup immediately on quiesce and keeps late deletion callbacks away from a closed database', async () => {
-  const f = setup();
+  const f = await setup();
   await orphanIdentities(f, 6);
   const native = deferred<void>();
   const remove = vi.spyOn(f.secrets.store, 'delete').mockImplementation(async () => {
@@ -851,12 +859,13 @@ it('stops an active cleanup immediately on quiesce and keeps late deletion callb
   });
   const pending = f.service.cleanupBatch({ limit: 6, waitMs: 1000 });
   try {
+    await vi.waitFor(() => expect(remove).toHaveBeenCalled());
     const admitted = remove.mock.calls.length;
     expect(admitted).toBeGreaterThan(0);
     expect(admitted).toBeLessThanOrEqual(4);
     f.service.quiesce();
     const calls = observeMethods(f.repository);
-    f.database.onApplicationShutdown();
+    await f.database.onApplicationShutdown();
     const stopped = await pending;
     expect(stopped.stopped).toBe(true);
     native.resolve();
@@ -871,8 +880,8 @@ it('stops an active cleanup immediately on quiesce and keeps late deletion callb
   }
 });
 
-it('checks the monotonic admission deadline again after a synchronous native call returns', async () => {
-  const f = setup();
+it('bounds already admitted asynchronous deletions when native calls consume the deadline', async () => {
+  const f = await setup();
   await orphanIdentities(f, 6);
   let now = 1000;
   const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
@@ -883,8 +892,10 @@ it('checks the monotonic admission deadline again after a synchronous native cal
   });
   try {
     const result = await f.service.cleanupBatch({ limit: 6, waitMs: 10 });
-    expect(result.attempted).toBe(1);
-    expect(remove).toHaveBeenCalledTimes(1);
+    expect(result.attempted).toBe(4);
+    await vi.waitFor(() => expect(remove).toHaveBeenCalledTimes(4));
+    await waitForCallbacks();
+    expect(remove).toHaveBeenCalledTimes(4);
     expect(result.hasMore).toBe(true);
   } finally {
     clock.mockRestore();
@@ -892,8 +903,8 @@ it('checks the monotonic admission deadline again after a synchronous native cal
 });
 
 it('pages abandoned operation retirement while preserving active credentials and retained receipt keys', async () => {
-  const f = setup();
-  const create = f.create();
+  const f = await setup();
+  const create = await f.create();
   const saved = await f.service.save(
     create,
     candidate(create, undefined, { action: 'replace', value: 'retained-provider' }),
@@ -905,25 +916,25 @@ it('pages abandoned operation retirement while preserving active credentials and
     nativeSet(account, value);
   });
   for (let i = 0; i < 7; i++) {
-    const dialog = f.create();
+    const dialog = await f.create();
     expect(
       (await f.service.save(dialog, candidate(dialog, undefined, { action: 'replace', value: 'abandoned-value' })))
         .reply.type,
     ).toBe('saveFailed');
-    f.service.close(dialog);
+    await f.service.close(dialog);
   }
   set.mockRestore();
   for (let i = 0; i < 20; i++) await f.service.cleanupBatch({ limit: 2 });
   expect(
-    f.database.db.prepare('SELECT COUNT(*) AS n FROM voice_config_operations WHERE result_json IS NULL').get(),
+    await f.database.db.prepare('SELECT COUNT(*) AS n FROM voice_config_operations WHERE result_json IS NULL').get(),
   ).toEqual({ n: 0 });
   expect((await f.store.list()).sort()).toEqual(before);
-  expect(f.chats.getConfig(saved.voiceChatRef!)?.configRevision).toBe(0);
+  expect((await f.chats.getConfig(saved.voiceChatRef!))?.configRevision).toBe(0);
 });
 
 it.each(['resolve', 'reject'])('fences terminal receipt identity-key replay on late native %s', async (outcome) => {
-  const f = setup();
-  const dialog = f.create();
+  const f = await setup();
+  const dialog = await f.create();
   const request = candidate(dialog, undefined, { action: 'replace', value: 'committed-provider-value' });
   const saved = await f.service.save(dialog, request);
   const native = deferred<void>();
@@ -936,18 +947,18 @@ it.each(['resolve', 'reject'])('fences terminal receipt identity-key replay on l
   });
   const pending = f.service.save(dialog, request);
   await started.promise;
-  f.service.close(dialog);
+  await f.service.close(dialog);
   f.service.quiesce();
   const calls = [...observeMethods(f.repository), ...observeMethods(f.chats)];
-  f.database.onApplicationShutdown();
+  await f.database.onApplicationShutdown();
   if (outcome === 'resolve') native.resolve();
   else native.reject(new Error('native refusal'));
   expect((await pending).reply.type).toBe('saveFailed');
   for (const call of calls) expect(call).not.toHaveBeenCalled();
   get.mockRestore();
-  const restarted = setup(f.dir, f.store);
-  restarted.service.recover();
+  const restarted = await setup(f.dir, f.store);
+  await restarted.service.recover();
   await restarted.service.cleanupBatch();
-  expect(restarted.repository.getOperation(request.messageId)?.result).toEqual(saved);
-  expect(restarted.chats.getConfig(saved.voiceChatRef!)?.configRevision).toBe(0);
+  expect((await restarted.repository.getOperation(request.messageId))?.result).toEqual(saved);
+  expect((await restarted.chats.getConfig(saved.voiceChatRef!))?.configRevision).toBe(0);
 });

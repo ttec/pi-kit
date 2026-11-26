@@ -21,7 +21,10 @@ it('lists installed profiles and opens the same isolated defaults editor for any
         [
           voiceCatalogList,
           async () => ({
-            profiles: [{ pluginId: 'pipecat', profileId: 'gpt-live', configSchemaVersion: 1 }, profile],
+            profiles: [
+              { pluginId: 'pipecat', profileId: 'gpt-live', configSchemaVersion: 1, missingCredential: true },
+              { ...profile, missingCredential: true },
+            ],
             chats: [],
             paired: false,
           }),
@@ -41,8 +44,10 @@ it('lists installed profiles and opens the same isolated defaults editor for any
   view.detectChanges();
   await vi.waitFor(() => {
     view.detectChanges();
-    const labels = Array.from(element.querySelectorAll('li button'), (button) => button.textContent?.trim());
-    expect(labels, element.textContent ?? '').toEqual(['Pipecat GPT-Live', 'another-plugin · a-new-profile']);
+    const labels = Array.from(element.querySelectorAll('li button'), (button) => button.getAttribute('aria-label'));
+    expect(labels[0], element.textContent ?? '').toContain('Pipecat GPT-Live');
+    expect(labels[1], element.textContent ?? '').toContain('another-plugin · a-new-profile');
+    expect(element.textContent).toContain('API key missing');
   });
   element.querySelectorAll<HTMLButtonElement>('li button')[1].click();
   await vi.waitFor(() => {

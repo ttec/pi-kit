@@ -16,7 +16,6 @@ import { VoiceProfile } from './voice-profile';
 import { VoiceSessionButtons } from './voice-session-buttons';
 import { VoiceSessionControls } from './voice-session-controls';
 import { VoiceWorkActivityPanel } from './voice-work-activity';
-import type { VoiceOneOffSelection } from './voice-view-ports';
 import { VoiceConversationView } from './voice-conversation-view';
 import {
   VoiceConversationPresentation,
@@ -73,7 +72,7 @@ const work = (ordinal: number, title: string): VoiceWorkCandidate => ({
 });
 const firstWork = work(1, 'Primary work');
 const secondWork = work(2, 'One-off work');
-const workSelection = (chat: VoiceWorkCandidate) => chat.chatRef.instanceId + '/' + chat.chatRef.threadId;
+
 const receipt = (ordinal: number) => ({
   requestId: `60000000-0000-4000-8000-00000000000${ordinal}`,
   threadRef: { instanceId: A.instanceId, threadId: firstWork.chatRef.threadId },
@@ -161,7 +160,7 @@ class WorkFocusFixture {
           <pk-voice-profile [ref]="ref" [details]="details" [opener]="openSettings()" />
         }
         @if (showWork()) {
-          <pk-voice-work-activity [ref]="ref" (oneOffChanged)="oneOffChanged.emit($event)" />
+          <pk-voice-work-activity [ref]="ref" />
         }
       }
     }
@@ -172,7 +171,6 @@ class WorkFocusFixture {
 class VoiceShellFixture {
   readonly openSettings = input<VoiceSettingsOpener>();
   readonly showWork = input(false);
-  readonly oneOffChanged = output<VoiceOneOffSelection>();
   protected readonly store = inject(VoiceConversationStore);
   protected readonly presentation = inject(VoiceConversationPresentation);
 }
@@ -229,7 +227,12 @@ function mount() {
     target: { status: 'ready', chat: firstWork },
     candidates: [firstWork, secondWork],
     assignments: [
-      { chat: firstWork, isCurrent: true, use: 'selected', lastSuccessfulAction: { kind: 'select', at: date } },
+      {
+        chat: firstWork,
+        isCurrent: true,
+        use: 'selected',
+        lastSuccessfulAction: { kind: 'select', at: new Date().toISOString() },
+      },
     ],
     receipts,
   });
@@ -261,6 +264,8 @@ function mount() {
           details: (ref: VoiceChatRef) => ({
             title: ref.voiceChatId === A.voiceChatId ? 'Conversation A' : 'Conversation B',
             profile: 'Fixture profile',
+            pluginName: 'Pipecat',
+            moduleName: 'OpenAI Realtime',
             hasPriorSession: ref.voiceChatId === B.voiceChatId,
             fixedFields: [
               { label: 'Voice model', value: 'gpt-live-1' },
@@ -713,20 +718,13 @@ describe('voice conversation view', () => {
     expect(f.get<HTMLTextAreaElement>('voice-text').disabled).toBe(true);
   });
 
-  it('changes a one-off selection separately and only shows request-correlated work completion', async () => {
+  it('shows work targets without a separate send form or receipt list', async () => {
     const f = mount();
-    const chosen = vi.fn();
     f.fixture.componentRef.setInput('showWork', true);
-    f.fixture.componentInstance.oneOffChanged.subscribe(chosen);
     await f.open();
-    const choose = (id: string, chat: VoiceWorkCandidate) => {
-      const select = f.get<HTMLSelectElement>(id);
-      select.value = workSelection(chat);
-      select.dispatchEvent(new Event('change', { bubbles: true }));
-    };
-    choose('voice-one-off-select', secondWork);
-    await f.render();
-    expect(chosen).toHaveBeenCalledExactlyOnceWith({ voice: A, destination: secondWork.chatRef });
+    expect(
+      f.root.querySelector('#voice-one-off-select, #voice-work-draft, [data-testid=voice-work-receipt]'),
+    ).toBeNull();
     expect(f.get('voice-current-target').textContent).toContain(firstWork.title);
     expect(f.setTarget).not.toHaveBeenCalled();
     expect(f.submit).not.toHaveBeenCalled();
@@ -743,18 +741,30 @@ describe('voice conversation view', () => {
     expect(current?.getAttribute('aria-pressed')).toBe('true');
     expect(f.setTarget).toHaveBeenCalledExactlyOnceWith(A, secondWork.chatRef);
     expect(f.get('voice-current-target').textContent).toContain(secondWork.title);
-    expect(f.get<HTMLSelectElement>('voice-one-off-select').value).toBe(workSelection(secondWork));
-    const proofs = [...f.root.querySelectorAll('[data-testid="voice-work-receipt"]')].map((row) => row.textContent);
-    expect(proofs[0]).toContain('Queued');
-    expect(proofs[1]).toContain('Queued');
-    expect(proofs[2]).toContain('Delivery outcome unknown');
-    expect(proofs[3]).toContain('Accepted for processing');
-    expect(proofs[4]).toContain('Delivery outcome unknown');
-    expect(proofs.slice(0, 5).every((text) => !text?.includes('Work completed'))).toBe(true);
-    expect(proofs[5]).toContain('Work completed');
-    await f.open(B);
-    expect(f.get<HTMLSelectElement>('voice-one-off-select').value).toBe('');
-    expect(chosen).toHaveBeenCalledOnce();
+  });
+
+  it('hides expired work activity and shows it again after this voice chat uses the thread', async () => {
+    const f = mount();
+    f.fixture.componentRef.setInput('showWork', true);
+    await f.open();
+    const used = (at: string) =>
+      f.routing.update((state) => ({
+        ...state,
+        inactiveAssignments: [
+          { chat: secondWork, isCurrent: false, use: 'read', lastSuccessfulAction: { kind: 'read', at } },
+        ],
+      }));
+    used(new Date(Date.now() - 8 * 86_400_000).toISOString());
+    await f.render();
+    expect([...f.root.querySelectorAll('[data-testid="voice-work-row"]')].map((row) => row.textContent)).not.toEqual(
+      expect.arrayContaining([expect.stringContaining(secondWork.title)]),
+    );
+    used(new Date().toISOString());
+    await f.render();
+    const rows = [...f.root.querySelectorAll('[data-testid="voice-work-row"]')];
+    expect(rows[0].textContent).toContain(firstWork.title);
+    expect(rows[1].textContent).toContain(secondWork.title);
+    expect(rows[1].querySelector('time')).not.toBeNull();
   });
 
   it('keeps a pending target write locked across panel closure and reconciles an uncertain result', async () => {
@@ -765,16 +775,12 @@ describe('voice conversation view', () => {
     let resolveWrite!: (result: 'unknown') => void;
     f.setTarget.mockImplementationOnce(() => new Promise((resolve) => (resolveWrite = resolve)));
     const target = () => f.root.querySelectorAll<HTMLButtonElement>('[data-testid="voice-set-target"]')[1];
-    const draft = f.root.querySelector<HTMLTextAreaElement>('#voice-work-draft')!;
-    draft.value = 'Keep this draft';
-    draft.dispatchEvent(new Event('input', { bubbles: true }));
     target().click();
     f.fixture.componentRef.setInput('showWork', false);
     await f.render();
     f.fixture.componentRef.setInput('showWork', true);
     await f.render();
     expect(target().getAttribute('aria-disabled')).toBe('true');
-    expect(f.root.querySelector<HTMLTextAreaElement>('#voice-work-draft')?.value).toBe('Keep this draft');
     target().click();
     expect(f.setTarget).toHaveBeenCalledTimes(1);
     resolveWrite('unknown');

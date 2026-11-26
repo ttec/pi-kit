@@ -2,12 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DB_KEY_ACCOUNT, VOICE_CONTROL_MAX_BYTES } from '@pi-kit/protocol';
-import { MemorySecretStore } from '@pi-kit/secret-store';
-import Database from 'better-sqlite3-multiple-ciphers';
+import { VOICE_CONTROL_MAX_BYTES } from '@pi-kit/protocol';
+import { AsyncSqlite } from '../db/async-sqlite';
 import { afterEach, expect, it, vi } from 'vitest';
 import { DatabaseService, DB_FILE, schemaHash } from '../db/database.service';
-import { isPlainDatabase, newDatabaseKey, useKey } from '../db/encryption';
+import { DatabaseEncryptionMigrationError } from '../db/database.service';
 import { InstanceRepository } from '../db/instance.repository';
 import { MetaRepository } from '../db/meta.repository';
 import { VoiceChatsRepository } from '../db/voice-chats.repository';
@@ -23,10 +22,10 @@ const config = {
 };
 const cwd = '/Owner/Exact Path';
 const migration = '0006_voice_chats.sql';
-const cleanup: (() => void)[] = [];
+const cleanup: (() => void | Promise<void>)[] = [];
 
-afterEach(() => {
-  for (const dispose of cleanup.splice(0).reverse()) dispose();
+afterEach(async () => {
+  for (const dispose of cleanup.splice(0).reverse()) await dispose();
 });
 
 function scratch() {
@@ -35,13 +34,14 @@ function scratch() {
   return dir;
 }
 
-function open(dir: string, key?: string) {
-  const database = new DatabaseService({ dataDir: dir }, { key });
-  cleanup.push(() => database.onApplicationShutdown());
+async function open(dir: string) {
+  const database = await DatabaseService.create({ dataDir: dir });
+  cleanup.push(async () => await database.onApplicationShutdown());
   return database;
 }
 
-function setup(database = open(scratch())) {
+async function setup(database?: DatabaseService) {
+  database ??= await open(scratch());
   const instance = new InstanceRepository(database);
   const repository = new VoiceChatsRepository(database);
   const service = new VoiceChatsService(repository, instance, new MetaRepository(database));
@@ -54,12 +54,12 @@ function setup(database = open(scratch())) {
   return { repository, service, input };
 }
 
-it('persists one chat per createId across connections, restarts and later edits', () => {
+it('persists one chat per createId across connections, restarts and later edits', async () => {
   const dir = scratch();
-  const first = open(dir);
-  const { service, input } = setup(first);
-  expect(first.db.prepare('SELECT name FROM schema_migrations WHERE name = ?').get(migration)).toBeDefined();
-  const result = service.create(input);
+  const first = await open(dir);
+  const { service, input } = await setup(first);
+  expect(await first.db.prepare('SELECT name FROM schema_migrations WHERE name = ?').get(migration)).toBeDefined();
+  const result = await service.create(input);
   if (result.kind !== 'created') throw new Error('Expected a new chat');
   const chat = result.chat;
   const { voiceChatRef } = chat;
@@ -70,21 +70,23 @@ it('persists one chat per createId across connections, restarts and later edits'
     createdAt: expect.any(Number),
   });
 
-  const second = setup(open(dir)).service;
-  expect(second.get(voiceChatRef)).toEqual(chat);
-  expect(second.getConfig(voiceChatRef)).toEqual({ ...config, configRevision: 0 });
+  const second = (await setup(await open(dir))).service;
+  expect(await second.get(voiceChatRef)).toEqual(chat);
+  expect(await second.getConfig(voiceChatRef)).toEqual({ ...config, configRevision: 0 });
   expect(
-    second.updateConfig({
-      voiceChatRef,
-      expectedRevision: 0,
-      config: { ...config, mutableConfig: { voice: 'new-voice' } },
-    }).kind,
+    (
+      await second.updateConfig({
+        voiceChatRef,
+        expectedRevision: 0,
+        config: { ...config, mutableConfig: { voice: 'new-voice' } },
+      })
+    ).kind,
   ).toBe('updated');
-  first.onApplicationShutdown();
+  await first.onApplicationShutdown();
 
-  const reopened = setup(open(dir)).service;
+  const reopened = (await setup(await open(dir))).service;
   expect(
-    reopened.create({
+    await reopened.create({
       ...input,
       config: {
         ...config,
@@ -93,14 +95,14 @@ it('persists one chat per createId across connections, restarts and later edits'
       },
     }),
   ).toEqual({ kind: 'replayed', chat });
-  expect(reopened.create({ ...input, title: 'Other title' })).toEqual({ kind: 'idConflict' });
-  expect(reopened.create({ ...input, projectRef: { ...input.projectRef, cwd: '/other' } })).toEqual({
+  expect(await reopened.create({ ...input, title: 'Other title' })).toEqual({ kind: 'idConflict' });
+  expect(await reopened.create({ ...input, projectRef: { ...input.projectRef, cwd: '/other' } })).toEqual({
     kind: 'idConflict',
   });
-  expect(reopened.create({ ...input, config: { ...config, mutableConfig: { voice: 'new-voice' } } })).toEqual({
+  expect(await reopened.create({ ...input, config: { ...config, mutableConfig: { voice: 'new-voice' } } })).toEqual({
     kind: 'idConflict',
   });
-  expect(reopened.getConfig(voiceChatRef)).toEqual({
+  expect(await reopened.getConfig(voiceChatRef)).toEqual({
     ...config,
     configRevision: 1,
     mutableConfig: { voice: 'new-voice' },
@@ -108,9 +110,9 @@ it('persists one chat per createId across connections, restarts and later edits'
   expect(first.db.open).toBe(false);
 });
 
-it('guards the full fixed binding and only changes mutable configuration at the expected revision', () => {
-  const { service, input } = setup();
-  const result = service.create(input);
+it('guards the full fixed binding and only changes mutable configuration at the expected revision', async () => {
+  const { service, input } = await setup();
+  const result = await service.create(input);
   if (result.kind !== 'created') throw new Error('Expected a new chat');
   const { voiceChatRef } = result.chat;
   for (const change of [
@@ -121,189 +123,222 @@ it('guards the full fixed binding and only changes mutable configuration at the 
     { fixedConfig: { ...config.fixedConfig, speech: { provider: 'tts', model: 'new-default' } } },
     { fixedConfig: {} },
   ]) {
-    expect(service.updateConfig({ voiceChatRef, expectedRevision: 0, config: { ...config, ...change } })).toEqual({
-      kind: 'bindingConflict',
-    });
+    expect(await service.updateConfig({ voiceChatRef, expectedRevision: 0, config: { ...config, ...change } })).toEqual(
+      {
+        kind: 'bindingConflict',
+      },
+    );
   }
   const updated = { ...config, mutableConfig: { voice: 'replacement' } };
   expect(
-    service.updateConfig({
+    await service.updateConfig({
       voiceChatRef,
       expectedRevision: 0,
       config: { ...updated, provenance: { pluginVersion: '2.0.0' } },
     }),
   ).toEqual({ kind: 'updated', config: { ...updated, configRevision: 1 } });
-  expect(service.updateConfig({ voiceChatRef, expectedRevision: 0, config })).toEqual({
+  expect(await service.updateConfig({ voiceChatRef, expectedRevision: 0, config })).toEqual({
     kind: 'revisionConflict',
     currentRevision: 1,
   });
-  expect(service.getConfig(voiceChatRef)).toEqual({ ...updated, configRevision: 1 });
+  expect(await service.getConfig(voiceChatRef)).toEqual({ ...updated, configRevision: 1 });
 });
 
-it('does not overwrite another connection that edits between the read and the write', () => {
+it('does not overwrite another connection that edits between the read and the write', async () => {
   const dir = scratch();
-  const first = setup(open(dir));
-  const second = setup(open(dir));
-  const result = first.service.create(first.input);
+  const first = await setup(await open(dir));
+  const second = await setup(await open(dir));
+  const result = await first.service.create(first.input);
   if (result.kind !== 'created') throw new Error('Expected a new chat');
   const { voiceChatRef } = result.chat;
   const winner = { ...config, mutableConfig: { voice: 'winner' } };
   const update = first.repository.updateConfig.bind(first.repository);
-  vi.spyOn(first.repository, 'updateConfig').mockImplementationOnce((...args) => {
-    expect(second.service.updateConfig({ voiceChatRef, expectedRevision: 0, config: winner }).kind).toBe('updated');
-    return update(...args);
+  vi.spyOn(first.repository, 'updateConfig').mockImplementationOnce(async (...args) => {
+    expect((await second.service.updateConfig({ voiceChatRef, expectedRevision: 0, config: winner })).kind).toBe(
+      'updated',
+    );
+    return await update(...args);
   });
-  expect(first.service.updateConfig({ voiceChatRef, expectedRevision: 0, config })).toEqual({
+  expect(await first.service.updateConfig({ voiceChatRef, expectedRevision: 0, config })).toEqual({
     kind: 'revisionConflict',
     currentRevision: 1,
   });
-  expect(first.service.getConfig(voiceChatRef)).toEqual({ ...winner, configRevision: 1 });
+  expect(await first.service.getConfig(voiceChatRef)).toEqual({ ...winner, configRevision: 1 });
 });
 
-it('reserves room for the revision at the configuration size limit', () => {
-  const { service, input } = setup();
+it('reserves room for the revision at the configuration size limit', async () => {
+  const { service, input } = await setup();
   const snapshot = { ...config, fixedConfig: { padded: '' } };
   const overhead = Buffer.byteLength(JSON.stringify({ ...snapshot, configRevision: Number.MAX_SAFE_INTEGER }));
   const limit = {
     ...snapshot,
     fixedConfig: { padded: 'x'.repeat(VOICE_CONTROL_MAX_BYTES - overhead) },
   };
-  expect(() =>
-    service.create({ ...input, config: { ...limit, fixedConfig: { padded: limit.fixedConfig.padded + 'x' } } }),
-  ).toThrow();
-  const result = service.create({ ...input, config: limit });
+  await expect(
+    async () =>
+      await service.create({ ...input, config: { ...limit, fixedConfig: { padded: limit.fixedConfig.padded + 'x' } } }),
+  ).rejects.toThrow();
+  const result = await service.create({ ...input, config: limit });
   if (result.kind !== 'created') throw new Error('Expected a new chat');
   const { voiceChatRef } = result.chat;
-  expect(() =>
-    service.updateConfig({
-      voiceChatRef,
-      expectedRevision: 0,
-      config: { ...limit, mutableConfig: { ...limit.mutableConfig, locale: limit.mutableConfig.locale + 'x' } },
-    }),
-  ).toThrow();
+  await expect(
+    async () =>
+      await service.updateConfig({
+        voiceChatRef,
+        expectedRevision: 0,
+        config: { ...limit, mutableConfig: { ...limit.mutableConfig, locale: limit.mutableConfig.locale + 'x' } },
+      }),
+  ).rejects.toThrow();
   for (let revision = 0; revision < 10; revision++) {
-    expect(service.updateConfig({ voiceChatRef, expectedRevision: revision, config: limit }).kind).toBe('updated');
+    expect((await service.updateConfig({ voiceChatRef, expectedRevision: revision, config: limit })).kind).toBe(
+      'updated',
+    );
   }
-  expect(service.getConfig(voiceChatRef)).toEqual({ ...limit, configRevision: 10 });
+  expect(await service.getConfig(voiceChatRef)).toEqual({ ...limit, configRevision: 10 });
 });
 
-it('validates canonical shape, and scopes operations to the owning backend', () => {
-  const { service, input } = setup();
+it('validates canonical shape, and scopes operations to the owning backend', async () => {
+  const { service, input } = await setup();
   const foreign = randomUUID();
-  expect(() => service.create({ ...input, projectRef: { instanceId: foreign, cwd } })).toThrow();
-  expect(() => service.create({ ...input, config: { ...config, configRevision: 4 } as typeof config })).toThrow();
-  expect(() =>
-    service.create({ ...input, config: { ...config, fixedConfig: undefined } as unknown as typeof config }),
-  ).toThrow();
-  const result = service.create(input);
+  await expect(
+    async () => await service.create({ ...input, projectRef: { instanceId: foreign, cwd } }),
+  ).rejects.toThrow();
+  await expect(
+    async () => await service.create({ ...input, config: { ...config, configRevision: 4 } as typeof config }),
+  ).rejects.toThrow();
+  await expect(
+    async () =>
+      await service.create({ ...input, config: { ...config, fixedConfig: undefined } as unknown as typeof config }),
+  ).rejects.toThrow();
+  const result = await service.create(input);
   if (result.kind !== 'created') throw new Error('Expected a new chat');
   const foreignRef = { ...result.chat.voiceChatRef, instanceId: foreign };
-  expect(service.get(foreignRef)).toBeUndefined();
-  expect(service.getConfig(foreignRef)).toBeUndefined();
-  expect(service.updateConfig({ voiceChatRef: foreignRef, expectedRevision: 0, config })).toEqual({ kind: 'notFound' });
-});
-
-it('persists validated host policy by plugin independently of the chat snapshot', () => {
-  const dir = scratch();
-  const { service } = setup(open(dir));
-  const custom = { inactivitySeconds: 180, countdownSeconds: 45 };
-  expect(service.getPluginPolicy(config.pluginId)).toEqual({ inactivitySeconds: 120, countdownSeconds: 30 });
-  expect(service.setPluginPolicy(config.pluginId, custom)).toEqual(custom);
-  expect(() => service.setPluginPolicy(config.pluginId, { inactivitySeconds: 5 })).toThrow();
-  const reopened = setup(open(dir)).service;
-  expect(reopened.getPluginPolicy(config.pluginId)).toEqual(custom);
-  expect(reopened.getPluginPolicy('other-plugin')).toEqual({ inactivitySeconds: 120, countdownSeconds: 30 });
-});
-
-function existingDatabase(dir: string, key?: string) {
-  const db = new Database(join(dir, DB_FILE));
-  cleanup.push(() => {
-    if (db.open) db.close();
+  expect(await service.get(foreignRef)).toBeUndefined();
+  expect(await service.getConfig(foreignRef)).toBeUndefined();
+  expect(await service.updateConfig({ voiceChatRef: foreignRef, expectedRevision: 0, config })).toEqual({
+    kind: 'notFound',
   });
-  if (key) useKey(db, key);
-  db.exec('CREATE TABLE schema_migrations (name TEXT PRIMARY KEY, applied_at INTEGER NOT NULL, sha256 TEXT)');
+});
+
+it('persists validated host policy by plugin independently of the chat snapshot', async () => {
+  const dir = scratch();
+  const { service } = await setup(await open(dir));
+  const custom = { inactivitySeconds: 180, countdownSeconds: 45 };
+  expect(await service.getPluginPolicy(config.pluginId)).toEqual({ inactivitySeconds: 120, countdownSeconds: 30 });
+  expect(await service.setPluginPolicy(config.pluginId, custom)).toEqual(custom);
+  await expect(async () => await service.setPluginPolicy(config.pluginId, { inactivitySeconds: 5 })).rejects.toThrow();
+  const reopened = (await setup(await open(dir))).service;
+  expect(await reopened.getPluginPolicy(config.pluginId)).toEqual(custom);
+  expect(await reopened.getPluginPolicy('other-plugin')).toEqual({ inactivitySeconds: 120, countdownSeconds: 30 });
+});
+
+it('inherits host defaults and resolves per-chat timing and retention overrides', async () => {
+  const dir = scratch();
+  const { service, input } = await setup(await open(dir));
+  const result = await service.create(input);
+  if (result.kind !== 'created') throw new Error('Expected a new chat');
+  const ref = result.chat.voiceChatRef;
+  await service.setRetentionDays(12);
+  await service.setPluginPolicy(config.pluginId, { inactivitySeconds: 180, countdownSeconds: 45 });
+  expect(await service.nextSessionPolicy(ref, config.pluginId)).toEqual({
+    inactivitySeconds: 180,
+    countdownSeconds: 45,
+  });
+  expect(await service.setHostPreferences(ref, { inactivity: 'off', retentionDays: 2 })).toBe(true);
+  const reopened = (await setup(await open(dir))).service;
+  expect(await reopened.getRetentionDays()).toBe(12);
+  expect(await reopened.getHostPreferences(ref)).toEqual({ inactivity: 'off', retentionDays: 2 });
+  expect(await reopened.nextSessionPolicy(ref, config.pluginId)).toMatchObject({ inactivityDisabled: true });
+  await reopened.setHostPreferences(ref, { countdownSeconds: 20 });
+  expect(await reopened.nextSessionPolicy(ref, config.pluginId)).toEqual({
+    inactivitySeconds: 180,
+    countdownSeconds: 20,
+  });
+});
+
+async function existingDatabase(dir: string) {
+  const db = await AsyncSqlite.open(join(dir, DB_FILE));
+  cleanup.push(() => db.close());
+  await db.exec('CREATE TABLE schema_migrations (name TEXT PRIMARY KEY, applied_at INTEGER NOT NULL, sha256 TEXT)');
   const source = join(import.meta.dirname, '../db/migrations');
   for (const name of readdirSync(source)
     .filter((name) => /^000[1-5]_.*\.sql$/.test(name))
     .sort()) {
     const sql = readFileSync(join(source, name), 'utf8');
-    db.exec(sql);
-    db.prepare('INSERT INTO schema_migrations VALUES (?, ?, ?)').run(name, 1, schemaHash(sql));
+    await db.exec(sql);
+    await db.prepare('INSERT INTO schema_migrations VALUES (?, ?, ?)').run(name, 1, schemaHash(sql));
   }
   const session = join(dir, 'kept.jsonl');
   const history = '{"type":"session","id":"existing-work"}\n';
   writeFileSync(session, history);
-  db.prepare('INSERT INTO threads (id, session_path, cwd, created_at, updated_at) VALUES (?, ?, ?, ?, ?)').run(
-    'existing-work',
-    session,
-    cwd,
-    1,
-    2,
-  );
-  db.prepare('INSERT INTO workspaces (cwd, name, last_opened_at) VALUES (?, ?, ?)').run(cwd, 'Project', 3);
-  db.prepare("INSERT INTO settings (key, value_json) VALUES ('theme', ?), ('credentialDates', ?)").run('"dark"', '{}');
-  db.prepare("INSERT INTO thread_events (thread_id, event_json, type) VALUES ('existing-work', '{}', 'test')").run();
+  await db
+    .prepare('INSERT INTO threads (id, session_path, cwd, created_at, updated_at) VALUES (?, ?, ?, ?, ?)')
+    .run('existing-work', session, cwd, 1, 2);
+  await db.prepare('INSERT INTO workspaces (cwd, name, last_opened_at) VALUES (?, ?, ?)').run(cwd, 'Project', 3);
+  await db
+    .prepare("INSERT INTO settings (key, value_json) VALUES ('theme', ?), ('credentialDates', ?)")
+    .run('"dark"', '{}');
+  await db
+    .prepare("INSERT INTO thread_events (thread_id, event_json, type) VALUES ('existing-work', '{}', 'test')")
+    .run();
   return { db, session, history };
 }
 
-function workData(db: Database.Database) {
-  return ['threads', 'workspaces', 'settings', 'thread_events'].map((table) =>
-    db.prepare('SELECT * FROM ' + table).all(),
+async function workData(db: AsyncSqlite) {
+  return Promise.all(
+    ['threads', 'workspaces', 'settings', 'thread_events'].map((table) => db.prepare('SELECT * FROM ' + table).all()),
   );
 }
 
-it('upgrades an encrypted 0005 profile and keeps the existing work data and protection', async () => {
+it('refuses an encrypted original without changing its database or saved sessions', async () => {
   const dir = scratch();
-  const key = newDatabaseKey();
-  const { db, session, history } = existingDatabase(dir, key);
-  const before = workData(db);
-  db.close();
-  const store = new MemorySecretStore();
-  await store.set(DB_KEY_ACCOUNT, key);
-  vi.stubEnv('PI_KIT_DB_KEY', undefined);
-  const database = await DatabaseService.create({ dataDir: dir }, store, false).finally(() => vi.unstubAllEnvs());
-  cleanup.push(() => database.onApplicationShutdown());
-  expect(database.protection.state).toBe('encrypted');
-  expect(database.db.prepare('SELECT name FROM schema_migrations WHERE name = ?').get(migration)).toBeDefined();
-  const { service, input } = setup(database);
-  const result = service.create(input);
-  if (result.kind !== 'created') throw new Error('Expected a new chat');
-  expect(workData(database.db)).toEqual(before);
-  expect(readFileSync(session, 'utf8')).toBe(history);
-  const policy = service.setPluginPolicy(config.pluginId, { inactivitySeconds: 180 });
-  database.onApplicationShutdown();
-  expect(isPlainDatabase(database.path)).toBe(false);
-  expect(readFileSync(database.path).includes(Buffer.from('fixed-model'))).toBe(false);
-  const wrong = new Database(database.path, { readonly: true });
-  try {
-    useKey(wrong, newDatabaseKey());
-    expect(() => wrong.prepare('SELECT * FROM voice_chats').all()).toThrow();
-  } finally {
-    wrong.close();
-  }
-  const reopened = setup(open(dir, key)).service;
-  expect(reopened.get(result.chat.voiceChatRef)).toEqual(result.chat);
-  expect(reopened.getPluginPolicy(config.pluginId)).toEqual(policy);
-  expect(reopened.getConfig(result.chat.voiceChatRef)).toEqual({ ...config, configRevision: 0 });
+  const original = Buffer.from('opaque encrypted original database fixture');
+  writeFileSync(join(dir, DB_FILE), original);
+  const session = join(dir, 'kept.jsonl');
+  writeFileSync(session, 'kept session history');
+  await expect(DatabaseService.create({ dataDir: dir })).rejects.toBeInstanceOf(DatabaseEncryptionMigrationError);
+  expect(readFileSync(join(dir, DB_FILE))).toEqual(original);
+  expect(readFileSync(session, 'utf8')).toBe('kept session history');
 });
 
-it('rolls back the voice table when the 0006 migration receipt cannot be recorded', () => {
+it('upgrades a plain 0005 profile while preserving existing work data and saved Voice configuration', async () => {
   const dir = scratch();
-  const { db, session, history } = existingDatabase(dir);
-  const before = workData(db);
-  db.exec(`CREATE TRIGGER fail_voice_migration BEFORE INSERT ON schema_migrations
+  const { db, session, history } = await existingDatabase(dir);
+  const before = await workData(db);
+  await db.close();
+  const database = await open(dir);
+  const { service, input } = await setup(database);
+  const result = await service.create(input);
+  if (result.kind !== 'created') throw new Error('Expected a new chat');
+  expect(await workData(database.db)).toEqual(before);
+  expect(readFileSync(session, 'utf8')).toBe(history);
+  const policy = await service.setPluginPolicy(config.pluginId, { inactivitySeconds: 180 });
+  await database.onApplicationShutdown();
+  const reopened = (await setup(await open(dir))).service;
+  expect(await reopened.get(result.chat.voiceChatRef)).toEqual(result.chat);
+  expect(await reopened.getPluginPolicy(config.pluginId)).toEqual(policy);
+  expect(await reopened.getConfig(result.chat.voiceChatRef)).toEqual({ ...config, configRevision: 0 });
+});
+
+it('rolls back the voice table when the 0006 migration receipt cannot be recorded', async () => {
+  const dir = scratch();
+  const { db, session, history } = await existingDatabase(dir);
+  const before = await workData(db);
+  await db.exec(`CREATE TRIGGER fail_voice_migration BEFORE INSERT ON schema_migrations
     WHEN NEW.name = '${migration}' BEGIN SELECT RAISE(ABORT, 'failed receipt'); END;`);
-  db.close();
-  expect(() => open(dir)).toThrow(/failed receipt/);
-  const check = new Database(join(dir, DB_FILE));
+  await db.close();
+  await expect(async () => await open(dir)).rejects.toThrow(/failed receipt/);
+  const check = await AsyncSqlite.open(join(dir, DB_FILE));
   try {
-    expect(check.prepare("SELECT name FROM sqlite_master WHERE name = 'voice_chats'").get()).toBeUndefined();
-    expect(check.prepare('SELECT name FROM schema_migrations WHERE name = ?').get(migration)).toBeUndefined();
-    expect(workData(check)).toEqual(before);
+    expect(await check.prepare("SELECT name FROM sqlite_master WHERE name = 'voice_chats'").get()).toBeUndefined();
+    expect(await check.prepare('SELECT name FROM schema_migrations WHERE name = ?').get(migration)).toBeUndefined();
+    expect(await workData(check)).toEqual(before);
     expect(readFileSync(session, 'utf8')).toBe(history);
-    check.exec('DROP TRIGGER fail_voice_migration');
+    await check.exec('DROP TRIGGER fail_voice_migration');
   } finally {
-    check.close();
+    await check.close();
   }
-  expect(open(dir).db.prepare('SELECT name FROM schema_migrations WHERE name = ?').get(migration)).toBeDefined();
+  expect(
+    await (await open(dir)).db.prepare('SELECT name FROM schema_migrations WHERE name = ?').get(migration),
+  ).toBeDefined();
 });

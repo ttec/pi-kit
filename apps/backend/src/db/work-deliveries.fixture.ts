@@ -11,29 +11,29 @@ import { WorkDeliveriesRepository } from './work-deliveries.repository';
 import { VoiceConversationReceiptRepository } from './voice-conversation-receipt.repository';
 import { VoiceSessionRepository } from './voice-session.repository';
 
-const cleanup: (() => void)[] = [];
-afterEach(() => {
-  for (const close of cleanup.splice(0).reverse()) close();
+const cleanup: (() => void | Promise<void>)[] = [];
+afterEach(async () => {
+  for (const close of cleanup.splice(0).reverse()) await close();
 });
 
 /** Voice storage fixture; asynchronous repository adaptation is tracked by MS3. */
-export function workDeliveryFixture() {
+export async function workDeliveryFixture() {
   const root = mkdtempSync(join(tmpdir(), 'pk-work-delivery-'));
   cleanup.push(() => rmSync(root, { recursive: true, force: true }));
   const dataDir = join(root, 'profile');
   let database!: DatabaseService;
   let repository!: WorkDeliveriesRepository;
   let history!: VoiceHistoryRepository;
-  const open = () => {
-    database = new DatabaseService({ dataDir });
+  const open = async () => {
+    database = await DatabaseService.create({ dataDir });
     const instance = new InstanceRepository(database);
     history = new VoiceHistoryRepository(database, new VoiceSessionWriteGuard(database, { now: () => Date.now() }));
     repository = new WorkDeliveriesRepository(database);
     return instance.instanceId;
   };
-  const owner = open();
-  const close = () => {
-    database.onApplicationShutdown();
+  const owner = await open();
+  const close = async () => {
+    await database.onApplicationShutdown();
   };
   cleanup.push(close);
   return {
@@ -48,13 +48,13 @@ export function workDeliveryFixture() {
     get history() {
       return history;
     },
-    voice() {
+    async voice() {
       const ref = { instanceId: owner, voiceChatId: randomUUID() };
       const clock = { now: () => Date.now() };
       const guard = new VoiceSessionWriteGuard(database, clock);
       const receipts = new VoiceConversationReceiptRepository(database, guard, history);
       const sessions = new VoiceSessionRepository(database, guard, receipts);
-      database.db
+      await database.db
         .prepare('INSERT INTO voice_chats VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
         .run(
           ref.voiceChatId,
@@ -71,10 +71,10 @@ export function workDeliveryFixture() {
           0,
           '{"pluginVersion":"1"}',
         );
-      const start = sessions.start({ voiceChatRef: ref, startId: randomUUID(), surfaceId: 'surface-a' });
+      const start = await sessions.start({ voiceChatRef: ref, startId: randomUUID(), surfaceId: 'surface-a' });
       if (start.kind !== 'assigned') throw new Error('Expected assignment');
-      const authority = sessions.binding(start.status.session);
-      sessions.ready(authority);
+      const authority = await sessions.binding(start.status.session);
+      await sessions.ready(authority);
       return {
         ref,
         sessions,
@@ -95,9 +95,9 @@ export function workDeliveryFixture() {
       chips: [{ kind: 'skill' as const, name: 'skill', pinned: true }],
       options: { delivery: 'steer' as const },
     },
-    reopen() {
-      close();
-      open();
+    async reopen() {
+      await close();
+      await open();
     },
   };
 }

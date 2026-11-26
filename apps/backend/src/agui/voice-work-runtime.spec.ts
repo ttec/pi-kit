@@ -32,7 +32,11 @@ function fixture(busy: boolean) {
     followUp: vi.fn(async (_id: string, _text: string) => 'queued'),
     abort: vi.fn(),
   };
-  const prepareRun = vi.fn(async () => ({ cwd: process.cwd(), sessionPath: 'unused', title: undefined }));
+  const prepareRun = vi.fn(async (_threadId: string) => ({
+    cwd: process.cwd(),
+    sessionPath: 'unused',
+    title: undefined,
+  }));
   const work = {
     intake,
     source: 'voice' as const,
