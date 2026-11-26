@@ -1,11 +1,8 @@
-import { lstatSync } from 'node:fs';
 import { Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
 import { VOICE_CONTRACT_HASHES, type ThreadRef, type WorkDeliveryCapability } from '@pi-kit/protocol';
-import { DatabaseService } from '../db/database.service';
 import { MetaRepository } from '../db/meta.repository';
 import { InstanceRepository } from '../db/instance.repository';
 import { ThreadsRepository } from '../db/threads.repository';
-import { WorkDeliveryContinuityService } from '../db/work-delivery-continuity.service';
 import { WorkDeliveryRejected } from '../db/work-deliveries.schema';
 import { loadPi } from '../pi/load-pi';
 import { WorkDeliveryService } from './work-delivery.service';
@@ -19,28 +16,16 @@ export class WorkDeliveryHost implements OnApplicationBootstrap, OnModuleDestroy
   private stopping = false;
 
   constructor(
-    private readonly database: DatabaseService,
     private readonly instances: InstanceRepository,
     private readonly rows: ThreadsRepository,
     private readonly meta: MetaRepository,
-    private readonly continuity: WorkDeliveryContinuityService,
     private readonly delivery: WorkDeliveryService,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
-    if (!this.database.ownsProfile()) return;
     try {
-      if (!(await this.database.db.prepare('SELECT 1 FROM work_delivery_enrollment WHERE singleton = 1').get())) {
-        try {
-          lstatSync(this.continuity.path);
-        } catch (error) {
-          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-          this.phase = { state: 'unsupported', reason: 'notConfigured' };
-          return;
-        }
-      }
       await loadPi();
-      if (this.stopping || !this.database.ownsProfile()) return;
+      if (this.stopping) return;
       await this.delivery.recover();
       this.phase = {
         state: 'ready',
@@ -65,8 +50,7 @@ export class WorkDeliveryHost implements OnApplicationBootstrap, OnModuleDestroy
   }
 
   assertAvailable(): void {
-    if (this.stopping || this.phase.state !== 'ready' || !this.database.ownsProfile())
-      throw new WorkDeliveryRejected('REGISTER_UNAVAILABLE');
+    if (this.stopping || this.phase.state !== 'ready') throw new WorkDeliveryRejected('REGISTER_UNAVAILABLE');
   }
 
   async ownsTarget(target: Readonly<ThreadRef>): Promise<boolean> {

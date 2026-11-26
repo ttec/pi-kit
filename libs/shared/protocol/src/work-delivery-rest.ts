@@ -37,7 +37,7 @@ export const WorkDeliveryCapabilitySchema = z
     z.strictObject({ state: z.literal('blocked') }),
     z.strictObject({
       state: z.literal('unsupported'),
-      reason: z.enum(['notConfigured', 'runtimeUnsupported']),
+      reason: z.enum(['runtimeUnsupported']),
     }),
   ])
   .meta({ id: 'WorkDeliveryCapability' });

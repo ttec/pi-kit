@@ -17,7 +17,7 @@ describe('voice delivery availability', () => {
     const binding = vi.fn();
     const service = new VoiceWorkDelivery(
       {
-        capability: () => ({ state: 'unsupported', reason: 'notConfigured' }),
+        capability: () => ({ state: 'unsupported', reason: 'runtimeUnsupported' }),
         assertAvailable,
       } as unknown as ConstructorParameters<typeof VoiceWorkDelivery>[0],
       { receiveAndQueue } as unknown as ConstructorParameters<typeof VoiceWorkDelivery>[1],

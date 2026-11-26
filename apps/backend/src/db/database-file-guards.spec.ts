@@ -50,7 +50,7 @@ it('starts a fresh database only after all incompatible originals have been safe
       `${DB_FILE}-wal`,
       BG_DB_FILE,
       `${BG_DB_FILE}.encrypted`,
-      'instance-keys/identity.v1.enc',
+      join('instance-keys', 'identity.v1.enc'),
     ];
     for (const name of originalNames) writeFileSync(join(dir, name), `retained original ${name}`);
     writeFileSync(join(dir, 'ui-storage.json'), 'keep settings');

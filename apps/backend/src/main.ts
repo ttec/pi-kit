@@ -7,8 +7,6 @@ import { AppModule } from './app/app.module';
 import { A2aWellKnownController } from './rooms/rooms.controller';
 import { configureJsonBody } from './app/http-body';
 import { loadConfig } from './app/config';
-import { DatabaseBrokenError, DatabaseVersionError } from './db/database.service';
-import { ProfileOwnershipError } from './db/profile-ownership';
 import {
   DatabaseBrokenError,
   DatabaseEncryptionMigrationError,
@@ -57,8 +55,6 @@ void bootstrap().catch((error: unknown) => {
     process.send?.({ type: 'startup-failure', reason: 'database-broken', message: error.message });
   if (error instanceof DatabaseVersionError)
     process.send?.({ type: 'startup-failure', reason: 'database-version', message: error.message });
-  if (error instanceof ProfileOwnershipError)
-    process.send?.({ type: 'startup-failure', reason: error.reason, message: error.message });
   if (error instanceof DatabaseEncryptionMigrationError)
     process.send?.({ type: 'startup-failure', reason: 'database-encrypted', message: error.message });
   if (error instanceof DatabaseResetIncompleteError)

@@ -456,3 +456,24 @@ application run or audible-quality test is claimed. The external Merge Sprint
 Plan edit and untracked Python test caches are excluded from this commit. Local
 Git hooks remain unavailable through Git's shell; scoped checks above are the
 actual evidence, not a claimed successful hook run.
+
+
+## MS2.1 — Ordinary startup ownership
+
+Removed the Voice host's witness/enrollment and `ownsProfile()` readiness gates,
+the continuity DI registration, and the unused Voice profile-ownership module.
+Main DatabaseService already owns the async WAL writer/readers; no remaining
+production caller justified a separate mutex after retirement of strong delivery
+guarantees. Its permanent EXCLUSIVE implementation and desktop/backend ownership
+failure mapping are removed. Authentication, target/workspace access checks,
+thread exclusion, cancellation and upstream host reuse are unchanged.
+
+Focused evidence: four new host runtime/shutdown/access cases passed. A legacy
+profile startup case passed with retained enrollment/continuity rows, untouched
+witness/mutex bytes, normal SQLite locking and a second connection reading the
+WAL database. All twelve main encrypted-original/reset guard cases passed after
+correcting one existing Windows path-separator expectation in the backup fixture.
+Protocol compilation passed after removing the obsolete notConfigured capability
+reason. Main database startup and every migration remain unchanged. Setup command,
+packaging and obsolete witness-only test cleanup are the next bounded MS2 commit;
+this checkpoint still does not establish integrated application readiness.

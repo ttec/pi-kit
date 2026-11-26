@@ -36,7 +36,6 @@ import { VoiceStateRepository } from './voice-state.repository';
 import { VoiceConversationReceiptRepository } from './voice-conversation-receipt.repository';
 import { VoiceSessionReceiptReader } from './voice-session-receipts';
 import { VoiceSessionRepository } from './voice-session.repository';
-import { WorkDeliveryContinuityService } from './work-delivery-continuity.service';
 import { WorkDeliveriesRepository } from './work-deliveries.repository';
 import { VoiceWorkEventsRepository } from './voice-work-events.repository';
 import { RoomPhoneRepository } from './room-phone.repository';
@@ -63,7 +62,6 @@ import { RoomAssistantRepository } from './room-assistant.repository';
     VoiceInputRepository,
     VoiceStateRepository,
     VoiceConversationReceiptRepository,
-    WorkDeliveryContinuityService,
     WorkDeliveriesRepository,
     VoiceWorkEventsRepository,
     { provide: VoiceSessionReceiptReader, useExisting: VoiceConversationReceiptRepository },
@@ -110,7 +108,6 @@ import { RoomAssistantRepository } from './room-assistant.repository';
     VoiceInputRepository,
     VoiceStateRepository,
     VoiceConversationReceiptRepository,
-    WorkDeliveryContinuityService,
     WorkDeliveriesRepository,
     VoiceWorkEventsRepository,
     VoiceSessionReceiptReader,
