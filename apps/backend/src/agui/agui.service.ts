@@ -184,7 +184,7 @@ export class AguiService {
     };
   }
 
-  /** Start one durable intake through the same runner and agent as the composer. */
+  /** Submit one admitted input through the same runner and agent as the composer. */
   async runTrackedWork(work: WorkRuntimeRun): Promise<void> {
     const { intake, signal } = work;
     const { threadId } = intake.threadRef;
@@ -239,7 +239,7 @@ export class AguiService {
             const result = submitted
               ? resultObserver?.result(submitted, () => this.sessions.pendingDialogs(threadId))
               : undefined;
-            if (result) this.publishTrackedWorkResult(result);
+            if (result) void this.publishTrackedWorkResult(result);
           },
         });
       await handoff;
@@ -251,9 +251,9 @@ export class AguiService {
     }
   }
 
-  private publishTrackedWorkResult(result: TrackedWorkResult): void {
+  private async publishTrackedWorkResult(result: TrackedWorkResult): Promise<void> {
     try {
-      this.workEvents.append(result);
+      await this.workEvents.append(result);
     } catch {
       this.logger.error('Unable to retain a tracked work outcome.');
       return;
@@ -289,7 +289,11 @@ export class AguiService {
   }
 
   /** The authenticated caller must recheck the originating lease and assignment through dialog settlement. */
-  async resumeTrackedWork(answer: TrackedWorkAnswer, signal: AbortSignal, assertAccess: () => void): Promise<boolean> {
+  async resumeTrackedWork(
+    answer: TrackedWorkAnswer,
+    signal: AbortSignal,
+    assertAccess: () => void | Promise<void>,
+  ): Promise<boolean> {
     const { requestId, interruptId, value } = answer;
     const threadRef = { ...answer.threadRef };
     const { threadId } = threadRef;
@@ -304,7 +308,8 @@ export class AguiService {
       );
     };
     signal.throwIfAborted();
-    assertAccess();
+    await assertAccess();
+    signal.throwIfAborted();
     if (!isCurrent()) return false;
 
     const runId = randomUUID();
@@ -333,17 +338,17 @@ export class AguiService {
           accept: (agent) =>
             this.runner.withoutTrackedIngress(() => {
               signal.throwIfAborted();
-              assertAccess();
               if (admitted || !isCurrent()) throw new Error('The work question is no longer pending.');
               if (!(agent instanceof PiAgent)) throw new Error('Unexpected work runner agent.');
               const observer = new TrackedWorkResultObserver({ requestId, threadRef, runId }, 0);
               agent.observeSessionEvents((event) => observer.noteSessionEvent(event));
-              agent.guardResume((actualThreadId, actualRunId, id, dialogAnswer) => {
+              agent.guardResume(async (actualThreadId, actualRunId, id, dialogAnswer) => {
                 if (attempted) return false;
                 attempted = true;
                 try {
                   signal.throwIfAborted();
-                  assertAccess();
+                  await assertAccess();
+                  signal.throwIfAborted();
                   if (
                     actualThreadId === threadId &&
                     actualRunId === runId &&
@@ -371,7 +376,7 @@ export class AguiService {
                   if (!answered) return;
                   const pending = this.sessions.pendingDialogs(threadId);
                   const result = observer.result(true, () => pending);
-                  if (result) this.publishTrackedWorkResult(result);
+                  if (result) void this.publishTrackedWorkResult(result);
                 },
               });
               return events;

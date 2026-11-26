@@ -689,3 +689,71 @@ covering async event ordering, live reconnect state, queue/stop and replay. Focu
 production diagnostics now show no thread/worktree/AG-UI integration errors; the
 remaining session errors are missing installed SDK declarations and dependent
 implicit callback types. Log: tmp/merge-integration/ms4-production-types.txt.
+
+
+## MS4.3 — Runner feedback, restart and async peer authority
+
+Completed the bounded backend lifecycle integration. The ordinary runner now
+invokes its admitted-run observer callback after main's awaited beginRun and
+before middleware can emit session events. This repairs real Work result/question
+return: the original request ID and exact Work origin survive through the observer
+and saved journal; journal append completes before notifying Voice consumers.
+Question answers await both initial access and the final authorization at dialog
+settlement. The Voice journal question recheck is awaited and checked against the
+original request, run and target, replacing an actual Promise-truthiness gap.
+
+HistoryPrincipal authorization and peer grant pin/recheck now expose and await
+async storage throughout their direct history, Voice routing and Work delivery
+callers. Bounded peer reads await the existing access and grant checks while
+consuming and publishing responses. No access policy, normal authentication,
+confirmation, sandbox, protection or cancellation check was disabled. The remaining
+admission literal widening was corrected without changing its behavior. C-D/C-L
+wire semantics remain v2; this work introduces no new public schema.
+
+Verification:
+
+- Two integrated completion/question cases passed through actual PiAgentRunner,
+  AguiService.runTrackedWork and async VoiceWorkEventsRepository: notification is
+  absent while journal persistence is blocked; original request/Work target and
+  source Voice chat isolation hold; a saved question resolves to that same origin.
+  Their first failing fixture supplied constructor arguments in the old order;
+  the fixture was corrected before the passing run.
+- One real-storage restart case passed: an interrupted ordinary run is marked
+  aborted, its session file is unchanged, and reconnect executes no agent.
+- All seven PiAgent interrupt cases passed, including a new deferred asynchronous
+  refusal that leaves the question pending and performs no ordinary answer call.
+- Two controlled peer cases passed: replaced request authority is rejected after
+  an awaited device lookup, and a changed peer grant is rejected before history
+  publication. The earlier 2 thread, 3 session and 32 runner passing cases remain
+  valid. Total MS4 evidence is 49 passing cases; no redundant full-suite rerun.
+- Actual integration diff reviewed against main parent 2e78226 and Voice parent
+  7a499209. Main's async event-log flow and stale-run abort path remain; Room and
+  background-agent directories and session-lifecycle.ts have zero diff from main.
+  Their special recovery and Room/protection hooks were retained unchanged.
+- Changed production semantic/syntax check reports zero diagnostics in
+  tmp/merge-integration/ms4-focused-types.txt; formatting, source syntax and
+  whitespace checks passed. Full production diagnostics are retained in
+  ms4-final-types.txt: installed SDK resolution and its dependent callback/model/
+  pi-config typing remain for MS6 environment validation. Three mid-edit async
+  signature diagnostics in that log were corrected and the focused final check
+  verifies their files. No full backend build success is claimed.
+
+Removed duplicate session-file operation implementations and retired queue proof
+fields. Retained ordinary tracked-ingress adapters/result correlation because the
+existing composer/Voice route and question resume use them; they provide no SDK
+execution proof. Saved placement receipts remain necessary to preserve existing
+copy/worktree publication and are not delivery observations. Old rows, files,
+migrations, session formats and user data remain untouched. Ordinary interrupted
+Work does not auto-replay; UI reconnect only reads/replays history. No new recovery,
+queue, search or orchestration framework was added.
+
+MS4 is functionally complete within this backend scope. MS5 should regenerate
+OpenAPI/SDK from this integrated backend and check the existing combined frontend;
+no manual generated edits were made. The installed-SDK queue cases remain the
+recorded MS6 blocker and were not retried. Older broad synchronous Voice fixtures,
+audible audio, full application startup and Windows packaging are still unverified.
+Accepted risks remain best-effort duplicate recognition and lost observations on
+backup restoration; no stronger guarantee was added. The coordinator-owned Merge
+Sprint Plan and existing Python caches remain excluded. Regular local commits use
+the documented hook bypass because the Git shell cannot locate pnpm; explicit
+focused verification is recorded above. No push, release or installed app replacement.

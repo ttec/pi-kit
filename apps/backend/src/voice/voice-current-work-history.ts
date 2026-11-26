@@ -57,11 +57,11 @@ export class VoiceCurrentWorkHistory {
     }
     if (!target) return () => failure('NOT_FOUND', 'Select a work chat to read its history.');
     const { chatRef } = target.chat;
-    let checkPeer: (() => void) | undefined;
+    let checkPeer: (() => Promise<void>) | undefined;
     if (chatRef.instanceId !== source.instanceId) {
       if (!access.relayAllowed) return deny;
       try {
-        checkPeer = this.peers.pinHistoryOwner(chatRef.instanceId);
+        checkPeer = await this.peers.pinHistoryOwner(chatRef.instanceId);
       } catch {
         return deny;
       }
@@ -69,7 +69,7 @@ export class VoiceCurrentWorkHistory {
 
     const checkSelection = async () => {
       checkLease();
-      checkPeer?.();
+      await checkPeer?.();
       const selected = (await this.assignments.current(source))?.chat.chatRef;
       if (selected?.instanceId !== chatRef.instanceId || selected.threadId !== chatRef.threadId)
         throw new HistoryError('ACCESS_DENIED');
@@ -83,9 +83,9 @@ export class VoiceCurrentWorkHistory {
     });
     const principal = {
       signal: access.signal,
-      authorize: () => {
+      authorize: async () => {
         checkLease();
-        checkPeer?.();
+        await checkPeer?.();
         return {
           principalId: 'voice:' + session.sessionId,
           connectionId: JSON.stringify([surfaceId, session.sessionId, session.generation]),

@@ -8,7 +8,9 @@ import { PeerSessions } from './peer-sessions';
 /** An application-owned live authority, never a transport/model parameter. */
 export interface HistoryPrincipal {
   readonly signal?: AbortSignal;
-  authorize(): { principalId: string; connectionId: string; deviceId?: string; relayAllowed: boolean };
+  authorize():
+    | { principalId: string; connectionId: string; deviceId?: string; relayAllowed: boolean }
+    | Promise<{ principalId: string; connectionId: string; deviceId?: string; relayAllowed: boolean }>;
 }
 
 @Injectable()
@@ -22,7 +24,7 @@ export class HistoryAccessService {
     const context = authenticatedRequest(request);
     return {
       signal: context.signal,
-      authorize: () => {
+      authorize: async () => {
         context.assertCurrent();
         const identity = context.identity;
         if (identity.kind === 'owner')
@@ -33,9 +35,10 @@ export class HistoryAccessService {
           };
         if (identity.kind === 'device') {
           const { deviceId, grantHash, gatewayEpoch } = identity.assertion;
-          const current = this.instances
-            .devices()
-            .find((grant) => grant.id === deviceId && grant.cookieHash === grantHash);
+          const current = (await this.instances.devices()).find(
+            (grant) => grant.id === deviceId && grant.cookieHash === grantHash,
+          );
+          context.assertCurrent();
           if (!current) throw new Error('Device grant revoked.');
           return {
             principalId: `device:${deviceId}`,
@@ -45,7 +48,8 @@ export class HistoryAccessService {
           };
         }
         if (identity.kind === 'peer') {
-          const session = this.sessions.authorize(identity.token);
+          const session = await this.sessions.authorize(identity.token);
+          context.assertCurrent();
           if (session.relay && !session.actor) throw new Error('Relay actor unavailable.');
           return {
             principalId: JSON.stringify(['peer', session.peerId, session.relay ? session.actor : null]),

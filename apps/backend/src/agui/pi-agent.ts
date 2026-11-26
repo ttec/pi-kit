@@ -40,7 +40,12 @@ export interface PiAgentWork extends WorkRuntimeRun {
   ended(error?: unknown): void;
 }
 
-type GuardedResume = (threadId: string, runId: string, interruptId: string, answer: DialogAnswer) => boolean;
+type GuardedResume = (
+  threadId: string,
+  runId: string,
+  interruptId: string,
+  answer: DialogAnswer,
+) => boolean | Promise<boolean>;
 
 /** Where a thread's pi session lives; implemented by `ThreadsService` (thread id == session id). */
 export interface ThreadResolver {
@@ -376,7 +381,7 @@ export class PiAgent extends AbstractAgent {
             const interrupt = attach(ctx);
             for (const { id, answer } of answers) {
               if (guardedResume) {
-                if (!guardedResume(threadId, runId, id, answer))
+                if (!(await guardedResume(threadId, runId, id, answer)))
                   return refuse('The work question is no longer pending.');
                 continue;
               }

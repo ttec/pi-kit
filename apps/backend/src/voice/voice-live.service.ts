@@ -1029,9 +1029,17 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
           const question = await this.workEvents?.question(this.workEventAccess(runtime), intent.questionId);
           if (!question || !this.agui)
             return { status: 'unavailable', message: 'This work question is no longer available.' };
-          const assertAccess = () => {
+          const assertAccess = async () => {
             lease.assertCurrent();
-            if (!this.workEvents!.question(this.workEventAccess(runtime), intent.questionId))
+            const current = await this.workEvents!.question(this.workEventAccess(runtime), intent.questionId);
+            lease.assertCurrent();
+            if (
+              !current ||
+              current.requestId !== question.requestId ||
+              current.runId !== question.runId ||
+              current.threadRef.instanceId !== question.threadRef.instanceId ||
+              current.threadRef.threadId !== question.threadRef.threadId
+            )
               throw new VoiceWriteRejected('stale');
           };
           const answered = await this.agui.resumeTrackedWork(
@@ -1925,7 +1933,7 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
     const stop = new AbortController();
     const unlisten = this.subscribeRevocation(runtime, () => stop.abort());
     const { session, surfaceId } = runtime.authority;
-    let assertPeer: (() => void) | undefined;
+    let assertPeer: (() => Promise<void>) | undefined;
     try {
       if (
         includeArchived &&
@@ -1941,15 +1949,15 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
         includeArchivedWork: includeArchived,
         allowRemote: true,
         assertCurrent,
-        remote: (owner, request) => {
-          assertPeer = this.routingPeer.pinOwner(owner);
+        remote: async (owner, request) => {
+          assertPeer = await this.routingPeer.pinOwner(owner);
           // Leave time for the correlated failure to reach the profile's five-second deadline.
           return this.routingPeer.read(
             owner,
             VoiceRoutingPeerCallSchema.parse(request),
             async () => {
               await assertCurrent();
-              assertPeer?.();
+              await assertPeer?.();
             },
             stop.signal,
             3500,
@@ -1960,7 +1968,7 @@ export class VoiceLiveService implements OnModuleInit, OnModuleDestroy {
       return async () => {
         await assertCurrent();
         try {
-          assertPeer?.();
+          await assertPeer?.();
         } catch {
           return failure('ACCESS_DENIED');
         }

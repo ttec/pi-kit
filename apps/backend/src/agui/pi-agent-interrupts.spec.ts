@@ -47,6 +47,32 @@ function world() {
 }
 
 describe('pi AG-UI interrupts', () => {
+  it('awaits asynchronous Voice answer authorization and leaves a refused question pending', async () => {
+    const w = world();
+    const waiting = w.ui.input('Continue?');
+    const [dialog] = w.ui.list();
+    w.ui.markReported([dialog.id]);
+    let decide!: (allowed: boolean) => void;
+    const guard = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          decide = resolve;
+        }),
+    );
+    w.agent.guardResume(guard);
+    const running = w.run([{ interruptId: dialog.id, status: 'resolved', payload: { value: 'yes' } }]);
+    await vi.waitFor(() => expect(guard).toHaveBeenCalledOnce());
+    expect(w.answerDialog).not.toHaveBeenCalled();
+    expect(w.ui.size).toBe(1);
+    decide(false);
+    const events = await running;
+    expect(w.answerDialog).not.toHaveBeenCalled();
+    expect(events.at(-1)).toMatchObject({ type: EventType.RUN_FINISHED, outcome: { type: 'interrupt' } });
+    expect(w.ui.size).toBe(1);
+    w.ui.cancelAll();
+    await waiting;
+  });
+
   it('advertises standard interrupt capability and resumes a model-callable question', async () => {
     const w = world();
     const capabilities = await w.agent.getCapabilities();

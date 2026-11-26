@@ -44,13 +44,17 @@ export class WorkPeerDelivery {
     private readonly delivery: WorkDeliveryService,
   ) {}
 
-  pin(peerId: string): () => void {
+  pin(peerId: string): Promise<() => Promise<void>> {
     return this.proxy.pinHistoryOwner(peerId);
   }
 
-  async requireCapability(peerId: string, assertCurrent: () => void, signal?: AbortSignal): Promise<void> {
+  async requireCapability(
+    peerId: string,
+    assertCurrent: () => void | Promise<void>,
+    signal?: AbortSignal,
+  ): Promise<void> {
     const response = await this.proxy.workDeliveryIdentity(peerId, assertCurrent, signal);
-    assertCurrent();
+    await assertCurrent();
     if (response.status === 401 || response.status === 403)
       throw new ForbiddenException('The paired owner denied access.');
     const identity = WorkDeliveryEnvironmentSchema.safeParse(response.value);
@@ -68,10 +72,15 @@ export class WorkPeerDelivery {
       throw new ServiceUnavailableException('The paired owner has no verified delivery capability.');
   }
 
-  async call(peerId: string, command: WorkDeliveryPeerCommand, assertCurrent: () => void, signal?: AbortSignal) {
-    const peer = this.sessions.active(peerId);
+  async call(
+    peerId: string,
+    command: WorkDeliveryPeerCommand,
+    assertCurrent: () => void | Promise<void>,
+    signal?: AbortSignal,
+  ) {
+    const peer = await this.sessions.active(peerId);
     const bootId = await this.sessions.recipientBootId(peerId);
-    assertCurrent();
+    await assertCurrent();
     const callId = randomUUID();
     const deadline = Date.now() + proofLifetime;
     const proof = await this.proofs.sign({
@@ -83,7 +92,7 @@ export class WorkPeerDelivery {
       binding: binding(callId, deadline, command),
       relay: false,
     });
-    assertCurrent();
+    await assertCurrent();
     const request = WorkDeliveryPeerRequestSchema.parse({ v: 2, callId, deadline, command, proof });
     const response = await this.proxy.workDelivery(peerId, request, assertCurrent, signal);
     if (response.status === 401 || response.status === 403)
@@ -106,8 +115,8 @@ export class WorkPeerDelivery {
     const context = authenticatedRequest(request);
     if (context.identity.kind !== 'peer') throw new ForbiddenException('A reciprocal instance connection is required.');
     const { token } = context.identity;
-    const peerSession = this.sessions.authorize(token);
-    const peer = this.sessions.active(peerSession.peerId);
+    const peerSession = await this.sessions.authorize(token);
+    const peer = await this.sessions.active(peerSession.peerId);
     if (peerSession.relay) throw new ForbiddenException('A relayed device cannot authorize host work.');
     const { callId, deadline, command, proof } = body;
     const verified = await this.proofs.verify(
@@ -120,16 +129,17 @@ export class WorkPeerDelivery {
     );
     if (verified.relay !== false || verified.pairId !== peer.pairId)
       throw new ForbiddenException('The work proof does not match this pairing.');
-    const assertCurrent = () => {
+    const assertCurrent = async () => {
       context.assertCurrent();
       const now = Date.now();
       if (now >= deadline || deadline > now + proofLifetime + 5000)
         throw new ForbiddenException('The work proof has expired.');
-      const current = this.sessions.authorize(token);
+      const current = await this.sessions.authorize(token);
+      context.assertCurrent();
       if (current.relay || current.pairId !== peer.pairId || current.revision !== peer.revision)
         throw new ForbiddenException('The work pairing changed.');
     };
-    assertCurrent();
+    await assertCurrent();
     this.consumeProof(peerSession.peerId, callId, deadline);
     const base = { v: 2 as const, callId, owner: this.instances.instanceId };
     if (command.op === 'capability')
@@ -143,7 +153,7 @@ export class WorkPeerDelivery {
     const actor = workHash(workJson(['pi-kit:work-peer-actor:v2', peerSession.peerId, command.actor]));
     const { requestId, threadRef } = command;
     const assertAccess: WorkGuard<ReceiverScope> = async (scope) => {
-      assertCurrent();
+      await assertCurrent();
       if (
         scope.actor !== actor ||
         scope.requestId !== requestId ||
@@ -151,7 +161,7 @@ export class WorkPeerDelivery {
         !(await this.host.ownsWorkTarget(threadRef))
       )
         throw new ForbiddenException('The work target changed.');
-      return true;
+      return true as const;
     };
     if (command.op === 'status')
       return {

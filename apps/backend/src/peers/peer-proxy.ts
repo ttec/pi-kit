@@ -287,8 +287,8 @@ export class PeerProxy {
     }
   }
   /** Keep the same directional owner grant through a delayed history publication. */
-  pinHistoryOwner(peerId: string): () => void {
-    const target = this.peers.target(peerId);
+  async pinHistoryOwner(peerId: string): Promise<() => Promise<void>> {
+    const target = await this.peers.target(peerId);
     return () => this.assertTarget(target);
   }
 
@@ -298,7 +298,7 @@ export class PeerProxy {
     deviceId: string | undefined,
     operation: 'capabilities' | 'read' | 'search' | 'tool-output',
     value: unknown,
-    assertCurrent: () => void,
+    assertCurrent: () => void | Promise<void>,
     signal?: AbortSignal,
   ): Promise<{ status: number; value: unknown }> {
     return this.boundedJson(
@@ -317,7 +317,7 @@ export class PeerProxy {
     peerId: string,
     operation: 'peer-capabilities' | 'peer-read',
     value: unknown,
-    assertCurrent: () => void,
+    assertCurrent: () => void | Promise<void>,
     signal: AbortSignal,
   ): Promise<{ status: number; value: unknown }> {
     return this.boundedJson(
@@ -332,7 +332,7 @@ export class PeerProxy {
     );
   }
 
-  workDeliveryIdentity(peerId: string, assertCurrent: () => void, signal?: AbortSignal) {
+  workDeliveryIdentity(peerId: string, assertCurrent: () => void | Promise<void>, signal?: AbortSignal) {
     return this.boundedJson(
       'GET',
       '/api/instance',
@@ -348,7 +348,7 @@ export class PeerProxy {
   workDelivery(
     peerId: string,
     value: WorkDeliveryPeerRequest,
-    assertCurrent: () => void,
+    assertCurrent: () => void | Promise<void>,
     signal?: AbortSignal,
   ): Promise<{ status: number; value: unknown }> {
     return this.boundedJson(
@@ -371,13 +371,13 @@ export class PeerProxy {
     peerId: string,
     deviceId: string | undefined,
     value: unknown,
-    assertCurrent: () => void,
+    assertCurrent: () => void | Promise<void>,
     signal?: AbortSignal,
     replayable = true,
   ): Promise<{ status: number; value: unknown }> {
     PeerProxy.checked(path, method);
-    assertCurrent();
-    const peer = this.peers.target(peerId, deviceId);
+    await assertCurrent();
+    const peer = await this.peers.target(peerId, deviceId);
     const controller = new AbortController();
     const untrack = this.peers.track(peerId, () => controller.abort());
     let response: IncomingMessage | undefined;
@@ -390,20 +390,20 @@ export class PeerProxy {
         replayable,
         signal: signal ? AbortSignal.any([signal, controller.signal]) : controller.signal,
       });
-      assertCurrent();
-      this.assertTarget(peer, deviceId);
+      await assertCurrent();
+      await this.assertTarget(peer, deviceId);
       const buffers: Buffer[] = [];
       let bytes = 0;
       for await (const part of response) {
-        assertCurrent();
-        this.assertTarget(peer, deviceId);
+        await assertCurrent();
+        await this.assertTarget(peer, deviceId);
         const buffer = Buffer.from(part as Uint8Array);
         bytes += buffer.length;
         if (bytes > limit) throw new ServiceUnavailableException('Peer reply exceeds its limit.');
         buffers.push(buffer);
       }
-      assertCurrent();
-      this.assertTarget(peer, deviceId);
+      await assertCurrent();
+      await this.assertTarget(peer, deviceId);
       const status = response.statusCode ?? 502;
       if (status !== 200) return { status, value: undefined };
       if (!/^application\/(?:json|[^;\s]+\+json)(?:;|$)/i.test(String(response.headers['content-type'])))

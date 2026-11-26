@@ -11,14 +11,14 @@ if (VOICE_ROUTING_PEER_CONTRACTS.length !== 1) throw new Error('The work routing
 export class VoiceRoutingPeer {
   constructor(private readonly peers: PeerProxy) {}
 
-  pinOwner(owner: string): () => void {
+  pinOwner(owner: string): Promise<() => Promise<void>> {
     return this.peers.pinHistoryOwner(owner);
   }
 
   async read(
     owner: string,
     call: z.infer<typeof VoiceRoutingPeerCallSchema>,
-    current: () => void,
+    current: () => void | Promise<void>,
     signal: AbortSignal,
     timeoutMs = 5000,
   ) {

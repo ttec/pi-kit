@@ -81,7 +81,9 @@ export class VoiceWorkDelivery implements OnModuleDestroy {
       if (!(await this.host.ownsWorkTarget(threadRef))) return undefined;
     } else {
       try {
-        this.peers.pin(instanceId)();
+        await (
+          await this.peers.pin(instanceId)
+        )();
       } catch {
         return undefined;
       }
@@ -242,12 +244,12 @@ export class VoiceWorkDelivery implements OnModuleDestroy {
     access: ReceiptAccess,
     requestId: string,
     threadRef: ThreadRef,
-    extra?: () => void,
+    extra?: () => void | Promise<void>,
   ): WorkGuard<ReceiverScope> {
     const retained = this.retainedGuard(access, requestId);
     return async (scope) => {
       await retained(scope);
-      extra?.();
+      await extra?.();
       if (!sameWorkTarget(threadRef, scope.threadRef)) throw new ForbiddenException();
       access.assertCurrent();
       return true as const;
@@ -267,11 +269,11 @@ export class VoiceWorkDelivery implements OnModuleDestroy {
       options: { delivery },
     } = intake;
     const owner = threadRef.instanceId;
-    const pinned = this.peers.pin(owner);
+    const pinned = await this.peers.pin(owner);
     const preflight = async () => {
       access.assertCurrent();
       await assertSelected();
-      pinned();
+      await pinned();
     };
     const signal = AbortSignal.any([access.signal, this.shutdown.signal, AbortSignal.timeout(6000)]);
     await this.peers.requireCapability(owner, preflight, signal);
@@ -302,12 +304,12 @@ export class VoiceWorkDelivery implements OnModuleDestroy {
   private async dispatchRemote(
     owner: string,
     command: { requestId: string; threadRef: ThreadRef; text: string; delivery: 'steer' | 'followUp'; actor: string },
-    pinned: () => void,
+    pinned: () => void | Promise<void>,
   ): Promise<DeliveryResult | undefined> {
     try {
-      const current = () => {
+      const current = async () => {
         this.shutdown.signal.throwIfAborted();
-        pinned();
+        await pinned();
       };
       const result = await this.peers.call(
         owner,
@@ -321,7 +323,7 @@ export class VoiceWorkDelivery implements OnModuleDestroy {
         !sameWorkTarget(result.delivery.threadRef, command.threadRef)
       )
         return undefined;
-      current();
+      await current();
       return this.delivery.observeSender(result.delivery);
     } catch {
       return undefined;
@@ -339,10 +341,10 @@ export class VoiceWorkDelivery implements OnModuleDestroy {
         this.targetGuard(access, requestId, threadRef),
       );
     }
-    const pinned = this.peers.pin(threadRef.instanceId);
-    const current = () => {
+    const pinned = await this.peers.pin(threadRef.instanceId);
+    const current = async () => {
       access.assertCurrent();
-      pinned();
+      await pinned();
     };
     const signal = AbortSignal.any([access.signal, this.shutdown.signal, AbortSignal.timeout(6000)]);
     try {
@@ -358,7 +360,7 @@ export class VoiceWorkDelivery implements OnModuleDestroy {
       current,
       signal,
     );
-    current();
+    await current();
     if (
       reply.op !== 'status' ||
       !reply.status.found ||

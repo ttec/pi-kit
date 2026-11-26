@@ -29,7 +29,7 @@ export class WorkDeliveryHost implements OnApplicationBootstrap, OnModuleDestroy
       await this.delivery.recover();
       this.phase = {
         state: 'ready',
-        version: deliveryContract.version,
+        version: 2,
         sha256: deliveryContract.sha256,
         operations: ['run', 'status', 'resend', 'peer', 'voice', 'proposal'],
       };

@@ -57,9 +57,9 @@ export class VoiceHistoryReaderService {
   }
 
   private async authorize(principal: HistoryPrincipal, ref: ChatRef) {
-    let actor: ReturnType<HistoryPrincipal['authorize']>;
+    let actor: Awaited<ReturnType<HistoryPrincipal['authorize']>>;
     try {
-      actor = principal.authorize();
+      actor = await principal.authorize();
     } catch {
       throw new HistoryError('ACCESS_DENIED');
     }

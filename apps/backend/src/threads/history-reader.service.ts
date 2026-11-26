@@ -84,8 +84,8 @@ export class HistoryReaderService {
     return this.reply(
       GetChatCapabilitiesReplySchema,
       call.callId,
-      () => {
-        this.current(principal);
+      async () => {
+        await this.current(principal);
         return {
           ownerInstanceId: this.instances.instanceId,
           contracts,
@@ -93,8 +93,8 @@ export class HistoryReaderService {
           historySources: voice ? ['work', 'voice'] : ['work'],
         } satisfies VoiceCapabilities;
       },
-      () => {
-        this.current(principal);
+      async () => {
+        await this.current(principal);
       },
     );
   }
@@ -146,9 +146,9 @@ export class HistoryReaderService {
     await this.access(principal).authorize(chatRef);
   }
 
-  private current(principal: HistoryPrincipal) {
+  private async current(principal: HistoryPrincipal) {
     try {
-      return principal.authorize();
+      return await principal.authorize();
     } catch {
       throw new HistoryError('ACCESS_DENIED');
     }
@@ -157,7 +157,7 @@ export class HistoryReaderService {
   private access(principal: HistoryPrincipal, source?: AdditionalHistorySource): HistoryAccess {
     return {
       authorize: async (chatRef) => {
-        const actor = this.current(principal);
+        const actor = await this.current(principal);
         if (chatRef.instanceId !== this.instances.instanceId) throw new HistoryError('ACCESS_DENIED');
         if (chatRef.type === 'voice' && source) return source.authorize(principal, chatRef);
         if (chatRef.type !== 'work') throw new HistoryError('WRONG_CHAT_TYPE');
@@ -188,15 +188,15 @@ export class HistoryReaderService {
         schema,
         call.callId,
         () => local(this.access(principal, source)),
-        () => {
-          this.access(principal, source).authorize(call.params.chatRef);
+        async () => {
+          await this.access(principal, source).authorize(call.params.chatRef);
         },
       );
     try {
-      const actor = this.current(principal);
+      const actor = await this.current(principal);
       if (!actor.relayAllowed) throw new HistoryError('ACCESS_DENIED');
-      const assertCurrent = () => {
-        const current = this.current(principal);
+      const assertCurrent = async () => {
+        const current = await this.current(principal);
         if (
           current.principalId !== actor.principalId ||
           current.connectionId !== actor.connectionId ||

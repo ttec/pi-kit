@@ -75,7 +75,10 @@ export class WorkDeliveriesRepository {
             (authority.sender && existing.sender_json !== workJson(authority.sender))
           )
             throw new WorkDeliveryRejected('ID_CONFLICT');
-          return { kind: 'observed', delivery: DeliveryResultSchema.parse(JSON.parse(existing.observation_json)) };
+          return {
+            kind: 'observed' as const,
+            delivery: DeliveryResultSchema.parse(JSON.parse(existing.observation_json)),
+          };
         }
         // A v1 binding is historical; absence from the new table must never silently replay it.
         const legacy = await this.database.db
@@ -104,7 +107,7 @@ export class WorkDeliveriesRepository {
             authority.sender ? workJson(authority.sender) : null,
             workJson(delivery),
           );
-        return { kind: 'accepted', delivery };
+        return { kind: 'accepted' as const, delivery };
       })
       .immediate();
   }

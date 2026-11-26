@@ -447,6 +447,7 @@ export class PiAgentRunner extends AgentRunner implements OnModuleInit, OnModule
         return;
       }
       try {
+        onRunStarted?.();
         const upstream = runWithMiddleware(agent, input);
         active.upstream = upstream.subscribe({
           next: (event) => {

@@ -130,11 +130,11 @@ export class VoiceRoutingController {
   @ApiOperation({ summary: 'Read the routing operations available to an authenticated paired instance' })
   @Responds(GetChatCapabilitiesReplySchema)
   @Fails({ 401: 'An authenticated peer is required.' })
-  capabilities(
+  async capabilities(
     @Req() request: Request,
     @Body({ schema: GetChatCapabilitiesCallSchema }) body: z.infer<typeof GetChatCapabilitiesCallSchema>,
   ) {
-    this.peerContext(request).assertCurrent();
+    await (await this.peerContext(request)).assertCurrent();
     return GetChatCapabilitiesReplySchema.parse({
       v: 1,
       callId: body.callId,
@@ -159,7 +159,7 @@ export class VoiceRoutingController {
     @Req() request: Request,
     @Body({ schema: VoiceRoutingPeerCallSchema }) call: z.infer<typeof VoiceRoutingPeerCallSchema>,
   ) {
-    const context = this.peerContext(request);
+    const context = await this.peerContext(request);
     if (
       (call.op === 'findChats' && call.params.type !== 'work') ||
       (call.op === 'getChatStatus' && call.params.chatRef.type !== 'work')
@@ -172,9 +172,9 @@ export class VoiceRoutingController {
     const authority = authenticatedRequest(request);
     if (authority.identity.kind !== 'owner') throw new UnauthorizedException();
     const principal = this.access.forRequest(request);
-    const actor = principal.authorize();
+    const actor = await principal.authorize();
     const assertCurrent = async () => {
-      const current = principal.authorize();
+      const current = await principal.authorize();
       if (current.principalId !== actor.principalId || current.connectionId !== actor.connectionId)
         throw new ForbiddenException('The owner connection changed.');
       const chat = await this.chats.get(source);
@@ -192,15 +192,15 @@ export class VoiceRoutingController {
     };
   }
 
-  private peerContext(request: Request): WorkRoutingContext {
+  private async peerContext(request: Request): Promise<WorkRoutingContext> {
     if (authenticatedRequest(request).identity.kind !== 'peer') throw new UnauthorizedException();
     const principal = this.access.forRequest(request);
-    const actor = principal.authorize();
+    const actor = await principal.authorize();
     return {
       ...actor,
       allowRemote: false,
-      assertCurrent: () => {
-        const current = principal.authorize();
+      assertCurrent: async () => {
+        const current = await principal.authorize();
         if (current.principalId !== actor.principalId || current.connectionId !== actor.connectionId)
           throw new ForbiddenException('The peer connection changed.');
       },

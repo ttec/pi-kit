@@ -169,13 +169,13 @@ export class WorkDeliveryController {
     if (requestContext.identity.kind === 'unverified')
       throw new ForbiddenException('This work delivery endpoint requires authenticated workbench access.');
     const principal = this.access.forRequest(request);
-    const { principalId } = principal.authorize();
+    const { principalId } = await principal.authorize();
     if (!(await this.host.ownsTarget(target))) throw new NotFoundException('The work chat is unavailable.');
     const actor = createHash('sha256')
       .update('pi-kit:work-actor:v1\n' + principalId)
       .digest('hex');
     const assertAccess: WorkGuard<ReceiverScope> = async (scope) => {
-      const current = principal.authorize();
+      const current = await principal.authorize();
       if (
         current.principalId !== principalId ||
         scope.actor !== actor ||
@@ -184,7 +184,7 @@ export class WorkDeliveryController {
         !(await this.host.ownsTarget(target))
       )
         throw new ForbiddenException('The work chat access changed.');
-      return true;
+      return true as const;
     };
     return { actor, signal: requestContext.signal, assertAccess };
   }
