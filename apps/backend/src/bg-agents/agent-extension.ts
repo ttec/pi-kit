@@ -13,6 +13,7 @@ import {
 import { createBashTool, createEditTool, createReadTool, createWriteTool } from '@earendil-works/pi-durable/tools';
 import { arr, lit, obj, opt, str, union } from '@earendil-works/pi-schema';
 import type { ProtectionBinding } from '../db/thread-protection.repository';
+import { ReadOnlyTools } from '../pi/read-only-tools';
 import type { AgentPermission } from './bg-agents.repository';
 import { type CleanupIntent, cleanupIntent, type Holds } from './process-job';
 import { answerLine, type AskInput, isOpen, newQuestion, type QuestionRecord } from './questions';
@@ -66,8 +67,8 @@ export const AGENT_EXTENSION = 'pikit.agent';
 export interface AgentHost {
   holds: Holds;
   cleanup: {
-    begin(agentId: string, intent: CleanupIntent): void;
-    end(agentId: string, callId: string): void;
+    begin(agentId: string, intent: CleanupIntent): Promise<void>;
+    end(agentId: string, callId: string): Promise<void>;
   };
   /** Delivers the agent's report to its thread's main agent; `reportId` makes a retry after a crash find the same report. */
   report(agentId: string, reportId: string, text: string): Promise<void>;
@@ -85,12 +86,12 @@ export interface AgentHost {
   /** The user answered "Allow all": the agent is `edit` from now on, so nothing of its own folder is asked about again. */
   allowAll(agentId: string): Promise<void>;
   /** A tool call is about to run in the agent's folder: the Changes baseline and the coordination lease take it from here. */
-  toolStarting(agentId: string, call: Pick<ToolHookCall, 'name' | 'arguments'>): void;
+  toolStarting(agentId: string, call: Pick<ToolHookCall, 'name' | 'arguments'>): Promise<void>;
   /** Records usage and the turn count before every model request. */
   beforeRequest(agentId: string): Promise<void>;
   /** `agent_send` between agents of one thread; `agent_list` of the same thread. */
   sendFrom(fromId: string, toId: string, text: string, mode: 'steer' | 'followUp', requestId: string): Promise<void>;
-  listFor(agentId: string): { agentId: string; name: string; role: string; status: string }[];
+  listFor(agentId: string): Promise<{ agentId: string; name: string; role: string; status: string }[]>;
 }
 
 /** How a message from another agent is shown to the recipient: data from a named agent, never a user's instruction. */
@@ -98,10 +99,6 @@ export const AGENT_MESSAGE = /^Message from agent "([^"]+)" \(agent (\d+)\): /;
 export const agentMessage = (from: { id: string; name: string }, text: string): string =>
   `Message from agent "${from.name}" (agent ${from.id}): ${text}`;
 
-/** Commands a read-only agent may run: one program from this list (the readers, the test and lint runners), no redirection, no second command. */
-const READ_ONLY_COMMANDS =
-  /^\s*(ls|cat|head|tail|wc|grep|rg|find|tree|pwd|echo|node --test|npm test|npm run (test|lint|check|typecheck)|pnpm (test|lint|check|typecheck)|pnpm run (test|lint|check|typecheck)|pnpm exec (vitest|jest|tsc|eslint|nx (test|lint))|npx (vitest|jest|tsc|eslint)|vitest|jest|tsc|eslint|pytest|python -m pytest|cargo (test|check|clippy)|go (test|vet)|git (status|diff|log|show|branch|ls-files|blame))(\s|$)/;
-const SHELL_OPERATORS = /[|;&>`]|\$\(/;
 /** The answers to a blocked action: this call, every call from now on (the agent becomes `edit`), or not this one. */
 export const BLOCK_CHOICES = ['Allow once', 'Allow all', 'Deny'];
 
@@ -115,7 +112,7 @@ export function permissionBlock(
     return `This agent is read-only: ${call.name} is not allowed. Report what you would change instead.`;
   if (call.name === 'bash') {
     const command = String((call.arguments as { command?: unknown } | undefined)?.command ?? '');
-    if (!READ_ONLY_COMMANDS.test(command) || SHELL_OPERATORS.test(command))
+    if (!ReadOnlyTools.commandAllowed(command))
       return 'This agent is read-only: only commands that read (ls, cat, grep, git status, node --test and the like) are allowed, without redirection.';
   }
   return undefined;
@@ -232,7 +229,7 @@ export function createAgentExtension(host: AgentHost): Extension {
         description: 'The other background agents of your thread, with their ids, roles and status.',
         parameters: obj({}, { open: true }),
         execute: async (_args, api) => ({
-          output: [{ type: 'text', text: JSON.stringify(host.listFor(String(api.conversationId))) }],
+          output: [{ type: 'text', text: JSON.stringify(await host.listFor(String(api.conversationId))) }],
           details: {},
         }),
       }),
@@ -285,13 +282,13 @@ export function createAgentExtension(host: AgentHost): Extension {
             if (answer === 'Allow all') await host.allowAll(id);
             else if (answer !== 'Allow once') return { block: `${block} The user did not allow it.` };
           }
-          host.toolStarting(id, call);
+          await host.toolStarting(id, call);
           if (call.name === 'bash')
-            host.cleanup.begin(id, cleanupIntent(call.id, call.arguments as Record<string, unknown>));
+            await host.cleanup.begin(id, cleanupIntent(call.id, call.arguments as Record<string, unknown>));
           return undefined;
         },
-        afterTool: (call, _result, api) => {
-          if (call.name === 'bash') host.cleanup.end(String(api.conversationId), call.id);
+        afterTool: async (call, _result, api) => {
+          if (call.name === 'bash') await host.cleanup.end(String(api.conversationId), call.id);
           return undefined;
         },
       }),

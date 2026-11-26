@@ -1,5 +1,9 @@
 # Voice contract artifacts
 
+The Merge Sprint successor delivery boundary and coordinated cleanup are frozen in
+[Delivery Simplification Contract.md](Delivery%20Simplification%20Contract.md).
+MS0 leaves live v1 schemas and hashes unchanged until their consumers switch together.
+
 The published contracts cover **C-0** shared foundations, **C-H** bounded history, **C-P** voice plugin configuration, and **C-L** live session lifecycle. The source of truth is the Zod schema in `libs/shared/protocol/src`; the files in `v1/` are generated and must not be edited by hand. This package adds no HTTP route, reader, permission, provider session or audio transport.
 
 `voice-contracts.ts` registers the owned boundaries. Each schema has an input and output JSON Schema (2020-12). The distinction matters for query defaults and normalization. Existing project and thread reference schemas are reused; history uses a byte-bounded extension of the existing thread reference. Labels, local filesystem paths and URLs are not history routing arguments.

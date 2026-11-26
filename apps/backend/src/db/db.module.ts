@@ -1,9 +1,7 @@
+import { RoomParticipantsRepository } from './room-participants.repository';
 import { Module } from '@nestjs/common';
-import type { SecretStore } from '@pi-kit/secret-store';
 import type { BackendConfig } from '../app/config';
 import { CONFIG } from '../app/config.token';
-import { SECRET_STORE } from '../secrets/tokens';
-import { encryptionEnabled } from '../secrets/security-config';
 import { AttendantRepository } from './attendant.repository';
 import { ChangesRepository } from './changes.repository';
 import { DatabaseService } from './database.service';
@@ -23,6 +21,11 @@ import { SkillUsesRepository } from './skill-uses.repository';
 import { MaintenanceRepository } from './maintenance.repository';
 import { TerminalReplayRepository } from './terminal-replay.repository';
 import { ThreadProtectionRepository } from './thread-protection.repository';
+import { RoomsRepository } from './rooms.repository';
+import { RoomPlaybooksRepository } from './room-playbooks.repository';
+import { RoomRunsRepository } from './room-runs.repository';
+import { A2aTasksRepository } from './a2a-tasks.repository';
+import { A2aAgentsRepository } from './a2a-agents.repository';
 import { ThreadsRepository } from './threads.repository';
 import { VoiceChatsRepository } from './voice-chats.repository';
 import { PluginConfigRepository } from './plugin-config.repository';
@@ -36,18 +39,19 @@ import { VoiceSessionRepository } from './voice-session.repository';
 import { WorkDeliveryContinuityService } from './work-delivery-continuity.service';
 import { WorkDeliveriesRepository } from './work-deliveries.repository';
 import { VoiceWorkEventsRepository } from './voice-work-events.repository';
+import { RoomPhoneRepository } from './room-phone.repository';
+import { RoomAssistantRepository } from './room-assistant.repository';
 
 /**
- * The database: `DatabaseService`, opened from the config and the secret store, the repositories that each own a
+ * The database: `DatabaseService`, opened from the config, the repositories that each own a
  * table or two, and the redaction that runs before text is kept. Every module that touches a table imports it.
  */
 @Module({
   providers: [
     {
       provide: DatabaseService,
-      inject: [CONFIG, SECRET_STORE],
-      useFactory: (config: BackendConfig, store: SecretStore) =>
-        DatabaseService.createOwned(config, store, (dataDir) => encryptionEnabled(dataDir, store)),
+      inject: [CONFIG],
+      useFactory: (config: BackendConfig) => DatabaseService.create(config),
     },
     ThreadsRepository,
     HistoryMetadataRepository,
@@ -86,6 +90,14 @@ import { VoiceWorkEventsRepository } from './voice-work-events.repository';
     AgentSpansRepository,
     MaintenanceRepository,
     ThreadProtectionRepository,
+    RoomsRepository,
+    RoomPlaybooksRepository,
+    RoomRunsRepository,
+    A2aTasksRepository,
+    A2aAgentsRepository,
+    RoomPhoneRepository,
+    RoomAssistantRepository,
+    RoomParticipantsRepository,
   ],
   exports: [
     DatabaseService,
@@ -119,6 +131,14 @@ import { VoiceWorkEventsRepository } from './voice-work-events.repository';
     SignalsRepository,
     AgentSpansRepository,
     ThreadProtectionRepository,
+    RoomsRepository,
+    RoomPlaybooksRepository,
+    RoomRunsRepository,
+    A2aTasksRepository,
+    A2aAgentsRepository,
+    RoomPhoneRepository,
+    RoomAssistantRepository,
+    RoomParticipantsRepository,
   ],
 })
 export class DbModule {}

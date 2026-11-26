@@ -1,0 +1,98 @@
+diff --git a/dist/index.d.ts b/dist/index.d.ts
+--- a/dist/index.d.ts
++++ b/dist/index.d.ts
+@@ -71,6 +71,9 @@
+ }
+ /** Configuration for the Baileys adapter */
+ interface BaileysAdapterConfig {
++    onConnectionUpdate?: (update: {connection?: string; loggedOut: boolean}) => void;
++    onDelivery?: (update: {id:string; threadId:string; status:number}) => Promise<void>;
++    onMessageBatch?: (batch: {type:string; groups:number; ownGroups:number}) => void;
+     /**
+      * Adapter identity used by Chat SDK serialization and thread ID prefixes.
+      *
+@@ -230,6 +233,8 @@
+      * ```
+      */
+     connect(): Promise<void>;
++    sendText(threadId:string,text:string,messageId:string,quote?:{id:string;sender:string;text:string}):Promise<RawMessage<WAMessage>>;
++    fetchMedia(raw:WAMessage,maxBytes:number):Promise<Uint8Array>;
+     /** Disconnect from WhatsApp and clean up the socket. */
+     disconnect(): Promise<void>;
+     private _createSocket;
+@@ -310,6 +315,7 @@
+      * });
+      * ```
+      */
++    reply(threadId:string,messageId:string,content:AdapterPostableMessage):Promise<RawMessage<WAMessage>>;
+     reply(message: Message<WAMessage>, content: AdapterPostableMessage): Promise<RawMessage<WAMessage>>;
+     /**
+      * Mark one or more messages as read, sending read receipts to the sender.
+diff --git a/dist/index.js b/dist/index.js
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -187,6 +187,7 @@
+       }
+       if (events["connection.update"]) {
+         const { connection, lastDisconnect, qr } = events["connection.update"];
++        this._config.onConnectionUpdate?.({connection, loggedOut: lastDisconnect?.error?.output?.statusCode === DisconnectReason.loggedOut});
+         if (qr && this._config.onQR) {
+           await this._config.onQR(qr);
+         }
+@@ -213,8 +214,16 @@
+           }
+         }
+       }
++      if (events["messages.update"] && this._config.onDelivery) {
++        for (const {key,update} of events["messages.update"]) {
++          if (key.id && key.remoteJid && typeof update.status === "number")
++            await this._config.onDelivery({id:key.id,threadId:this.encodeThreadId({jid:key.remoteJid}),status:update.status});
++        }
++      }
+       if (events["messages.upsert"] && this._chat) {
+         const { messages, type } = events["messages.upsert"];
++        const groups = messages.filter(msg => isJidGroup(msg.key.remoteJid ?? ""));
++        this._config.onMessageBatch?.({type, groups: groups.length, ownGroups: groups.filter(msg => msg.key.fromMe).length});
+         if (type !== "notify") return;
+         for (const msg of messages) {
+           if (!msg.message) continue;
+@@ -333,6 +342,24 @@
+   // ---------------------------------------------------------------------------
+   // Sending messages
+   // ---------------------------------------------------------------------------
++  async sendText(threadId, text, messageId, quote) {
++    const {jid}=this.decodeThreadId(threadId);
++    const quoted=quote ? {key:{id:quote.id,remoteJid:jid,participant:quote.sender,fromMe:false},message:{conversation:quote.text}} : undefined;
++    return this._sendPostable(jid,text,threadId,{messageId,...(quoted?{quoted}:{})});
++  }
++  async fetchMedia(raw,maxBytes) {
++    const socket=this._requireSocket();
++    const stream=await downloadMediaMessage(raw,"stream",{}, {logger:this._config.socketOptions?.logger,reuploadRequest:message=>socket.updateMediaMessage(message)});
++    const chunks=[];let bytes=0;
++    try {
++      for await (const chunk of stream) {
++        bytes+=chunk.length;
++        if(bytes>maxBytes)throw new Error("Attachment exceeds the room upload limit.");
++        chunks.push(chunk);
++      }
++      return Buffer.concat(chunks);
++    } finally {stream.destroy();}
++  }
+   async postMessage(threadId, message) {
+     const { jid } = this.decodeThreadId(threadId);
+     return this._sendPostable(jid, message, threadId);
+@@ -564,7 +591,13 @@
+    * });
+    * ```
+    */
+-  async reply(message, content) {
++  async reply(message, content, sdkContent) {
++    if (typeof message === "string") {
++      const threadId = message;
++      const {jid} = this.decodeThreadId(threadId);
++      const quoted = {key:{remoteJid:jid,id:content,fromMe:false},message:{conversation:""}};
++      return this._sendPostable(jid,sdkContent,threadId,{quoted});
++    }
+     const prefix = `${this.name}:`;
+     if (!message.threadId.startsWith(prefix)) {
+       throw new ValidationError(

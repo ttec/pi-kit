@@ -27,7 +27,10 @@ import {
   WORK_DELIVERY_LIMITS,
 } from './work-delivery';
 
-/** The steward registers this complete owned surface when the shared exporter lease opens. */
+/** Legacy C-D v1: retain its published semantics until producers and consumers switch together.
+ * The simplified successor is frozen in doc/voice/contracts/Delivery Simplification Contract.md.
+ * Do not advertise v1 for that successor or weaken these rules in place.
+ */
 export const WORK_DELIVERY_CONTRACT = {
   name: 'C-D',
   version: 1,

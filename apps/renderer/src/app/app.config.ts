@@ -1,4 +1,5 @@
 import { ApplicationConfig, inject, provideBrowserGlobalErrorListeners } from '@angular/core';
+import { OpenRoomStore, ROOM_DIALOG, ROOM_LEAD_CONTROLS, ROOM_MCP_APP, ROOM_PROSE } from '@pi-kit/rooms/api';
 import { provideCopilotKit, ɵCOPILOTKIT_INSPECTOR_DEVELOPMENT_MODE } from '@copilotkit/angular';
 import { provideMCPApps } from '@copilotkit/angular/mcp-apps';
 import {
@@ -25,8 +26,8 @@ import {
 } from '@pi-kit/chat/data';
 import { Transcript } from '@pi-kit/chat/feature-chat';
 import { VoiceConversationPresentation, VoiceDebugHistory, VoiceWorkRouting } from '@pi-kit/chat/feature-voice';
-import { AgentInputContainer } from '@pi-kit/chat/feature-composer';
-import { piKitA2uiCatalog, PkA2uiLoading, provideOpenUiSandbox } from '@pi-kit/chat/feature-genui';
+import { AgentInputContainer, ThreadModelPicker } from '@pi-kit/chat/feature-composer';
+import { piKitA2uiCatalog, PkA2uiLoading, PkRoomMcpApp, provideOpenUiSandbox } from '@pi-kit/chat/feature-genui';
 import {
   COPILOT_INSPECTOR_AT_START,
   readInspectorPreference,
@@ -38,7 +39,7 @@ import {
 import { PK_THINKING_OPEN } from '@pi-kit/design-system';
 import { ChangesStore } from '@pi-kit/review/api';
 import { GraphStore } from '@pi-kit/session-tree/api';
-import { ConnectorsStore } from '@pi-kit/settings/api';
+import { ConnectorsStore, MCP_FALLBACK_THREAD } from '@pi-kit/settings/api';
 import { OpenWorkbench, ThreadShell, VoiceSidebarCatalog, WorktreeReview } from '@pi-kit/threads/api';
 import { DesktopOpenWorkbench } from '@pi-kit/threads/feature-sidebar';
 import { Language, provideLanguage, readLanguagePreference } from '@pi-kit/i18n';
@@ -162,6 +163,29 @@ export function buildAppConfig(
       {
         provide: EMPTY_THREAD_PAGE,
         useValue: () => import('@pi-kit/threads/feature-new-thread').then((m) => m.NewThreadPage),
+      },
+      {
+        provide: ROOM_LEAD_CONTROLS,
+        useValue: () => Promise.resolve(ThreadModelPicker),
+      },
+      {
+        provide: ROOM_PROSE,
+        useValue: () => import('@pi-kit/chat/ui').then((m) => m.Prose),
+      },
+      {
+        provide: ROOM_DIALOG,
+        useValue: () => import('@pi-kit/chat/ui').then((m) => m.PiDialog),
+      },
+      {
+        provide: MCP_FALLBACK_THREAD,
+        useFactory: () => {
+          const room = inject(OpenRoomStore);
+          return () => room.localLeadThreadId();
+        },
+      },
+      {
+        provide: ROOM_MCP_APP,
+        useValue: () => Promise.resolve(PkRoomMcpApp),
       },
       {
         provide: NEW_THREAD_COMPOSER,

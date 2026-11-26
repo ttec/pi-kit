@@ -55,7 +55,7 @@ function world(options: { store?: SecretStore } = {}): World {
       return { messages: [{ text: `Signed out of MCP server "x".`, level: 'info' }], finished: true };
     },
   };
-  const threads = { openSession: async () => undefined, cwdOf: () => cwd };
+  const threads = { openSession: async () => undefined, cwdOf: async () => cwd };
   const mcp = {
     login: async (_thread: string, name: string) => {
       w.calls.push(`login ${name}`);
@@ -69,12 +69,7 @@ function world(options: { store?: SecretStore } = {}): World {
     forgetSignIn: (_thread: string, name: string) => void w.calls.push(`forget ${name}`),
   };
   // The real policy over the in-memory store: what goes into a file is decided there.
-  const secrets = new SecretsService(
-    store,
-    { dataDir: root } as never,
-    {} as never,
-    { getSetting: () => undefined } as never,
-  );
+  const secrets = new SecretsService(store, { dataDir: root } as never, { getSetting: () => undefined } as never);
   w.secrets = secrets;
   const trust = { folderTrusted: async () => w.trusted };
   w.service = new ConnectorsService(sessions as never, threads as never, mcp as never, secrets, trust as never);
@@ -186,6 +181,35 @@ describe('connect', () => {
     expect(String(oauth['clientSecret'])).toMatch(/^!/);
     expect(readFileSync(w.user, 'utf8')).not.toContain('shhh-secret');
     expect(w.store.get('connector-slack-secret')).toBe('shhh-secret');
+  });
+
+  it('a second Google connector reuses the app of the first: its client id and the same secret reference', async () => {
+    await w.service.connect(
+      't1',
+      request({ id: 'gmail', variant: 'readonly', clientId: 'c.apps.googleusercontent.com', clientSecret: 'g-secret' }),
+    );
+    await w.service.connect('t1', request({ id: 'google-calendar', variant: 'readonly', clientFrom: 'gmail' }));
+    const servers = read(w.user).mcpServers;
+    const gmail = servers['gmail']['oauth'] as Record<string, unknown>;
+    const calendar = servers['google-calendar']['oauth'] as Record<string, unknown>;
+    expect(calendar['clientId']).toBe('c.apps.googleusercontent.com');
+    expect(calendar['clientSecret']).toBe(gmail['clientSecret']);
+    expect(calendar['scope']).toBe('https://www.googleapis.com/auth/calendar.readonly');
+    expect(await w.service.readOnlyServers()).toEqual(new Set(['gmail', 'google-calendar']));
+
+    await w.service.disconnect('t1', 'gmail');
+    expect(w.store.get('connector-gmail-secret')).toBe('g-secret');
+    await w.service.disconnect('t1', 'google-calendar');
+    expect(w.store.get('connector-gmail-secret')).toBeUndefined();
+  });
+
+  it('reuses only an app of the same vendor that is set up', async () => {
+    await expect(w.service.connect('t1', request({ id: 'google-calendar', clientFrom: 'gmail' }))).rejects.toThrow(
+      /not set up/,
+    );
+    await expect(w.service.connect('t1', request({ id: 'google-calendar', clientFrom: 'slack' }))).rejects.toThrow(
+      /same app/,
+    );
   });
 
   it('a custom server: a command needs no sign-in, a URL does', async () => {

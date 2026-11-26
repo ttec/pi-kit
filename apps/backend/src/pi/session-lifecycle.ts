@@ -1,8 +1,16 @@
 import { existsSync } from 'node:fs';
 import { Logger } from '@nestjs/common';
-import type { AgentSession, BashOperations, EventBusController } from '@earendil-works/pi-coding-agent' with {
+import type {
+  AgentSession,
+  AgentSessionRuntimeDiagnostic,
+  BashOperations,
+  CreateAgentSessionRuntimeFactory,
+  CreateAgentSessionServicesOptions,
+  EventBusController,
+} from '@earendil-works/pi-coding-agent' with {
   'resolution-mode': 'import',
 };
+import type { SessionDiagnostic } from '@pi-kit/protocol';
 import { type AgentsHook, createAgentTools } from '../bg-agents/agent-tools';
 import { McpTap } from '../mcp/mcp-tap';
 import { createAskUserExtension } from './ask-user-extension';
@@ -21,6 +29,8 @@ import type { TrustService } from './trust.service';
 import type { UiBridge } from './ui-bridge';
 import { WorkSdkSession } from './work-sdk-session';
 import type { ThreadProtectionService } from './thread-protection.service';
+import { type ReadOnlyMode, ReadOnlyTools } from './read-only-tools';
+import { RoomTools, type RoomToolsHook } from './room-tools';
 import { ThreadProtectionExtension } from './thread-protection-extension';
 
 export interface OpenTarget {
@@ -59,6 +69,7 @@ export interface OpenThread {
   workSdk?: WorkSdkSession;
   /** The `!command` shell of a sandboxed thread. */
   bash?: BashOperations;
+  diagnostics: SessionDiagnostic[];
 }
 
 interface LifecycleHooks {
@@ -68,12 +79,19 @@ interface LifecycleHooks {
   ui(threadId: string, cwd: string): SessionUiHooks;
   /** A thread that is about to be registered: the facade follows its session's turns from here, before anyone can reach it. */
   opened(thread: OpenThread): void;
+  readOnly(threadId: string): Promise<ReadOnlyMode | undefined>;
+  /** MCP servers set up to offer only tools that read, which read-only threads may call in full. */
+  readOnlyServers(): Promise<ReadonlySet<string>>;
+  room(): RoomToolsHook | undefined;
 }
 
 /** Session creation, open admission, ownership and shutdown for one backend. */
 export class SessionLifecycle {
+  static readonly idleLimit = 8;
   private readonly logger = new Logger(SessionLifecycle.name);
   private readonly opened = new Map<string, OpenThread>();
+  private readonly used = new Map<string, number>();
+  private uses = 0;
   private readonly opening = new Map<string, Promise<OpenThread>>();
   private readonly epochs = new Map<string, number>();
   private destroyed = false;
@@ -92,13 +110,17 @@ export class SessionLifecycle {
   get(threadId: string): OpenThread {
     const thread = this.opened.get(threadId);
     if (!thread) throw new Error(`Thread ${threadId} is not open.`);
+    this.used.set(threadId, ++this.uses);
     return thread;
   }
 
   ensure(threadId: string, target: OpenTarget): Promise<OpenThread> {
     if (this.destroyed) return Promise.reject(new Error('The backend is shutting down.'));
     const open = this.opened.get(threadId);
-    if (open) return Promise.resolve(open);
+    if (open) {
+      this.used.set(threadId, ++this.uses);
+      return Promise.resolve(open);
+    }
     let pending = this.opening.get(threadId);
     if (!pending) {
       // A failed open leaves no plugin binding behind: `create` binds the session before pi sets it up.
@@ -115,6 +137,7 @@ export class SessionLifecycle {
 
   dispose(threadId: string): void {
     this.epochs.set(threadId, (this.epochs.get(threadId) ?? 0) + 1);
+    this.used.delete(threadId);
     const thread = this.opened.get(threadId);
     // Choosing Sandboxed starts the sandbox before any session opens; it is bound to the folder it started in.
     if (!thread) return this.releaseSandbox(threadId);
@@ -146,14 +169,24 @@ export class SessionLifecycle {
   }
 
   private async create(threadId: string, target: OpenTarget): Promise<OpenThread> {
-    this.protection.assertAdmitted(threadId);
-    const { generation } = this.protection.binding(threadId);
+    const startedAt = performance.now();
+    let phaseStartedAt = startedAt;
+    const timings: string[] = [];
+    const finishPhase = (name: string): void => {
+      const now = performance.now();
+      timings.push(`${name}=${Math.round(now - phaseStartedAt)}ms`);
+      phaseStartedAt = now;
+    };
     const admittedEpoch = this.epochs.get(threadId) ?? 0;
     const assertCurrent = (): void => {
       if ((this.epochs.get(threadId) ?? 0) !== admittedEpoch)
         throw new Error('The thread was closed or changed its protection while its session was opening.');
     };
+    await this.protection.assertAdmitted(threadId);
+    const { generation } = await this.protection.binding(threadId);
+    assertCurrent();
     const pi = await loadPi();
+    finishPhase('sdk');
     const existing = target.sessionPath && existsSync(target.sessionPath);
     const sessionManager = existing
       ? pi.SessionManager.open(target.sessionPath as string, undefined, target.forceCwd ? target.cwd : undefined)
@@ -170,12 +203,22 @@ export class SessionLifecycle {
     }
     const cwd = sessionManager.getCwd();
     const agentDir = pi.getAgentDir();
+    finishPhase('history');
     // A dispose during loadPi released the sandbox already; one started now would never be released.
     assertCurrent();
+    const readOnly = await this.hooks.readOnly(threadId);
+    const readOnlyServers = () => this.hooks.readOnlyServers();
     const sandbox = await this.protection.prepare(threadId, cwd);
     const sandboxed = sandbox
-      ? await ThreadProtectionExtension.create(pi, { threadId, cwd, client: sandbox, protection: this.protection })
+      ? await ThreadProtectionExtension.create(pi, {
+          threadId,
+          cwd,
+          client: sandbox,
+          protection: this.protection,
+          ...(readOnly ? { allow: (tool) => ReadOnlyTools.outsideSandbox(tool) } : {}),
+        })
       : undefined;
+    finishPhase('sandbox');
     // One settings manager for the loader and the session, so they agree on project trust. Trust is decided in
     // `reload()` below, before any project resource loads.
     const settingsManager = pi.SettingsManager.create(cwd, agentDir, { projectTrusted: false });
@@ -185,11 +228,12 @@ export class SessionLifecycle {
     const sessionUi = createSessionUi(pi, threadId, this.hooks.ui(threadId, cwd));
     const { ui, bus } = sessionUi;
     this.plugins.bind(threadId, bus);
-    const resourceLoader = new pi.DefaultResourceLoader({
-      additionalSkillPaths: [genUiSkillPath(), ...(this.hooks.browser()?.available ? [browserSkillPath()] : [])],
-      cwd,
-      agentDir,
-      settingsManager,
+    const resourceLoaderOptions: CreateAgentSessionServicesOptions['resourceLoaderOptions'] = {
+      additionalSkillPaths: [
+        genUiSkillPath(),
+        ...(this.hooks.browser()?.available ? [browserSkillPath()] : []),
+        ...(this.hooks.room() ? [RoomTools.skillPath()].filter((path): path is string => !!path) : []),
+      ],
       eventBus: bus,
       // The CLI loads these three as built-in extensions; SDK sessions have to ask for them.
       extensionFactories: [
@@ -197,7 +241,7 @@ export class SessionLifecycle {
           // The end-to-end tests are their own browser (they open the authorization URL themselves); a person's machine gets pi's own launcher.
           ...(process.env['PI_KIT_NO_BROWSER'] === '1' ? { openUrl: () => undefined } : {}),
           createTransport: (entry, transportCwd, authProvider) => {
-            this.protection.assertHostCapability(threadId, 'MCP servers');
+            this.protection.assertSessionCurrent(threadId, generation, false);
             return tap.wrap(
               entry.name,
               createMcpTransport(mcp as never, entry as never, transportCwd, authProvider) as never,
@@ -223,19 +267,69 @@ export class SessionLifecycle {
         createGenUiExtension(),
         createAskUserExtension(),
         ...(sandboxed ? [{ name: ThreadProtectionExtension.NAME, factory: sandboxed.factory, hidden: true }] : []),
+        ...(readOnly
+          ? [{ name: ReadOnlyTools.NAME, factory: ReadOnlyTools.factory(readOnlyServers, readOnly), hidden: true }]
+          : []),
+        ...(readOnly
+          ? [{ name: RoomTools.NAME, factory: RoomTools.factory(threadId, () => this.hooks.room()), hidden: true }]
+          : []),
       ],
-    });
-    await resourceLoader.reload({
-      resolveProjectTrust: ({ extensionsResult }) => this.trust.resolveForOpen(cwd, extensionsResult),
-    });
-    const { session, modelFallbackMessage } = await pi.createAgentSession({
-      modelRuntime: await createModelRuntime(pi),
-      cwd,
-      resourceLoader,
-      sessionManager,
-      settingsManager,
-    });
-    if (modelFallbackMessage) this.logger.warn(modelFallbackMessage);
+    };
+    finishPhase('resourcesSetup');
+    const modelRuntime = await createModelRuntime(pi);
+    finishPhase('modelRuntime');
+    const createRuntime: CreateAgentSessionRuntimeFactory = async (options) => {
+      const services = await pi.createAgentSessionServices({
+        cwd: options.cwd,
+        agentDir: options.agentDir,
+        settingsManager,
+        modelRuntime,
+        resourceLoaderOptions,
+        resourceLoaderReloadOptions: {
+          resolveProjectTrust: ({ extensionsResult }) => this.trust.resolveForOpen(cwd, extensionsResult),
+        },
+      });
+      finishPhase('resourcesReload');
+      const created = await pi.createAgentSessionFromServices({
+        services,
+        sessionManager: options.sessionManager,
+        sessionStartEvent: options.sessionStartEvent,
+      });
+      finishPhase('createAgentSession');
+      const extensions = services.resourceLoader.getExtensions();
+      const diagnostics: AgentSessionRuntimeDiagnostic[] = [
+        ...services.diagnostics,
+        ...extensions.errors.map(({ path, error }) => ({
+          type: 'error' as const,
+          message: `Failed to load extension "${path}": ${error}`,
+        })),
+        ...(extensions.warnings ?? []).map(({ path, warning }) => ({
+          type: 'warning' as const,
+          message: `Extension package "${path}": ${warning}`,
+        })),
+        ...(created.modelFallbackMessage ? [{ type: 'warning' as const, message: created.modelFallbackMessage }] : []),
+      ];
+      return { ...created, services, diagnostics };
+    };
+    const created = await createRuntime({ cwd, agentDir, sessionManager });
+    const runtime = new pi.AgentSessionRuntime(
+      created.session,
+      created.services,
+      createRuntime,
+      created.diagnostics,
+      created.modelFallbackMessage,
+    );
+    const { session } = runtime;
+    const reported =
+      typeof runtime.takeUnreportedDiagnostics === 'function'
+        ? runtime.takeUnreportedDiagnostics()
+        : runtime.diagnostics;
+    const diagnostics = reported.map(({ type, message }) => ({ level: type, message }));
+    for (const { level, message } of diagnostics) {
+      if (level === 'error') this.logger.error(`Thread ${threadId}: ${message}`);
+      else if (level === 'warning') this.logger.warn(`Thread ${threadId}: ${message}`);
+      else this.logger.log(`Thread ${threadId}: ${message}`);
+    }
     if (sandboxed) {
       const tools = session.getAllTools();
       const replaced = sandboxed.tools.filter(
@@ -247,9 +341,11 @@ export class SessionLifecycle {
       }
     }
     await sessionUi.bind(session);
+    finishPhase('sessionUiBind');
     try {
+      await this.protection.assertGeneration(threadId, generation);
+      // After the await: a dispose while SQLite answered bumps the epoch without changing the generation.
       assertCurrent();
-      this.protection.assertGeneration(threadId, generation);
     } catch (error) {
       session.dispose();
       throw error;
@@ -261,9 +357,10 @@ export class SessionLifecycle {
       queue: new SessionQueue(session, workSdk),
       workSdk,
       tap,
-      mcp: new SessionMcp(session, tap, () => this.protection.assertHostCapability(threadId, 'MCP App actions')),
+      mcp: new SessionMcp(session, tap, () => this.protection.assertSessionCurrent(threadId, generation, false)),
       session,
       bash: sandboxed?.bash,
+      diagnostics,
       info: {
         threadId,
         cwd,
@@ -279,7 +376,37 @@ export class SessionLifecycle {
     }
     this.hooks.opened(thread);
     this.opened.set(threadId, thread);
-    this.logger.log(`Opened thread ${threadId} in ${cwd} (${session.sessionFile ?? 'no session file'})`);
+    this.used.set(threadId, ++this.uses);
+    this.logger.log(
+      `Opened thread ${threadId} in ${cwd} (${session.sessionFile ?? 'no session file'}) ` +
+        `[total=${Math.round(performance.now() - startedAt)}ms ${timings.join(' ')}]`,
+    );
+    this.closeIdle();
     return thread;
+  }
+
+  private closeIdle(): void {
+    const excess = this.opened.size - SessionLifecycle.idleLimit;
+    if (excess <= 0) return;
+    const idle = [...this.opened.values()]
+      .filter((thread) => !this.opening.has(thread.info.threadId) && !this.busy(thread))
+      .sort((a, b) => (this.used.get(a.info.threadId) ?? 0) - (this.used.get(b.info.threadId) ?? 0))
+      .slice(0, excess);
+    for (const thread of idle) {
+      this.dispose(thread.info.threadId);
+      this.logger.log(`Closed idle thread ${thread.info.threadId} (${this.opened.size} open)`);
+    }
+  }
+
+  private busy(thread: OpenThread): boolean {
+    const { session } = thread;
+    return (
+      session.isStreaming ||
+      session.isBashRunning ||
+      !!thread.prompting ||
+      thread.ui.size > 0 ||
+      session.getSteeringMessages().length > 0 ||
+      session.getFollowUpMessages().length > 0
+    );
   }
 }

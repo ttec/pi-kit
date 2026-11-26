@@ -28,6 +28,7 @@ import { RemoteAccessSection } from './remote-access-section';
 import { EnvironmentPeersSection } from './environment-peers-section';
 import { EnvironmentSection } from './environment-section';
 import { ComputerUseSection } from './computer-use-section';
+import { RoomsSection } from './rooms-section';
 
 /**
  * Settings: a left nav of sections with counts, a search box that filters settings by name and description, and the
@@ -41,6 +42,7 @@ import { ComputerUseSection } from './computer-use-section';
   imports: [
     AppearanceSection,
     ComputerUseSection,
+    RoomsSection,
     RemoteAccessSection,
     EnvironmentPeersSection,
     EnvironmentSection,
@@ -246,6 +248,9 @@ import { ComputerUseSection } from './computer-use-section';
                   @case ('computer-use') {
                     <pk-computer-use-section />
                   }
+                  @case ('rooms') {
+                    <pk-rooms-section />
+                  }
                 }
               </div>
             }
@@ -303,6 +308,7 @@ export class SettingsWindow {
   protected icon(id: SettingsSectionId): PkIconName {
     if (id === 'remote-access') return 'settings-mcp';
     if (id === 'voice-threads') return 'settings-voice';
+    if (id === 'rooms') return 'room';
     return `settings-${id}`;
   }
 
@@ -332,7 +338,7 @@ export class SettingsWindow {
     switch (id) {
       case 'providers': {
         const n = this.store.providersSignedIn();
-        return this.store.overview()
+        return this.store.providers()
           ? { text: this.i18n.t('settings.settingsWindow.signedIn', { value1: n }) }
           : undefined;
       }

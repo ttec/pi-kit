@@ -2,6 +2,10 @@ export * from './activities';
 export * from './agent-live';
 export * from './environments';
 export * from './peers';
+export * from './rooms';
+export * from './a2a';
+export * from './playbooks';
+export * from './composio';
 export * from './remote-api';
 export * from './commands';
 export * from './composer';
@@ -74,3 +78,10 @@ export * from './voice-routing';
 export * from './native-workbench';
 
 export * from './preview';
+
+export * from './watchdog';
+export * from './database-reset';
+export * from './room-phone';
+export * from './room-assistant';
+
+export * from './room-participants';

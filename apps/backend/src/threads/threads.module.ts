@@ -11,6 +11,7 @@ import { AppSettingsController } from './app-settings.controller';
 import { ChatHistoryService } from './chat-history.service';
 import { HistoryCursorStore } from './history-cursors';
 import { HistorySnapshots } from './history-snapshots';
+import { ExternalImportsService } from './external-imports.service';
 import { OutcomesController } from './outcomes.controller';
 import { OutcomesService } from './outcomes.service';
 import { ThreadStatusService } from './thread-status.service';
@@ -32,6 +33,7 @@ import { HistoryReaderService } from './history-reader.service';
   controllers: [ThreadsController, WorkspacesController, AppSettingsController, WorktreeController, OutcomesController],
   providers: [
     ThreadsService,
+    ExternalImportsService,
     ThreadStatusService,
     WorktreeService,
     OutcomesService,
@@ -57,6 +59,7 @@ import { HistoryReaderService } from './history-reader.service';
   ],
   exports: [
     ThreadsService,
+    ExternalImportsService,
     ThreadStatusService,
     WorktreeService,
     OutcomesService,

@@ -21,7 +21,8 @@ export type SettingsSectionId =
   | 'voice'
   | 'voice-threads'
   | 'computer-use'
-  | 'remote-access';
+  | 'remote-access'
+  | 'rooms';
 export type SettingsNavGroup = 'App' | 'pi' | 'Workspace';
 
 export interface SettingsSection {
@@ -59,6 +60,13 @@ export const settingsSections = (translate: Translate): readonly SettingsSection
     label: translate('shared.catalog.remoteAccess'),
     group: 'App',
     intro: translate('shared.catalog.remoteAccessIntro'),
+  },
+  {
+    id: 'rooms',
+    label: translate('settings.roomsSection.title'),
+    group: 'App',
+    intro: translate('settings.roomsSection.pageIntro'),
+    desktopOnly: true,
   },
   {
     id: 'models',
@@ -177,6 +185,16 @@ export const settingsCatalog = (translate: Translate): readonly SettingEntry[] =
     keywords: 'language locale english german deutsch sprache',
   },
   // ---- General
+  {
+    id: 'watchdog',
+    section: 'general',
+    group: translate('settings.watchdog.heading'),
+    name: translate('settings.watchdog.name'),
+    description: translate('settings.watchdog.hint'),
+    storage: 'pi-kit',
+    file: 'watchdog.json',
+    keywords: 'watchdog recovery crash hang restart automatic backend health monitoring',
+  },
   {
     id: 'background-service',
     section: 'general',
@@ -831,15 +849,6 @@ export const settingsCatalog = (translate: Translate): readonly SettingEntry[] =
       'keychain keyring secret-tool credential manager pi-kit-secret path install optional disable direct api keys plaintext storage security',
   },
   {
-    id: 'database-encryption',
-    section: 'advanced',
-    group: translate('shared.catalog.secretsAndDataAtRest'),
-    name: translate('shared.catalog.databaseEncryption'),
-    description: translate('shared.catalog.piKitSDatabaseHoldsTranscriptsTool'),
-    storage: 'pi-kit',
-    keywords: 'sqlcipher encrypted encryption recovery key sqlite database at rest',
-  },
-  {
     id: 'disk-encryption',
     section: 'advanced',
     group: translate('shared.catalog.secretsAndDataAtRest'),
@@ -970,6 +979,42 @@ export const settingsCatalog = (translate: Translate): readonly SettingEntry[] =
     storage: 'pi-kit',
     keywords: 'environment instance peer pair invitation connect unpair relay',
   },
+  {
+    id: 'rooms-preview',
+    section: 'rooms',
+    group: translate('settings.roomsSection.title'),
+    name: translate('shared.catalog.roomsPreview'),
+    description: translate('shared.catalog.roomsPreviewDescription'),
+    storage: 'pi-kit',
+    keywords: 'rooms preview collaboration paired machines workers remote tasks experimental',
+  },
+  {
+    id: 'rooms-sandbox',
+    section: 'rooms',
+    group: translate('settings.roomsSection.title'),
+    name: translate('settings.roomsSection.sandbox'),
+    description: translate('settings.roomsSection.sandboxHint'),
+    storage: 'pi-kit',
+    keywords: 'rooms sandbox lead worker protection host',
+  },
+  {
+    id: 'rooms-machines',
+    section: 'rooms',
+    group: translate('settings.roomsSection.machines'),
+    name: translate('settings.roomsSection.machines'),
+    description: translate('settings.roomsSection.machinesIntro'),
+    storage: 'pi-kit',
+    keywords: 'rooms machines environments peers a2a agent card icon look colour color',
+  },
+  {
+    id: 'rooms-a2a-agents',
+    section: 'rooms',
+    group: translate('settings.roomsSection.a2aAgents'),
+    name: translate('settings.roomsSection.a2aAgents'),
+    description: translate('settings.roomsSection.a2aAgentsIntro'),
+    storage: 'pi-kit',
+    keywords: 'a2a agents outside token rooms workers',
+  },
   // ---- Computer use (@pi-kit/computer-use, packages/pi-computer-use)
   {
     id: 'computer-use',
@@ -1022,7 +1067,8 @@ export function sectionById(translate: Translate, id: SettingsSectionId): Settin
 
 /** The chip text: `pi settings.json`, `pi-kit database`, `project .pi/settings.json`. */
 export function storageLabel(translate: Translate, entry: Pick<SettingEntry, 'storage' | 'file'>): string {
-  if (entry.storage === 'pi-kit') return translate('shared.catalog.piKitDatabase');
+  if (entry.storage === 'pi-kit')
+    return entry.file ? `pi-kit ${entry.file}` : translate('shared.catalog.piKitDatabase');
   if (entry.storage === 'macos') return 'macOS';
   if (entry.storage === 'system') return translate('shared.catalog.signInItems');
   if (entry.storage === 'project')
@@ -1032,7 +1078,10 @@ export function storageLabel(translate: Translate, entry: Pick<SettingEntry, 'st
 
 /** The tooltip of the chip: the place in words. */
 export function storageTitle(translate: Translate, entry: Pick<SettingEntry, 'storage' | 'file'>): string {
-  if (entry.storage === 'pi-kit') return translate('shared.catalog.storedInPiKitSOwnSQLite');
+  if (entry.storage === 'pi-kit')
+    return entry.file
+      ? translate('shared.catalog.storedInPiKitFile', { value1: entry.file })
+      : translate('shared.catalog.storedInPiKitSOwnSQLite');
   if (entry.storage === 'macos') return translate('shared.catalog.grantedByMacOS');
   if (entry.storage === 'system') return translate('shared.catalog.registeredToStartAtSignIn');
   if (entry.storage === 'project')

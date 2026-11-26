@@ -1,7 +1,7 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { COPILOT_INSPECTOR_AT_START, RedactionStore, ViewPrefs } from '@pi-kit/data-access';
-import { SecretsStore, SettingsStore } from '@pi-kit/settings/data';
+import { AdvancedSettingsStore, SecretsStore, SettingsStore } from '@pi-kit/settings/data';
 import { AdvancedSection } from './advanced-section';
 
 describe('credential storage confirmation', () => {
@@ -10,9 +10,7 @@ describe('credential storage confirmation', () => {
     storageBusy: signal(false),
     storageResult: signal(undefined),
     installed: signal(undefined),
-    recoveryKey: signal(undefined),
-    protection: signal({ database: { state: 'plain', path: '/db', recoveryKeyShown: false } }),
-    recoveryBusy: signal(false),
+    protection: signal(undefined),
     loadStatus: vi.fn(),
     loadProtection: vi.fn(),
     setCredentialStorage: vi.fn(async () => true),
@@ -26,20 +24,21 @@ describe('credential storage confirmation', () => {
         {
           provide: SettingsStore,
           useValue: {
-            shows: (...ids: string[]) => ids.includes('secret-store') || ids.includes('database-encryption'),
-            loadDiagnostics: vi.fn(),
-            loadTrustList: vi.fn(),
+            shows: (...ids: string[]) => ids.includes('secret-store'),
           },
         },
         { provide: SecretsStore, useValue: secrets },
         { provide: RedactionStore, useValue: { load: vi.fn() } },
-        { provide: ViewPrefs, useValue: {} },
+        { provide: ViewPrefs, useValue: { roomsPreview: () => false } },
         { provide: COPILOT_INSPECTOR_AT_START, useValue: false },
       ],
     });
+    TestBed.overrideComponent(AdvancedSection, {
+      set: { providers: [{ provide: AdvancedSettingsStore, useValue: { diagnostics: signal(undefined) } }] },
+    });
   });
 
-  it('presents credential storage as an opt-in that protects credentials now and encrypts the database after restart', async () => {
+  it('presents credential storage as a separate opt-in without promising database encryption', async () => {
     secrets.status.set({ available: false, credentialsEnabled: false, label: 'macOS Keychain' });
     const f = TestBed.createComponent(AdvancedSection);
     f.detectChanges();
@@ -53,8 +52,10 @@ describe('credential storage confirmation', () => {
     el.querySelector<HTMLButtonElement>('[data-testid=credential-storage-confirm]')!.click();
     await f.whenStable();
     expect(secrets.setCredentialStorage).toHaveBeenCalledWith(true);
-    expect(text).toContain('next restart');
-    expect(el.querySelector('[data-testid=database-encryption-toggle]')).toBeNull();
+    expect(text).not.toContain('next restart');
+    expect(el.querySelector('[data-testid=database-protection]')).toBeNull();
+    expect(el.querySelector('[data-testid=export-recovery-key]')).toBeNull();
+    expect(el.querySelector('[data-testid=recovery-dialog]')).toBeNull();
   });
 
   it('warns in a modal, cancels without changing storage, and only disables on confirmation', async () => {
@@ -69,8 +70,6 @@ describe('credential storage confirmation', () => {
     const dialog = el.querySelector('[role=alertdialog]')!;
     expect(dialog.getAttribute('aria-modal')).toBe('true');
     expect(dialog.textContent).toContain('plain text');
-    expect(dialog.textContent).toContain('never decrypted');
-    expect(dialog.textContent).toContain('still require their original key');
     expect(secrets.setCredentialStorage).not.toHaveBeenCalled();
     dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     f.detectChanges();

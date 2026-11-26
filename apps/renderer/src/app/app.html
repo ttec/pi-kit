@@ -58,7 +58,7 @@
           {{ voice?.details(ref)?.title || ('shell.voiceSetup.title' | transloco) }}
         </h1>
         <pk-voice-session-buttons [ref]="ref" />
-      } @else if (review.mode() === 'review' && !threads.selected()?.learning) {
+      } @else if (review.mode() === 'review' && !threads.selected()?.learning && !openRoom.room()) {
         <button type="button" class="btn btn-ghost btn-sm" (click)="review.exit()">
           {{ 'shell.app.chat' | transloco }}
         </button>
@@ -101,7 +101,7 @@
             (endRequested)="endVoice()"
           />
         }
-        @if (review.mode() === 'review' && !threads.selected()?.learning) {
+        @if (review.mode() === 'review' && !threads.selected()?.learning && !openRoom.room()) {
           <pk-review-toolbar />
         }
       </div>
@@ -109,6 +109,10 @@
     @if (voiceSelected()) {
       @defer (on immediate) {
         <pk-voice-conversation-view class="row-start-3 row-span-2" />
+      }
+    } @else if (openRoom.room()) {
+      @defer (on immediate) {
+        <pk-room-view />
       }
     } @else if (threads.selected()?.learning) {
       @if (!learn.editing()) {

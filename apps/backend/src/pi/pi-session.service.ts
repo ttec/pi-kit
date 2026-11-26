@@ -2,6 +2,8 @@ import { spawnSync } from 'node:child_process';
 import { type BigIntStats, existsSync, statSync, unlinkSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { Inject, Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
+import type { ReadOnlyMode } from './read-only-tools';
+import type { RoomToolsHook } from './room-tools';
 import type { PendingDialog, PiSessionEntry, PiUiEvent } from '@pi-kit/pi-adapter';
 import {
   CHAT_HISTORY_LIMITS,
@@ -11,7 +13,6 @@ import {
   REVIEW_ENTRY_TYPE,
   type QueueSnapshot,
   type QueueTarget,
-  endsWithQuestion,
   type ModelList,
   type PiDialogAnswer,
   type PiDialogRequest,
@@ -20,10 +21,9 @@ import {
   type SessionStats,
   SKILLS_ENTRY_TYPE,
   type SkillsEntry,
-  type ThinkingLevel,
 } from '@pi-kit/protocol';
 // Type-only imports are erased at build time; the runtime import goes through `loadPi()` below.
-// Runtime SDK access stays behind the pi/ adapter’s loadPi() entry point.
+// Runtime SDK access stays behind the pi/ adapterâ€™s loadPi() entry point.
 import type { AgentSession, AgentSessionEvent } from '@earendil-works/pi-coding-agent' with {
   'resolution-mode': 'import',
 };
@@ -42,8 +42,10 @@ import { SessionLifecycle, type OpenTarget, type OpenThread, type PiThreadInfo }
 import { SessionModels, type SessionModelChange } from './session-models';
 import { QueueStaleError, type PiImage } from './session-queue';
 import type { McpCommandOptions, McpCommandResult } from './session-mcp';
-import { type ScanResult, SessionIndex, type SessionSummary } from './session-index';
-import { type ContextMessage, type ContextTool, buildContextItems, groupContextItems } from './context-items';
+import { type ScanResult, SessionIndex } from './session-index';
+import * as files from './session-files';
+import type { ImportedMessage, NewPiSession } from './session-files';
+import { contextShare, proseQuestion, sessionContext, sessionStats } from './session-stats';
 import { type SkillUse, skillsUsedBy } from './skill-use';
 import { TrustService } from './trust.service';
 import type { DialogAnswer } from './ui-bridge';
@@ -57,6 +59,7 @@ export type { PiWorkInvocation } from './work-sdk-session';
 export type { PiQueueChange, PiQueueEditor, PiQueueIdentity } from './work-sdk-queue';
 export type { PiThreadInfo } from './session-lifecycle';
 export type { PiDiscoveredCommand } from './session-resources';
+export type { NewPiSession } from './session-files';
 export { QueueStaleError, type PiImage } from './session-queue';
 export { mcpCallToolResult, type McpMessage } from './session-mcp';
 
@@ -76,7 +79,7 @@ export interface BashRun {
 }
 
 /** What `SessionManager.listAll()` knows about one session file. Times are epoch milliseconds. */
-export type PiSessionSummary = SessionSummary;
+export type PiSessionSummary = files.PiSessionSummary;
 
 /** A session file read through `SessionManager`: the active branch, root to leaf. */
 export interface PiSessionContents {
@@ -175,19 +178,55 @@ export interface PiNavigateResult {
   summaryId?: string;
 }
 
-export interface NewPiSession {
-  id: string;
-  /** Where pi will write the file; it does not exist until the first assistant message. */
-  path: string;
-  cwd: string;
-}
-
 /** A tool call that is about to run, announced before pi executes it (`tool_execution_start`). */
 export interface ToolStart {
   threadId: string;
   cwd: string;
   toolName: string;
   args: Record<string, unknown>;
+}
+
+const logger = new Logger('PiSessionService');
+
+/** Callbacks of other services: one that throws is logged and does not stop the rest. */
+class Listeners<Args extends unknown[]> {
+  private readonly all = new Set<(...args: Args) => void | Promise<void>>();
+
+  constructor(private readonly what: string) {}
+
+  get size(): number {
+    return this.all.size;
+  }
+
+  add(listener: (...args: Args) => void | Promise<void>): () => void {
+    this.all.add(listener);
+    return () => this.all.delete(listener);
+  }
+
+  emit(...args: Args): void {
+    for (const listener of [...this.all]) {
+      try {
+        const pending = listener(...args);
+        if (pending)
+          void pending.catch((error: unknown) => {
+            logger.warn(`A ${this.what} listener failed: ${error instanceof Error ? error.message : String(error)}`);
+          });
+      } catch (error) {
+        logger.warn(`A ${this.what} listener failed: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+  }
+  async emitAsync(...args: Args): Promise<void> {
+    await Promise.all(
+      [...this.all].map(async (listener) => {
+        try {
+          await listener(...args);
+        } catch (error) {
+          logger.warn(`A ${this.what} listener failed: ${error instanceof Error ? error.message : String(error)}`);
+        }
+      }),
+    );
+  }
 }
 
 /**
@@ -198,21 +237,24 @@ export interface ToolStart {
  */
 @Injectable()
 export class PiSessionService implements OnModuleDestroy {
-  private readonly logger = new Logger(PiSessionService.name);
   private readonly lifecycle: SessionLifecycle;
-  private readonly treeListeners = new Set<(threadId: string) => void>();
   private readonly navigatingTrees = new Set<string>();
-  private readonly unattachedUiListeners = new Set<(threadId: string, event: PiUiEvent) => void>();
-  private readonly toolStartListeners = new Set<(start: ToolStart) => void>();
-  private readonly dialogsChangedListeners = new Set<(threadId: string) => void>();
-  private readonly turnListeners = new Set<(threadId: string) => void>();
   private readonly sessionModels: SessionModels;
   private index: SessionIndex | undefined;
   private coordination: CoordinationHook | undefined;
   private browser: BrowserHook | undefined;
   private agents: AgentsHook | undefined;
-  private readonly answeredListeners = new Set<(threadId: string, answer: DialogAnswered) => void>();
-  private readonly skillUseListeners = new Set<(threadId: string, uses: SkillUse[]) => void>();
+  private readonly treeChanged = new Listeners<[threadId: string]>('tree');
+  private readonly turnStarted = new Listeners<[threadId: string]>('turn');
+  private readonly toolStart = new Listeners<[start: ToolStart]>('tool start');
+  private readonly dialogsChanged = new Listeners<[threadId: string]>('dialogs');
+  private readonly dialogAnswered = new Listeners<[threadId: string, answer: DialogAnswered]>('dialog answer');
+  private readonly unattachedUi = new Listeners<[threadId: string, event: PiUiEvent]>('unattached UI');
+  private readonly skillsUsed = new Listeners<[threadId: string, uses: SkillUse[]]>('skill use');
+
+  private readOnlyThreads: ((threadId: string) => Promise<ReadOnlyMode | undefined>) | undefined;
+  private readOnlyServers: (() => Promise<ReadonlySet<string>>) | undefined;
+  private roomTools: RoomToolsHook | undefined;
 
   constructor(
     trust: TrustService,
@@ -231,6 +273,9 @@ export class PiSessionService implements OnModuleDestroy {
         agents: () => this.agents,
         ui: (id, cwd) => this.uiHooks(id, cwd),
         opened: (thread) => this.followTurns(thread),
+        readOnly: async (id) => await this.readOnlyThreads?.(id),
+        readOnlyServers: async () => (await this.readOnlyServers?.()) ?? new Set(),
+        room: () => this.roomTools,
       },
       protection,
     );
@@ -243,6 +288,18 @@ export class PiSessionService implements OnModuleDestroy {
   /** The backend's answers for the coordination extension every session carries; sessions read it when they run, so it may arrive after they open. */
   setCoordination(hook: CoordinationHook | undefined): void {
     this.coordination = hook;
+  }
+
+  setReadOnlyThreads(hook: ((threadId: string) => Promise<ReadOnlyMode | undefined>) | undefined): void {
+    this.readOnlyThreads = hook;
+  }
+
+  setReadOnlyServers(hook: (() => Promise<ReadonlySet<string>>) | undefined): void {
+    this.readOnlyServers = hook;
+  }
+
+  setRoomTools(hook: RoomToolsHook | undefined): void {
+    this.roomTools = hook;
   }
 
   setBrowser(hook: BrowserHook | undefined): void {
@@ -297,30 +354,24 @@ export class PiSessionService implements OnModuleDestroy {
     return this.index.scan();
   }
 
-  async listSessions(): Promise<PiSessionSummary[]> {
-    return (await this.scanSessions()).all;
+  // ---- session files, without an open session (`session-files.ts`)
+
+  readSession(path: string): Promise<PiSessionContents> {
+    return files.readSession(path);
   }
 
-  /** Reads a session file without opening an `AgentSession` (no extensions, no MCP servers). */
-  async readSession(path: string): Promise<PiSessionContents> {
-    const pi = await loadPi();
-    const manager = pi.SessionManager.open(path);
-    return {
-      id: manager.getSessionId(),
-      path: manager.getSessionFile(),
-      cwd: manager.getCwd(),
-      name: manager.getSessionName(),
-      leafId: manager.getLeafId(),
-      parentSessionPath: manager.getHeader()?.parentSession,
-      entries: manager.getBranch() as unknown as PiSessionEntry[],
-    };
+  createSession(cwd: string, id: string): Promise<NewPiSession> {
+    return files.createSession(cwd, id);
   }
 
-  /** A new, empty persisted session with the given id; nothing is written until its first assistant message. */
-  async createSession(cwd: string, id: string): Promise<NewPiSession> {
-    const pi = await loadPi();
-    const manager = pi.SessionManager.create(cwd, undefined, { id });
-    return { id: manager.getSessionId(), path: manager.getSessionFile() as string, cwd };
+  importHistory(
+    cwd: string,
+    title: string,
+    messages: readonly ImportedMessage[],
+    origin: Record<string, unknown>,
+    sessionDir?: string,
+  ): Promise<NewPiSession> {
+    return files.importHistory(cwd, title, messages, origin, sessionDir);
   }
 
   /** `/fork` outside the TUI: a new session in `targetCwd` with the source's full history. */
@@ -382,20 +433,11 @@ export class PiSessionService implements OnModuleDestroy {
     return true;
   }
 
-  /**
-   * Removes a session file the way pi's session picker does: `trash` if it is installed, else
-   * unlink. Returns how it went; a file that is already gone counts as trashed.
-   */
-  trashSession(path: string): 'trash' | 'unlink' | 'missing' {
-    if (!existsSync(path)) return 'missing';
-    const args = path.startsWith('-') ? ['--', path] : [path];
-    const result = spawnSync('trash', args, { encoding: 'utf-8' });
-    if (result.status === 0 || !existsSync(path)) return 'trash';
-    unlinkSync(path);
-    return 'unlink';
-  }
-
   // ---- the session tree
+
+  trashSession(path: string): 'trash' | 'unlink' | 'missing' {
+    return files.trashSession(path);
+  }
 
   /**
    * Every entry of the session and its leaf: from the open session if there is one (it knows the leaf the app moved
@@ -506,6 +548,7 @@ export class PiSessionService implements OnModuleDestroy {
       ...(options.instructions ? { customInstructions: options.instructions } : {}),
     });
     const leafId = session.sessionManager.getLeafId();
+    if (!result.cancelled) this.treeChanged.emit(threadId);
     return {
       cancelled: result.cancelled,
       leafId,
@@ -544,38 +587,25 @@ export class PiSessionService implements OnModuleDestroy {
     const { session } = this.lifecycle.get(threadId);
     if (!session.sessionManager.getEntry(targetId)) throw new Error(`Entry ${targetId} not found`);
     session.sessionManager.appendLabelChange(targetId, label);
-    this.emitTreeChanged(threadId);
+    this.treeChanged.emit(threadId);
   }
 
   /** Called after the leaf moved or an entry was appended outside a run (navigate, label, summarise, extension). */
   onTreeChanged(listener: (threadId: string) => void): () => void {
-    this.treeListeners.add(listener);
-    return () => this.treeListeners.delete(listener);
-  }
-
-  private emitTreeChanged(threadId: string): void {
-    for (const listener of this.treeListeners) {
-      try {
-        listener(threadId);
-      } catch (error) {
-        this.logger.warn(`Tree listener failed: ${error instanceof Error ? error.message : String(error)}`);
-      }
-    }
+    return this.treeChanged.add(listener);
   }
 
   /**
-   * Called when pi starts a turn nobody prompted through `prompt()`: an extension's `pi.sendMessage(…, { triggerTurn: true })` or
+   * Called when pi starts a turn nobody prompted through `prompt()`: an extension's `pi.sendMessage(â€¦, { triggerTurn: true })` or
    * `pi.sendUserMessage()` in an idle thread. The runner opens a run of its own for it; `whenPromptDone()` covers such a turn.
    */
   onTurnStarted(listener: (threadId: string) => void): () => void {
-    this.turnListeners.add(listener);
-    return () => this.turnListeners.delete(listener);
+    return this.turnStarted.add(listener);
   }
 
   /** Called before every tool call of every open thread runs; the changes view reads the file here. */
   onToolStart(listener: (start: ToolStart) => void): () => void {
-    this.toolStartListeners.add(listener);
-    return () => this.toolStartListeners.delete(listener);
+    return this.toolStart.add(listener);
   }
 
   /**
@@ -686,7 +716,7 @@ export class PiSessionService implements OnModuleDestroy {
   }
 
   /**
-   * A turn pi starts by itself (an extension's `pi.sendMessage(…, { triggerTurn: true })` or `pi.sendUserMessage()` in an idle thread) gets a
+   * A turn pi starts by itself (an extension's `pi.sendMessage(â€¦, { triggerTurn: true })` or `pi.sendUserMessage()` in an idle thread) gets a
    * promise like a prompt's, settled at `agent_settled`, so a resume and the trust check see it, and the runner is told.
    */
   private followTurns(thread: OpenThread): void {
@@ -694,7 +724,7 @@ export class PiSessionService implements OnModuleDestroy {
     thread.session.subscribe((event) => {
       if (event.type === 'agent_start' && !thread.prompting) {
         void this.track(thread, new Promise<void>((resolve) => (settle = resolve)));
-        this.emitTurnStarted(thread.info.threadId);
+        this.turnStarted.emit(thread.info.threadId);
       } else if (event.type === 'agent_settled') {
         settle?.();
         settle = undefined;
@@ -712,31 +742,22 @@ export class PiSessionService implements OnModuleDestroy {
   }
 
   /** Told when a prompt, steer or follow-up uses a skill (a chip's block or a typed `/skill:name`): the learned skills' record counts these. A listener's failure is its own. */
-  onSkillsUsed(listener: (threadId: string, uses: SkillUse[]) => void): () => void {
-    this.skillUseListeners.add(listener);
-    return () => this.skillUseListeners.delete(listener);
+  onSkillsUsed(listener: (threadId: string, uses: SkillUse[]) => void | Promise<void>): () => void {
+    return this.skillsUsed.add(listener);
   }
 
-  private noteSkills(threadId: string, text: string, thread: OpenThread): void {
-    if (this.skillUseListeners.size === 0 || !text.includes('skill')) return;
-    let uses: SkillUse[] = [];
+  private async noteSkills(threadId: string, text: string, thread: OpenThread): Promise<void> {
+    if (this.skillsUsed.size === 0 || !text.includes('skill')) return;
     try {
-      uses = skillsUsedBy(
+      const uses = skillsUsedBy(
         text,
         (name) => thread.session.resourceLoader.getSkills().skills.find((s) => s.name === name)?.filePath,
       );
+      if (uses.length) await this.skillsUsed.emitAsync(threadId, uses);
     } catch (error) {
-      this.logger.debug(
+      logger.debug(
         `Could not read the skills of a prompt of ${threadId}: ${error instanceof Error ? error.message : String(error)}`,
       );
-    }
-    if (uses.length === 0) return;
-    for (const listener of this.skillUseListeners) {
-      try {
-        listener(threadId, uses);
-      } catch (error) {
-        this.logger.warn(`A skill-use listener failed: ${error instanceof Error ? error.message : String(error)}`);
-      }
     }
   }
 
@@ -817,24 +838,7 @@ export class PiSessionService implements OnModuleDestroy {
   /** The question itself (its last line) when `askedAQuestion`, for the sidebar's waiting badge. */
   proseQuestion(threadId: string): string | undefined {
     const thread = this.lifecycle.threads.get(threadId);
-    if (!thread || thread.session.isStreaming || thread.ui.size > 0) return undefined;
-    const last = thread.session.messages.at(-1);
-    if (last?.role !== 'assistant') return undefined;
-    const content = (last as { content?: unknown }).content;
-    const text = Array.isArray(content)
-      ? content
-          .map((part) =>
-            part && typeof part === 'object' && (part as { type?: string }).type === 'text'
-              ? String((part as { text?: unknown }).text ?? '')
-              : '',
-          )
-          .join('')
-      : '';
-    if (!endsWithQuestion(text)) return undefined;
-    return text
-      .trimEnd()
-      .slice(text.trimEnd().lastIndexOf('\n') + 1)
-      .trim();
+    return thread && proseQuestion(thread);
   }
 
   /**
@@ -859,8 +863,7 @@ export class PiSessionService implements OnModuleDestroy {
 
   /** A thread's set of pending dialogs changed (one opened, one was answered or dismissed): the thread-state service pushes it to the sidebar. */
   onDialogsChanged(listener: (threadId: string) => void): () => void {
-    this.dialogsChangedListeners.add(listener);
-    return () => this.dialogsChangedListeners.delete(listener);
+    return this.dialogsChanged.add(listener);
   }
 
   markDialogsReported(threadId: string, ids: readonly string[]): void {
@@ -869,8 +872,7 @@ export class PiSessionService implements OnModuleDestroy {
 
   /** Told when the person answered a dialog (not when a stop dismissed it): the Meat Proxy Score's ledger keeps what they said. */
   onDialogAnswered(listener: (threadId: string, answer: DialogAnswered) => void): () => void {
-    this.answeredListeners.add(listener);
-    return () => this.answeredListeners.delete(listener);
+    return this.dialogAnswered.add(listener);
   }
 
   /** Answers a dialog; false if it is gone. */
@@ -878,15 +880,7 @@ export class PiSessionService implements OnModuleDestroy {
     const ui = this.lifecycle.threads.get(threadId)?.ui;
     const request = ui?.list().find((d) => d.id === id)?.request;
     const delivered = ui?.answer(id, answer) ?? false;
-    if (delivered && request) {
-      for (const listener of [...this.answeredListeners]) {
-        try {
-          listener(threadId, { request, answer });
-        } catch (error) {
-          this.logger.debug(`A dialog listener failed: ${error instanceof Error ? error.message : String(error)}`);
-        }
-      }
-    }
+    if (delivered && request) this.dialogAnswered.emit(threadId, { request, answer });
     return delivered;
   }
 
@@ -904,8 +898,7 @@ export class PiSessionService implements OnModuleDestroy {
    * first prompt): the runner writes them to the replay log, so a client that connects later still gets them.
    */
   onUnattachedUiEvent(listener: (threadId: string, event: PiUiEvent) => void): () => void {
-    this.unattachedUiListeners.add(listener);
-    return () => this.unattachedUiListeners.delete(listener);
+    return this.unattachedUi.add(listener);
   }
 
   /** The toolbar actions and suggestions the extensions of the open session have registered. */
@@ -917,17 +910,12 @@ export class PiSessionService implements OnModuleDestroy {
   complete(threadId: string, text: string, cursor: number): Promise<CompleteResponse> {
     return this.lifecycle.get(threadId).ui.complete(text, cursor, {
       onError: (error) =>
-        this.logger.debug(`Autocomplete provider failed: ${error instanceof Error ? error.message : String(error)}`),
+        logger.debug(`Autocomplete provider failed: ${error instanceof Error ? error.message : String(error)}`),
     });
   }
 
   onDialogRequested(threadId: string, listener: () => void): () => void {
     return this.lifecycle.get(threadId).ui.onDialog(listener);
-  }
-
-  /** Current status-bar texts of the extensions, by key. */
-  statuses(threadId: string): Record<string, string> {
-    return Object.fromEntries(this.lifecycle.threads.get(threadId)?.ui.statuses ?? []);
   }
 
   // ---- MCP
@@ -1035,7 +1023,7 @@ export class PiSessionService implements OnModuleDestroy {
         await this.reload(id);
         reloaded++;
       } catch (error) {
-        this.logger.warn(`Could not reload thread ${id}: ${error instanceof Error ? error.message : String(error)}`);
+        logger.warn(`Could not reload thread ${id}: ${error instanceof Error ? error.message : String(error)}`);
       }
     }
     return reloaded;
@@ -1057,16 +1045,10 @@ export class PiSessionService implements OnModuleDestroy {
     return this.sessionModels.contextWindowLookup(this.lifecycle.get(threadId).session);
   }
 
-  /**
-   * Whole percent of the model's window the open session's context fills (pi's `getContextUsage()`), for the sidebar's gauge; null while unknown
-   * (right after a compaction, before the first response) or when the thread is not open.
-   */
+  /** For the sidebar's gauge; null when the thread is not open. */
   contextShare(threadId: string): number | null {
     const open = this.lifecycle.threads.get(threadId);
-    if (!open) return null;
-    const usage = open.session.getContextUsage();
-    if (!usage || usage.tokens === null || !usage.contextWindow) return null;
-    return Math.max(0, Math.round((usage.tokens / usage.contextWindow) * 100));
+    return open ? contextShare(open.session) : null;
   }
 
   /** The context window from the model registry, without opening a session. */
@@ -1074,67 +1056,12 @@ export class PiSessionService implements OnModuleDestroy {
     return this.sessionModels.modelWindow(provider, model);
   }
 
-  /** The context of the session, piece by piece (the context inspector): what pi keeps for the model right now, and what each piece costs. */
   context(threadId: string): SessionContext {
-    const { session } = this.lifecycle.get(threadId);
-    const usage = session.getContextUsage();
-    const contextWindow =
-      usage?.contextWindow ??
-      (session.model ? this.contextWindowLookup(threadId)(session.model.provider, session.model.id) : undefined) ??
-      null;
-    const summaries = (session.sessionManager.getBranch() as { type: string; summary?: string }[])
-      .filter((entry) => entry.type === 'compaction' && entry.summary)
-      .map((entry) => entry.summary as string);
-    const items = buildContextItems(
-      session.agent.state.messages as unknown as ContextMessage[],
-      session.agent.state.tools as unknown as ContextTool[],
-      summaries,
-    );
-    return {
-      contextTokens: usage?.tokens ?? null,
-      contextWindow,
-      estimatedTokens: items.reduce((sum, item) => sum + item.tokens, 0),
-      model: session.model
-        ? { provider: session.model.provider, id: session.model.id, name: session.model.name }
-        : null,
-      groups: groupContextItems(items),
-      items,
-    };
+    return sessionContext(this.lifecycle.get(threadId).session, this.contextWindowLookup(threadId));
   }
 
-  /** `/session`, the composer's token meter and the status bar. */
   stats(threadId: string): SessionStats {
-    const { session, info, ui } = this.lifecycle.get(threadId);
-    const stats = session.getSessionStats();
-    const usage = session.getContextUsage();
-    const contextWindow =
-      usage?.contextWindow ??
-      (session.model ? this.contextWindowLookup(threadId)(session.model.provider, session.model.id) : undefined) ??
-      null;
-    const compaction = session.settingsManager.getCompactionSettings(session.model);
-    return {
-      sessionId: stats.sessionId,
-      sessionFile: stats.sessionFile ?? null,
-      userMessages: stats.userMessages,
-      assistantMessages: stats.assistantMessages,
-      toolCalls: stats.toolCalls,
-      toolResults: stats.toolResults,
-      totalMessages: stats.totalMessages,
-      tokens: stats.tokens,
-      cost: stats.cost,
-      contextTokens: usage?.tokens ?? null,
-      contextWindow,
-      model: session.model
-        ? { provider: session.model.provider, id: session.model.id, name: session.model.name }
-        : null,
-      thinkingLevel: session.thinkingLevel as ThinkingLevel,
-      autoCompaction: session.autoCompactionEnabled,
-      compactionThreshold:
-        session.autoCompactionEnabled && contextWindow ? Math.max(0, contextWindow - compaction.reserveTokens) : null,
-      streaming: session.isStreaming,
-      waitingForAnswer: ui.size > 0,
-      cwd: info.cwd,
-    };
+    return sessionStats(this.lifecycle.get(threadId), this.contextWindowLookup(threadId));
   }
 
   /** `!command`: runs the shell command through pi (recorded in the session, sent to the model with the next prompt). */
@@ -1144,7 +1071,7 @@ export class PiSessionService implements OnModuleDestroy {
     onChunk: (chunk: string) => void,
     excludeFromContext = false,
   ): Promise<BashRun> {
-    this.protection.assertAdmitted(threadId);
+    await this.protection.assertAdmitted(threadId);
     const { session, bash } = this.lifecycle.get(threadId);
     return session.executeBash(command, onChunk, { excludeFromContext, ...(bash ? { operations: bash } : {}) });
   }
@@ -1186,41 +1113,11 @@ export class PiSessionService implements OnModuleDestroy {
 
   private uiHooks(threadId: string, cwd: string): SessionUiHooks {
     return {
-      dialogsChanged: () => {
-        for (const listener of [...this.dialogsChangedListeners]) listener(threadId);
-      },
-      unattached: (event) => {
-        for (const listener of [...this.unattachedUiListeners]) {
-          try {
-            listener(threadId, event);
-          } catch (error) {
-            this.logger.warn(
-              `Unattached UI listener failed: ${error instanceof Error ? error.message : String(error)}`,
-            );
-          }
-        }
-      },
+      dialogsChanged: () => this.dialogsChanged.emit(threadId),
+      unattached: (event) => this.unattachedUi.emit(threadId, event),
+      treeChanged: () => this.treeChanged.emit(threadId),
+      toolStarting: (toolName, args) => this.toolStart.emit({ threadId, cwd, toolName, args }),
       navigateTree: (session, targetId, options) => this.navigateSessionTree(threadId, session, targetId, options),
-      toolStarting: (toolName, args) => {
-        const start: ToolStart = { threadId, cwd, toolName, args };
-        for (const listener of this.toolStartListeners) {
-          try {
-            listener(start);
-          } catch (error) {
-            this.logger.warn(`Tool start listener failed: ${error instanceof Error ? error.message : String(error)}`);
-          }
-        }
-      },
     };
-  }
-
-  private emitTurnStarted(threadId: string): void {
-    for (const listener of [...this.turnListeners]) {
-      try {
-        listener(threadId);
-      } catch (error) {
-        this.logger.warn(`Turn listener failed: ${error instanceof Error ? error.message : String(error)}`);
-      }
-    }
   }
 }

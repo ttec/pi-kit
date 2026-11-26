@@ -21,6 +21,8 @@ import {
 } from './voice-contract-core';
 import { boundedVoiceJson, VOICE_JSON_MAX_DEPTH } from './voice-json';
 
+// These are the legacy C-D v1 schemas. See doc/voice/contracts/Delivery Simplification Contract.md
+// for the separate simplified successor; MS0 does not activate it or reinterpret stored v1 records.
 export const WORK_DELIVERY_LIMITS = {
   textBytes: 64 * 1024,
   controlBytes: VOICE_CONTROL_MAX_BYTES,

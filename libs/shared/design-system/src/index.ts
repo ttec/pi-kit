@@ -22,6 +22,9 @@ export * from './lib/protection-badge';
 export * from './lib/tool-output';
 export * from './lib/tool-list';
 export * from './lib/notice';
+export * from './lib/diagnostics';
+export * from './lib/run-status';
+export * from './lib/step-log';
 export * from './lib/changes-pill';
 export * from './lib/diff-totals';
 export * from './lib/skill-draft-card';
@@ -37,3 +40,7 @@ export * from './lib/dialog-focus';
 export * from './lib/ansi-text';
 export * from './lib/tabs';
 export * from './lib/scroll-area';
+export * from './lib/avatar';
+export * from './lib/env-look';
+
+export * from './lib/folder-tree';

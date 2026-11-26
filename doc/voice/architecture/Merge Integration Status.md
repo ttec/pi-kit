@@ -1,0 +1,299 @@
+## Current checkpoint: unfinished, non-runnable merge basis — 26 November 2026
+
+The user changed the sprint sequence: first record a real two-parent merge on
+`feature/voice-chat`, then implement and verify functional cleanup in small ordinary
+branch commits. This authorization supersedes the earlier MS7 merge gate and the
+historical implementation/readiness statements below. This checkpoint is explicitly
+**unfinished and non-runnable**; it is a comparison basis, not an application build.
+
+The begun MS1 work was removed from this basis after exact recovery verification.
+All 53 intended paths (33 modifications, 18 deletions and two additions) remain in
+`snapshot/voice-ms1-paused-2026-11-26` at
+`433e525cc8dad96e9f9111fc53dbc1545728893d`, whose sole parent is the MS0 snapshot
+`504dcbf0fb33ccf25101e7194aa04098faaeb378`. The 51 existing files were restored
+byte-for-byte to that parent; only the two hash-verified MS1 additions
+`agui/work-agent-input.ts` and `db/migrations/0024_work_delivery_observations.sql`
+were removed from the active tree. Recovery manifests and the binary patch are in
+`tmp/merge-integration/ms1-paused-20261126T071704Z/`. MS0 documents and all safety
+references are retained. The recovery snapshot is never checked out or run.
+
+The twelve index conflicts are resolved textually. Database startup and removal
+of the old encryption implementation follow incoming main, retaining its refusal
+to modify encrypted/unrecognized originals. Database providers retain Voice and
+Room registrations. Runner startup retains main asynchronous event logging and
+background routing, with existing Voice entry-point text preserved. Session/thread
+resolutions preserve Voice history, copy and delivery interfaces alongside incoming
+main hooks. This work does not implement MS1 or bypass delivery/security guards.
+
+Known functional work deliberately remains:
+
+- Voice repositories and consumers still use synchronous storage assumptions against
+  main AsyncSqlite. Promise values, transactions and callbacks require a coherent
+  asynchronous port; startup/delivery continuity still references old ownership APIs.
+- Strict SDK delivery fences, witness/enrollment and old capability requirements
+  remain incompatible with the accepted simplified delivery contract. They require
+  bounded replacement, preserving authentication, access, sandbox and cancellation.
+- Session/history helper extraction, listener wiring, copy callbacks and runner
+  admission signatures require functional reconciliation and focused tests. Textual
+  conflict resolution does not establish correct runtime behavior.
+- OpenAPI and all three conflicted generated client files use the incoming main
+  baseline. Voice endpoints/types are therefore incomplete until regeneration from
+  the integrated backend; frontend consumers may fail to compile in the meantime.
+- Saved pre-merge Voice fixes in stash `cf4aa72` are still preserved and unapplied.
+
+Verification for this basis is limited to the unmerged-index and actual conflict
+marker scans plus preservation checks. No successful type check, full build,
+Windows package, application run, listening test or integration test is claimed.
+No installed application, push or release is part of this checkpoint.
+
+The commit hook could not run: Git's shell could not find `pnpm` for
+`lint-staged`. The local formatting hook is disabled only for this intentionally
+unfinished merge commit; no successful hook/check run is claimed. Scoped
+`git diff --check` against the preserved MS0 snapshot passed. Existing vendor
+patch whitespace is retained without unrelated reformatting.
+
+# Main / Voice Merge Integration Status
+
+Updated 26 November 2026. This is an integration checkpoint, not a completed merge
+or a release approval. The new Thread Search Extension Plan is not being implemented
+as part of this merge.
+
+## Decision update — 26 November 2026
+
+The user explicitly started Merge Sprint revision 1 on 26 November 2026, with
+contract clarification first and joint acceptance after each task. This supersedes
+the planning-only approval wording below. MS0's contract/change map is now ready
+for that walkthrough in
+[`Delivery Simplification Contract.md`](../contracts/Delivery%20Simplification%20Contract.md).
+MS1 has not started and waits for MS0 acceptance. No release, push or merge commit
+is authorized by this checkpoint.
+
+The user also confirmed cleanup is part of acceptance: remove code made obsolete
+by the simplifications, including callers/registrations/configuration/contracts and
+generated artifacts/tests, while preserving shared functions, required compatibility
+and user data. The contract note assigns removal to the coordinated MS1/MS2/MS5
+cutovers; keeping live v1 unchanged in MS0 is temporary compatibility only.
+
+### MS0 baseline and verification
+
+- Branch `feature/voice-chat`; HEAD `7a4992090e84f5125d8cd8384251f1f0d77fda2f`;
+  MERGE_HEAD `2e78226fe9805107261e7b624a6cdf4d9de989fa`.
+- Safety references preserved: Voice stash
+  `cf4aa72a4351551dd8d6dec49511ab21e1dfd9b5`, Graphify stash
+  `5e7be1fc3b6a680a46b28ccd11269a17613ac1d6`.
+- The documented 22/34 resolved baseline still has 12 unmerged paths. Existing
+  staged main/merge changes and unmerged database files were preserved. Both
+  delivery protocol source files had no staged/unstaged delta at MS0 entry;
+  existing async/Voice source changes were inspected only, not attributed to or
+  replaced by the saved experimental draft.
+- MS0 removes no runtime code: the live v1 pair still needs its existing contract
+  until synchronized replacement. Added contract comments and honest plugin help
+  describe the successor and unknown outcomes without activating v2.
+- Verification passed: both delivery source files produce identical executable
+  code to HEAD after TypeScript transformation (comments only); generated v1
+  artifacts/hash source match HEAD; both JSON examples parse, use valid UUIDs and
+  correlate the same request/target; plugin Python parses without importing it;
+  the two TypeScript files pass Prettier; scoped `git diff --check` passes.
+  Owner review covers the bounded diff and the contract/change map.
+  No new runtime test, full build or model duplicate-suppression claim is implied.
+  No application data directory was opened, reset or migrated.
+- Review depth: owner verification only, per the user's explicit instruction that
+  an additional specialist review is unnecessary. GPT-6.1 Sol, medium; no escalation.
+
+### Earlier planning checkpoint
+
+The ordered simplification/integration work is now prepared in
+`Merge Sprint Plan.md` and published as "Merge Sprint — Voice Integration" on
+the existing pi-kit Agile board. The overview is PK-1; eight implementation/review
+tasks PK-2 through PK-9 have verified sprint membership, parent/dependency links
+and Backlog state. Implementation awaits the user's review and explicit approval;
+publishing these planning items does not complete any of the remaining code work.
+
+The user has chosen best-effort duplicate handling by the Work agent, using a
+stable request identifier included with the message, and accepts possible duplicate
+processing. Strong at-most-once delivery is no longer a required product guarantee.
+See the delivery simplification decision in `Thread Search Extension Plan.md`.
+
+Consequently, the synchronous SDK delivery-proof boundary described below is a
+finding about the old implementation, not a guarantee that must be preserved at
+the cost of a new authority-cache or SDK architecture. Next inspect and simplify
+the delivery-specific machinery consistently with that decision while preserving
+ordinary access checks, confirmations, cancellation and request/result correlation.
+Update the old contracts, statuses and tests that promise stronger guarantees.
+The saved async-port draft remains incomplete; do not apply it wholesale.
+The merge is still pending; no implementation or new test pass is implied here.
+
+Additional confirmed simplification: remove the external backup-rollback delivery
+witness and its enrollment requirement. Older backups may lack knowledge of later
+executions; that residual risk is accepted. Recovery must not automatically repeat
+work with an uncertain outcome after restart/restoration. Do not claim detection
+of every restored backup without the removed witness. Update startup capability
+gates, status/recovery contracts and tests accordingly; preserve existing user data
+and keep normal access/cancellation/profile-ownership checks. This is a documented
+decision, not a claim that the witness has already been removed from source.
+
+Restart decision confirmed: reuse main's normal Work-run lifecycle (startup marks
+interrupted runs aborted; saved history remains; continuation requires a user
+instruction). Voice must not add automatic replay for these interrupted runs.
+Preserve main's existing independent background-agent and Room recovery behavior;
+closing only the UI is not a backend restart. No global lifecycle change is needed.
+
+Next cleanup task confirmed: align safeguards with main before finishing integration.
+Remove the Voice-only permanent EXCLUSIVE main-DB requirement and review whether
+its separate profile mutex is still needed after dropping strong delivery guarantees.
+Retain upstream desktop/service-host startup behavior, authentication/peer grants,
+sandbox protection, thread run exclusion and cancellation. Keep minimal Voice
+session-identity invalidation for delayed audio/history events. Reuse main's existing
+async admission plus synchronous prepared-state pattern only for checks still
+needed; do not invent a new strict delivery proof system. Full scope and focused
+acceptance checks are recorded under "Planned compatibility cleanup" in the shared
+Thread Search Extension Plan. This replaces the old integration assumption that
+all Voice-specific locks and proof contracts must survive unchanged.
+
+## Preserved baseline
+
+- Pending merge: `origin/main` at `2e78226` into `feature/voice-chat`.
+- Pre-merge Voice work remains in safety stash `cf4aa72`; it has not been reapplied
+  to the conflicted merge. Do not drop it or treat the current tree as including
+  those additional runtime fixes.
+- Graphify setup safety stash: `5e7be1f`.
+- The initial 34 conflicted files and current architecture artifacts were also
+  copied to `tmp/merge-integration/conflicts-before-resolution.zip` before edits.
+- No application data directory was opened, reset or migrated by this work.
+
+## Resolved conflict groups
+
+Twenty-two original conflict files have been combined and marked resolved:
+
+- Renderer, settings, sidebar, icons and translations: preserve incoming Rooms
+  behavior together with existing Voice registrations and controls. Opening a Room
+  leaves the saved Voice view; opening Voice closes the Room view. Voice sidebar
+  controls stay within the main branch's thread mode.
+- Backend application wiring: retain the main exception filter and the shared
+  bearer guard instance required by Voice consumers.
+- Instance response: await main's identity/look data and retain Voice delivery
+  capability information.
+- Peer sessions: await main's repository access while retaining recipient boot
+  identity needed for delivery continuity.
+- SDK loading: clear both main's internals cache and Voice's work-SDK cache.
+- Startup/desktop: preserve main's non-destructive database recovery behavior and
+  Voice ownership-failure reporting. No automatic database deletion is introduced.
+- Thread module registration: retain main's external import service and Voice's
+  shared history services.
+- Worktree integration: retain awaited setup/settings operations and Voice's
+  reservation/mutation callbacks.
+- CLI imports, test worker configuration and patched-dependency lock metadata:
+  combine the required existing features without implementing new product rules.
+
+These are conflict-resolution results, not proof of a functioning integrated app.
+
+## Remaining integration work
+
+Twelve files remain unmerged: the database service/module, deleted-vs-modified
+encryption implementation, instance repository tests, agent runner, session service,
+thread service/tests, and four generated OpenAPI/SDK files. Regenerate API artifacts
+from the integrated backend; do not manually choose or splice a generated side.
+
+### Storage compatibility is the substantive boundary
+
+Main deliberately replaces synchronous access with `AsyncSqlite`, removes the
+Drizzle `orm` property and refuses encrypted originals without modifying them.
+Voice still uses synchronous access in twelve repositories and supporting guards,
+continuity/enrollment helpers and services. The assessed storage/support scope is
+approximately twenty-one files; signature propagation extends beyond that scope.
+
+Specific dependencies that cannot be resolved by choosing one conflict side:
+
+- `profile-ownership.ts` retains an exclusive SQLite connection lock. Main opens a
+  pool of two read connections. A native-driver experiment confirmed that the async
+  writer can retain the exclusive lock, but readers may open successfully and fail
+  on their first query. A real read probe during reader initialization can activate
+  main's existing fallback to its writer. No separate synchronous writer is needed.
+- `WorkDeliveryHost` requires `ownsProfile()` and synchronous delivery-register
+  checks. Main's service does not expose that method.
+- `WorkDeliveryContinuityService` verifies the exact owning connection and an active
+  transaction. Its external witness update must retain its deliberate ordering
+  relative to receipt commits.
+- Voice repositories, creation/actions/catalog services and callbacks need awaited
+  reads and writes. Converting repository signatures alone is insufficient.
+- Main's asynchronous event logging, session-file extraction and new Room hooks
+  must coexist with Voice tracked ingress, persisted-history validation and durable
+  copy/creation callbacks.
+
+Do not reintroduce main's removed encryption path, revert the asynchronous database,
+open a second synchronous writer as a shortcut, or disable Voice authority/durability
+checks to obtain a green build.
+
+The viable direction is an async port of Voice repositories and callers, with an
+explicit compatible ownership/admission design and preserved guarded transaction /
+external-witness ordering. Preserve main behavior wherever possible. This is a
+substantial compatibility task rather than a textual merge cleanup.
+
+### Synchronous SDK effect boundary — unresolved
+
+The decisive remaining design issue is not reader-pool ownership. Existing
+`PiWorkInvocation` callbacks check authority and record append evidence inside
+synchronous SDK operations, including `sessionManager.appendMessage`, guarded
+writes and effect/provider shims (`pi/work-sdk-session.ts`). These operations
+cannot safely ignore Promise-returning database checks, and their synchronous
+return contracts cannot simply be changed to async by their caller.
+
+Before continuing, establish how to preserve proof-before-effect checks and
+post-append receipt evidence at this boundary. Candidate directions are an
+explicit SDK-supported asynchronous admission/evidence boundary or a reviewed
+scoped synchronous authority proof with guaranteed invalidation and durable
+completion. Neither has been selected or verified. Holding the writer across an
+entire model/network run is not a justified shortcut. Do not convert those hooks
+to async and claim correctness because TypeScript permits a returned Promise in
+a void callback.
+
+A broader async-port experiment was saved, hash-verified and removed from the
+active working files, restoring the first-phase checkpoint:
+
+- `tmp/merge-integration/async-port-draft.zip`: exact draft files and manifest.
+- `tmp/merge-integration/async-port-draft.patch`: textual differences for review.
+
+The draft is not an accepted implementation. It contains incomplete callback
+types, awaited-map/iteration issues and transaction ordering work. In particular,
+do not replay it wholesale or treat it as tested. Reuse its useful portions only
+after settling the synchronous boundary and checking the owning transaction.
+
+## Focused verification observed
+
+- Ten resolved runtime TypeScript files parsed without syntax diagnostics.
+- The focused SDK-loading test file passed all five tests after the merge changes.
+- Frontend formatting, conflict-marker and whitespace checks passed.
+- Icon contract passed with 113 icons.
+- Translation key/interpolation/template checks passed with 5,041 messages.
+- Renderer compilation was attempted but blocked by remaining generated API
+  conflict markers; no successful complete type check is claimed.
+- Patched lockfile passed dependency supply-chain verification and lockfile-only
+  reconciliation with scripts disabled.
+- An isolated SQLite check applied all 38 combined SQL migrations successfully.
+  Duplicate numeric prefixes are not themselves a collision: the migration ledger
+  uses complete filenames and hashes. Keep existing filenames unchanged.
+
+The SQL check is not a substitute for production-driver migration/recovery tests.
+No Windows package, application restart, full build or integration test pass is
+claimed at this checkpoint.
+
+## Next technical walkthrough / questions to collect
+
+1. Review the ownership strategy needed to retain Voice's single-owner guarantees
+   while keeping main's asynchronous writer/read-pool architecture. Do not silently
+   weaken exclusion against a second backend or external SQLite access.
+2. Resolve the synchronous SDK authority/evidence boundary described above before
+   selecting the async callback contract. This is the specific technical question
+   collected for the next joint discussion; no weakened guard is assumed.
+3. Split the async compatibility port into bounded storage, caller and integration
+   tasks. Preserve exact-once delivery, stale-session fencing and witness ordering;
+   verify crash/restart and competing-owner cases before advertising capability.
+4. Finish runner/session/thread conflicts under those settled contracts, regenerate
+   API artifacts, then run focused backend/renderer and generated-contract checks.
+5. Reapply the saved local Voice work only after that baseline is coherent; resolve
+   and test any additional conflicts before producing a Windows test build.
+
+No unresolved new product requirement was found in the storage inspection. The
+remaining issue is technical integration design and verification, not a reason to
+ask the user to repeat today's functional decisions. The application should keep
+using its existing installed build until the integrated build is actually verified.

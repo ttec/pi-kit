@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import { APP_GUARD } from '@nestjs/core';
+import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { AguiModule } from '../agui/agui.module';
 import { BgAgentsModule } from '../bg-agents/bg-agents.module';
 import { BrowserModule } from '../browser/browser.module';
@@ -15,6 +15,7 @@ import { DesktopModule } from '../desktop/desktop.module';
 import { McpModule } from '../mcp/mcp.module';
 import { PackagesModule } from '../packages/packages.module';
 import { PeersModule } from '../peers/peers.module';
+import { RoomsModule } from '../rooms/rooms.module';
 import { SkillsModule } from '../skills/skills.module';
 import { SecretsModule, SecretStoreModule } from '../secrets/secrets.module';
 import { SessionModule } from '../session/session.module';
@@ -29,6 +30,7 @@ import { TranscribeModule } from '../transcribe/transcribe.module';
 import { VoiceSettingsModule } from '../voice-settings/voice-settings.module';
 import { VoiceModule } from '../voice/voice.module';
 import { BearerTokenGuard } from './auth.guard';
+import { BackendExceptionFilter } from './backend-exception.filter';
 import { loadConfig } from './config';
 import { ConfigModule } from './config.module';
 import { DevController } from './dev.controller';
@@ -74,8 +76,14 @@ const config = loadConfig();
     UsageModule,
     BgAgentsModule,
     PeersModule,
+    RoomsModule,
   ],
   controllers: [HealthController, InstanceController, ...(config.dev ? [DevController] : [])],
-  providers: [ParentProcessMonitor, BearerTokenGuard, { provide: APP_GUARD, useExisting: BearerTokenGuard }],
+  providers: [
+    ParentProcessMonitor,
+    BearerTokenGuard,
+    { provide: APP_GUARD, useExisting: BearerTokenGuard },
+    { provide: APP_FILTER, useClass: BackendExceptionFilter },
+  ],
 })
 export class AppModule {}

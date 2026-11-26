@@ -4,8 +4,18 @@ export type ClientOptions = {
     baseUrl: string;
 };
 
-export type Schema0 = string | number | boolean | null | Array<Schema0> | {
-    [key: string]: Schema0;
+export type A2aAgent = {
+    id: string;
+    name: string;
+    url: string;
+    tokenStorage: 'none' | 'keychain' | 'database';
+    createdAt: number;
+};
+
+export type A2aAgentList = Array<A2aAgent>;
+
+export type A2aJson = {
+    [key: string]: unknown;
 };
 
 export type About = {
@@ -26,6 +36,11 @@ export type About = {
         notes: Array<string>;
     };
     node: string;
+};
+
+export type AddA2aAgent = {
+    url: string;
+    token?: string;
 };
 
 export type AgentAnswer = {
@@ -69,6 +84,10 @@ export type ApprovedSkillDraft = {
     path: string;
 };
 
+export type ApproveRoomTask = {
+    environmentId?: string;
+};
+
 export type ApproveSkillDraft = {
     name: string;
     scope: 'project' | 'user';
@@ -78,6 +97,10 @@ export type ApproveSkillDraft = {
 
 export type AppSettings = {
     [key: string]: unknown;
+};
+
+export type ArchiveRoom = {
+    stopTasks?: boolean;
 };
 
 export type AttendantAction = {
@@ -173,6 +196,10 @@ export type BgAgent = {
     liveSyncs: number;
 };
 
+export type BrandLogos = {
+    [key: string]: string;
+};
+
 export type BrowserInspection = {
     ref: string;
     documentId: string;
@@ -240,6 +267,11 @@ export type Changelog = {
     text: string;
 };
 
+export type ChangeRoomCommitment = {
+    state?: 'open' | 'done' | 'cancelled';
+    dueAt?: number;
+};
+
 export type ChangesList = {
     source: 'thread' | 'worktree' | 'outcome';
     cwd: string;
@@ -247,8 +279,6 @@ export type ChangesList = {
     files: Array<ChangedFile>;
     note?: string;
 };
-
-export type ChatRef = WorkChatRef | SavedVoiceChatRef;
 
 export type CliInstallResult = {
     path: string;
@@ -318,6 +348,71 @@ export type ComposerRegistration = {
     id: string;
 };
 
+export type ComposioAddRequest = {
+    toolkit: string;
+    name: string;
+    readOnly?: boolean;
+};
+
+export type ComposioApp = {
+    toolkit: string;
+    name: string;
+    connected: boolean;
+    signInUrl: string | null;
+    error: string | null;
+};
+
+export type ComposioConnect = {
+    server: string | null;
+    signedIn: boolean;
+    problem: string | null;
+    apps: Array<ComposioApp>;
+};
+
+export type ComposioConnection = {
+    server: string;
+    toolkit: string;
+    name: string;
+    readOnly: boolean;
+    connected: boolean;
+    signInUrl: string | null;
+};
+
+export type ComposioConnectionList = Array<ComposioConnection>;
+
+export type ComposioFoundApp = {
+    toolkit: string;
+    name: string;
+    description: string;
+};
+
+export type ComposioFoundAppList = Array<ComposioFoundApp>;
+
+export type ComposioKeyRequest = {
+    apiKey: string;
+};
+
+export type ComposioStatus = {
+    configured: boolean;
+    storage: 'keychain' | 'plain' | null;
+};
+
+export type ComposioToolkit = {
+    slug: string;
+    name: string;
+    description: string;
+    logo: string | null;
+    tools: number;
+    noAuth: boolean;
+};
+
+export type ComposioToolkitList = Array<ComposioToolkit>;
+
+export type ComposioWireRequest = {
+    toolkit: string;
+    name: string;
+};
+
 export type ComputerUseState = {
     installed: boolean;
     supported: boolean;
@@ -336,6 +431,11 @@ export type ComputerUseState = {
     hyprland?: boolean;
 };
 
+export type ConfirmRoomPhone = {
+    group: string;
+    sender: string;
+};
+
 export type Connector = {
     id: string;
     name: string;
@@ -344,12 +444,31 @@ export type Connector = {
         paths: Array<string>;
         style: 'fill' | 'stroke';
     };
-    endpoint: {
+    brand?: string;
+    endpoint?: {
         url: string;
         variants?: Array<{
             id: string;
             label: string;
-            url: string;
+            url?: string;
+            scope?: string;
+            note: string;
+        }>;
+        defaultVariant?: string;
+    };
+    local?: {
+        command: string;
+        args: Array<string>;
+        env?: {
+            [key: string]: string;
+        };
+        variants?: Array<{
+            id: string;
+            label: string;
+            args?: Array<string>;
+            env?: {
+                [key: string]: string;
+            };
             note: string;
         }>;
     };
@@ -361,6 +480,19 @@ export type Connector = {
     } | {
         type: 'oauth-client';
         callbackPort: number;
+        setup: string;
+        steps?: Array<{
+            text: string;
+            links?: Array<{
+                label: string;
+                url: string;
+            }>;
+        }>;
+        scope?: string;
+        app?: string;
+        clientIdSuffix?: string;
+    } | {
+        type: 'device';
         setup: string;
     } | {
         type: 'bearer';
@@ -401,6 +533,7 @@ export type ConnectRequest = {
     variant?: string;
     exposure?: 'direct' | 'codemode' | 'deferred';
     clientId?: string;
+    clientFrom?: string;
     custom?: {
         name: string;
         url?: string;
@@ -443,6 +576,16 @@ export type Coordination = {
     }>;
 };
 
+export type CreateRoom = {
+    threadId?: string;
+    repository?: string;
+    baseCommit?: string;
+    title: string;
+    summary: string;
+    projectFolder?: string;
+    playbook?: string;
+};
+
 export type CreateThread = {
     cwd: string;
     title?: string;
@@ -450,97 +593,13 @@ export type CreateThread = {
     local?: NewLocal;
 };
 
-export type CreateWorkChatReply = {
-    v: 1;
-    callId: string;
-    ok: true;
-    result: CreateWorkChatResult;
-} | {
-    v: 1;
-    callId: string;
-    ok: false;
-    error: VoiceContextFreeError;
-};
-
-export type CreateWorkChatResult = {
-    threadRef: VoiceThreadRef;
-};
-
 export type CredentialStorage = {
     enabled: boolean;
-};
-
-export type DatabaseProtection = {
-    state: 'encrypted' | 'plain';
-    path: string;
-    reason?: string;
-    recoveryKeyShown: boolean;
 };
 
 export type DeleteSkill = {
     mtime: number;
 };
-
-export type DeliveryResult = {
-    requestId: WorkRequestId;
-    threadRef: VoiceThreadRef;
-    deliveryRevision: number;
-    receipt: 'confirmed';
-    receiptAt: VoiceDateTimeOutput;
-    status: 'unknown';
-    reason: 'AWAITING_DISPATCH';
-    retry: 'notNeeded';
-} | {
-    requestId: WorkRequestId;
-    threadRef: VoiceThreadRef;
-    deliveryRevision: number;
-    receipt: 'confirmed';
-    receiptAt: VoiceDateTimeOutput;
-    status: 'queued';
-    queueAcceptedAt: VoiceDateTimeOutput;
-    retry: 'notNeeded';
-} | {
-    requestId: WorkRequestId;
-    threadRef: VoiceThreadRef;
-    deliveryRevision: number;
-    receipt: 'confirmed';
-    receiptAt: VoiceDateTimeOutput;
-    status: 'visible';
-    queueAcceptedAt?: VoiceDateTimeOutput;
-    messageId: VoiceId;
-    visibleAt: VoiceDateTimeOutput;
-    retry: 'notNeeded';
-} | {
-    requestId: WorkRequestId;
-    threadRef: VoiceThreadRef;
-    deliveryRevision: number;
-    receipt: 'confirmed';
-    receiptAt: VoiceDateTimeOutput;
-    status: 'failed';
-    queueAcceptedAt?: VoiceDateTimeOutput;
-    reason: 'CANCELLED_BEFORE_DELIVERY' | 'SUPERSEDED' | 'REJECTED' | 'TARGET_UNAVAILABLE';
-    retry: 'sameIdAfterConfirmation' | 'notNeeded';
-} | {
-    requestId: WorkRequestId;
-    threadRef: VoiceThreadRef;
-    deliveryRevision: number;
-    receipt: 'confirmed';
-    receiptAt: VoiceDateTimeOutput;
-    status: 'unknown';
-    queueAcceptedAt?: VoiceDateTimeOutput;
-    reason: 'REPLY_LOST' | 'ATTEMPT_UNRESOLVED';
-    retry: 'blockedUnknown';
-} | {
-    requestId: WorkRequestId;
-    threadRef: VoiceThreadRef;
-    deliveryRevision: number;
-    receipt: 'notConfirmed';
-    status: 'unknown';
-    reason: 'REPLY_LOST';
-    retry: 'blockedUnknown';
-};
-
-export type DeliveryStatus = 'queued' | 'visible' | 'failed' | 'unknown';
 
 export type Diagnostics = {
     backend: {
@@ -640,6 +699,12 @@ export type Environment = {
     instanceId: string;
     name: string;
     protocolVersion: 1;
+    look?: EnvironmentLook;
+};
+
+export type EnvironmentLook = {
+    icon: 'runner' | 'neko' | 'drone' | 'mech' | 'katana' | 'skull' | 'glitch' | 'spinner' | 'oni';
+    color: number;
 };
 
 export type ExportRequest = {
@@ -650,6 +715,22 @@ export type ExportResult = {
     path: string;
     format: 'html' | 'jsonl';
     redacted?: number;
+};
+
+export type ExternalSession = {
+    key: string;
+    source: 'claude-code' | 'codex';
+    title: string;
+    updatedAt: number;
+    fingerprint: string;
+    status: 'new' | 'changed' | 'imported';
+    importedThreadId: string | null;
+};
+
+export type ExternalSessions = {
+    sessions: Array<ExternalSession>;
+    unavailable: Array<'claude-code' | 'codex'>;
+    skipped: number;
 };
 
 export type FeedbackEntry = {
@@ -671,59 +752,6 @@ export type FileNode = {
     mtime?: number;
     ignored?: boolean;
     missing?: boolean;
-};
-
-export type FindChatsCall = {
-    v: 1;
-    callId: string;
-    op: 'findChats';
-    params: FindChatsParams;
-};
-
-export type FindChatsParams = {
-    query?: string;
-    instanceId?: string;
-    projectRef?: VoiceRoutingProjectRef;
-    type?: 'work' | 'voice';
-    scope?: 'project' | 'allProjects';
-    cursor?: VoiceCursor;
-};
-
-export type FindChatsReply = {
-    v: 1;
-    callId: string;
-    ok: true;
-    result: VoiceChatsPage;
-} | {
-    v: 1;
-    callId: string;
-    ok: false;
-    error: VoiceContextFreeError;
-};
-
-export type FindProjectsCall = {
-    v: 1;
-    callId: string;
-    op: 'findProjects';
-    params: FindProjectsParams;
-};
-
-export type FindProjectsParams = {
-    instanceId?: string;
-    query?: string;
-    cursor?: VoiceCursor;
-};
-
-export type FindProjectsReply = {
-    v: 1;
-    callId: string;
-    ok: true;
-    result: VoiceProjectsPage;
-} | {
-    v: 1;
-    callId: string;
-    ok: false;
-    error: VoiceContextFreeError;
 };
 
 export type ForkThread = {
@@ -750,141 +778,6 @@ export type FsRename = {
     to: string;
 };
 
-export type GetChatCapabilitiesCall = {
-    v: 1;
-    callId: string;
-    op: 'getChatCapabilities';
-    params: {
-        [key: string]: never;
-    };
-};
-
-export type GetChatCapabilitiesReply = {
-    v: 1;
-    callId: string;
-    ok: true;
-    result: VoiceCapabilities;
-} | {
-    v: 1;
-    callId: string;
-    ok: false;
-    error: VoiceContextFreeError;
-};
-
-export type GetChatHistoryCall = {
-    v: 1;
-    callId: string;
-    op: 'getChatHistory';
-    params: GetHistoryParams;
-};
-
-export type GetChatHistoryReply = {
-    v: 1;
-    callId: string;
-    ok: true;
-    result: HistoryPage;
-} | {
-    v: 1;
-    callId: string;
-    ok: false;
-    error: VoiceContextFreeError;
-};
-
-export type GetChatStatusCall = {
-    v: 1;
-    callId: string;
-    op: 'getChatStatus';
-    params: GetChatStatusParams;
-};
-
-export type GetChatStatusParams = {
-    chatRef: ChatRef;
-};
-
-export type GetChatStatusReply = {
-    v: 1;
-    callId: string;
-    ok: true;
-    result: GetChatStatusResult;
-} | {
-    v: 1;
-    callId: string;
-    ok: false;
-    error: VoiceContextFreeError;
-};
-
-export type GetChatStatusResult = {
-    chatRef: WorkChatRef;
-    status: VoiceWorkChatStatus;
-} | {
-    chatRef: SavedVoiceChatRef;
-    status: VoiceSavedChatStatus;
-};
-
-export type GetDeliveryStatusCall = {
-    v: 1;
-    callId: string;
-    op: 'getDeliveryStatus';
-    params: GetDeliveryStatusParams;
-};
-
-export type GetDeliveryStatusParams = {
-    requestId: WorkRequestId;
-    threadRef: VoiceThreadRef;
-};
-
-export type GetDeliveryStatusReply = {
-    v: 1;
-    callId: string;
-    ok: true;
-    result: GetDeliveryStatusResult;
-} | {
-    v: 1;
-    callId: string;
-    ok: false;
-    error: VoiceContextFreeError;
-};
-
-export type GetDeliveryStatusResult = {
-    found: true;
-    delivery: DeliveryResult;
-} | {
-    found: false;
-    requestId: WorkRequestId;
-    threadRef: VoiceThreadRef;
-};
-
-export type GetHistoryParams = {
-    chatRef: ChatRef;
-    selection: HistorySelection;
-    cursor?: VoiceCursor;
-};
-
-export type GetStoredToolOutputCall = {
-    v: 1;
-    callId: string;
-    op: 'getStoredToolOutput';
-    params: GetToolOutputParams;
-};
-
-export type GetStoredToolOutputReply = {
-    v: 1;
-    callId: string;
-    ok: true;
-    result: ToolOutputPage;
-} | {
-    v: 1;
-    callId: string;
-    ok: false;
-    error: VoiceContextFreeError;
-};
-
-export type GetToolOutputParams = {
-    chatRef: ChatRef;
-    entryId: VoiceId;
-    cursor?: VoiceCursor;
-};
-
 export type GitInitResult = {
     git: boolean;
 };
@@ -900,61 +793,6 @@ export type Health = {
     };
 };
 
-export type HistoryItem = {
-    id: VoiceId;
-    sourceEntryId: VoiceId;
-    type: 'message' | 'agent_report' | 'visible_note' | 'handoff';
-    role: 'user' | 'assistant' | 'system';
-    text: string;
-    timestamp?: VoiceDateTimeOutput;
-    hasNonText?: true;
-    agent?: {
-        id: VoiceId;
-        name?: string;
-    };
-    handoff?: {
-        requestId: string;
-        threadRef: VoiceThreadRef;
-        status: DeliveryStatus;
-    };
-    toolOutputs?: Array<{
-        entryId: VoiceId;
-        toolName: string;
-        isError: boolean;
-        storedTruncated: boolean;
-    }>;
-};
-
-export type HistoryPage = {
-    chatRef: ChatRef;
-    snapshotId: VoiceId;
-    nextCursor?: VoiceCursor;
-    items: Array<HistoryItem>;
-};
-
-export type HistoryRange = {
-    kind: 'time';
-    from?: VoiceDateTimeInput;
-    to?: VoiceDateTimeInput;
-} | {
-    kind: 'messages';
-    from?: VoiceId;
-    to?: VoiceId;
-};
-
-export type HistorySelection = {
-    kind: 'all';
-} | {
-    kind: 'latest';
-    count: number;
-} | {
-    kind: 'range';
-    range: HistoryRange;
-} | {
-    kind: 'backward';
-    before?: VoiceId;
-};
-
 export type HunkLabelEntry = {
     id: string;
     file: string;
@@ -967,6 +805,11 @@ export type HunkLabelEntry = {
     excerpt?: Array<string>;
     by: 'model' | 'ledger' | 'default' | 'person';
     was?: 'specified' | 'corrected' | 'autonomous' | 'manual';
+};
+
+export type ImportExternalSession = {
+    key: string;
+    fingerprint: string;
 };
 
 export type ImportSession = {
@@ -1080,87 +923,6 @@ export type LearnedVerification = {
     at?: number;
     summary?: string;
     stale: boolean;
-};
-
-export type ListInstancesCall = {
-    v: 1;
-    callId: string;
-    op: 'listInstances';
-    params: ListInstancesParams;
-};
-
-export type ListInstancesParams = {
-    cursor?: VoiceCursor;
-};
-
-export type ListInstancesReply = {
-    v: 1;
-    callId: string;
-    ok: true;
-    result: VoiceInstancesPage;
-} | {
-    v: 1;
-    callId: string;
-    ok: false;
-    error: VoiceContextFreeError;
-};
-
-export type ListWorkingChatsCall = {
-    v: 1;
-    callId: string;
-    op: 'listWorkingChats';
-    params: ListWorkingChatsParams;
-};
-
-export type ListWorkingChatsParams = {
-    filter: 'visible' | 'inactive' | 'all';
-    sourceVoiceChatRef?: VoiceChatRef;
-    cursor?: VoiceCursor;
-};
-
-export type ListWorkingChatsReply = {
-    v: 1;
-    callId: string;
-    ok: true;
-    result: VoiceAssignmentsPage;
-} | {
-    v: 1;
-    callId: string;
-    ok: false;
-    error: VoiceContextFreeError;
-};
-
-export type ListWorkModelsCall = {
-    v: 1;
-    callId: string;
-    op: 'listWorkModels';
-    params: ListWorkModelsParams;
-};
-
-export type ListWorkModelsParams = {
-    projectRef: VoiceRoutingProjectRef;
-    query?: string;
-};
-
-export type ListWorkModelsReply = {
-    v: 1;
-    callId: string;
-    ok: true;
-    result: ListWorkModelsResult;
-} | {
-    v: 1;
-    callId: string;
-    ok: false;
-    error: VoiceContextFreeError;
-};
-
-export type ListWorkModelsResult = {
-    projectRef: VoiceRoutingProjectRef;
-    models: Array<{
-        model: VoiceWorkModelRef;
-        name: string;
-        thinkingLevels: Array<'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'>;
-    }>;
 };
 
 export type LiteLlmConnect = {
@@ -1691,6 +1453,9 @@ export type McpServer = {
     tools?: number;
     error?: string;
     oauth: boolean;
+    clientId?: string;
+    oauthScope?: string;
+    signedIn?: boolean;
     signIn?: {
         phase: 'waiting' | 'failed' | 'cancelled';
         url?: string;
@@ -2163,6 +1928,231 @@ export type PiUpdateCheck = {
     command: string;
 };
 
+export type PlaybookAgentSettings = {
+    /**
+     * The model as provider/id, such as anthropic/claude-opus-5-5; the host’s default when left out.
+     */
+    model?: string;
+    /**
+     * The thinking effort; the host’s default when left out.
+     */
+    thinking?: 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+};
+
+export type PlaybookCalendarSource = {
+    /**
+     * Events from now until this many days ahead.
+     */
+    days: number;
+    /**
+     * An iCalendar URL or file instead of the calendars of this computer; may hold {param} and ${ENV}.
+     */
+    ics?: string;
+};
+
+export type PlaybookCheck = {
+    level: 'ok' | 'warn' | 'error';
+    subject: string;
+    message: string;
+};
+
+export type PlaybookConfig = {
+    lead?: PlaybookAgentSettings;
+    workers?: PlaybookAgentSettings;
+    participants: Array<PlaybookParticipant>;
+    tools: {
+        [key: string]: PlaybookTool;
+    };
+    'safe-outputs': {
+        [key: string]: PlaybookSafeOutput;
+    };
+    vars: {
+        [key: string]: string;
+    };
+    on: {
+        schedule: Array<PlaybookSchedule>;
+        poll: Array<PlaybookPoll>;
+    };
+    stages: Array<string>;
+    gates: {
+        [key: string]: 'owner' | 'lead';
+    };
+};
+
+export type PlaybookDetail = {
+    name: string;
+    description: string;
+    folder: string;
+    origin: 'room' | 'repository';
+    skill: string;
+    yaml: string;
+    config: PlaybookConfig | null;
+    error: string | null;
+    stage: string | null;
+    triggers: Array<PlaybookTriggerState>;
+    usage: {
+        [key: string]: number;
+    };
+    checks: Array<PlaybookCheck>;
+};
+
+export type PlaybookFire = {
+    dry?: boolean;
+};
+
+export type PlaybookFireResult = {
+    text: string;
+    items: Array<{
+        key: string;
+        fresh: boolean;
+    }>;
+};
+
+export type PlaybookList = Array<PlaybookSummary>;
+
+export type PlaybookMailSource = {
+    /**
+     * A mailbox of Mail on this computer.
+     */
+    mailbox: string;
+    /**
+     * Only unread messages.
+     */
+    unread: boolean;
+    /**
+     * The newest messages, at most this many.
+     */
+    limit: number;
+    /**
+     * Open Mail when it is not running.
+     */
+    launch: boolean;
+};
+
+export type PlaybookMcpCall = {
+    /**
+     * The MCP server, as it is named in the user’s mcp.json.
+     */
+    server: string;
+    /**
+     * The tool of that server to call.
+     */
+    tool: string;
+    /**
+     * The tool’s arguments; strings may hold {param}.
+     */
+    args: {
+        [key: string]: unknown;
+    };
+};
+
+export type PlaybookParticipant = {
+    /**
+     * A short role name, such as security or skeptic.
+     */
+    role: string;
+    agent: {
+        local?: boolean;
+        machine?: string;
+        agent?: string;
+    };
+    instructions: string;
+    /**
+     * The model as provider/id, such as anthropic/claude-opus-5-5; the host’s default when left out.
+     */
+    model?: string;
+    thinking?: 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+};
+
+export type PlaybookPoll = {
+    id: string;
+    tool: string;
+    every: string;
+    with: {
+        [key: string]: string;
+    };
+    key?: Array<string>;
+    say: string;
+};
+
+export type PlaybookSafeOutput = {
+    run?: Array<string>;
+    mcp?: PlaybookMcpCall;
+    mail?: PlaybookMailSource;
+    calendar?: PlaybookCalendarSource;
+    description: string;
+    /**
+     * draft: the owner approves each call; auto: it runs.
+     */
+    mode: 'draft' | 'auto';
+    /**
+     * At most this many calls a day.
+     */
+    max?: number;
+};
+
+export type PlaybookSchedule = {
+    id: string;
+    every?: string;
+    /**
+     * Five cron fields in this computer’s time zone, such as 0 8 * * 1-5.
+     */
+    cron?: string;
+    say: string;
+};
+
+export type PlaybookSummary = {
+    name: string;
+    description: string;
+    path: string;
+    origin: 'room' | 'repository';
+    roles: Array<string>;
+    tools: Array<string>;
+    outputs: Array<string>;
+    triggers: number;
+    stages: Array<string>;
+    error: string | null;
+};
+
+export type PlaybookTool = {
+    run?: Array<string>;
+    mcp?: PlaybookMcpCall;
+    mail?: PlaybookMailSource;
+    calendar?: PlaybookCalendarSource;
+    description: string;
+};
+
+export type PlaybookTriggerState = {
+    id: string;
+    kind: 'schedule' | 'poll';
+    every: string | null;
+    cron: string | null;
+    tool: string | null;
+    say: string;
+    lastRun: number | null;
+    nextRun: number | null;
+};
+
+export type PlaybookTry = {
+    tool: string;
+    params?: {
+        [key: string]: string;
+    };
+};
+
+export type PlaybookTryResult = {
+    ran: boolean;
+    ok: boolean;
+    call: string;
+    output: string;
+};
+
+export type PostRoomMessage = {
+    text: string;
+    route: 'lead' | 'none';
+    images?: Array<RoomImage>;
+};
+
 export type Problem = {
     statusCode: number;
     message: string | Array<string>;
@@ -2194,11 +2184,6 @@ export type ProjectGit = {
     }>;
     remoteBranches: Array<string>;
     hasRemote: boolean;
-};
-
-export type ProjectRef = {
-    instanceId: string;
-    cwd: string;
 };
 
 export type ProjectScores = {
@@ -2270,9 +2255,6 @@ export type PutReviewComments = {
 export type QueueSnapshot = {
     steering: Array<string>;
     followUp: Array<string>;
-    tracked?: TrackedQueueSnapshot;
-    trackedRows?: TrackedQueueRows;
-    editingBlocked?: true;
 };
 
 export type QueueTarget = {
@@ -2296,10 +2278,6 @@ export type ReadyResult = {
     model: string;
     message: string;
     ms: number;
-};
-
-export type RecoveryKey = {
-    key: string;
 };
 
 export type RedactionState = {
@@ -2369,11 +2347,6 @@ export type Restarting = {
     restarting: true;
 };
 
-export type RetryConfirmation = {
-    confirmationId: string;
-    expectedDeliveryRevision: number;
-};
-
 export type RevertRequest = {
     file: string;
     source: 'thread' | 'worktree';
@@ -2388,6 +2361,11 @@ export type ReviewComment = {
     endLine?: number;
     snippet: string;
     text: string;
+};
+
+export type ReviewRoomPhone = {
+    id: number;
+    direction: 'input' | 'delivery';
 };
 
 export type RevokeTrust = {
@@ -2406,11 +2384,492 @@ export type RevokeTrustResult = {
     running: number;
 };
 
-export type SavedVoiceChatRef = {
-    instanceId: string;
-    voiceChatId: string;
-    type: 'voice';
+export type Room = {
+    id: string;
+    title: string;
+    repository: string;
+    hostInstanceId: string;
+    baseCommit: string;
+    waiting: number;
+    createdAt: number;
 };
+
+export type RoomAction = {
+    id: string;
+    kind: 'call' | 'advance' | 'playbook';
+    name: string;
+    summary: string;
+    payload: {
+        [key: string]: unknown;
+    };
+    state: 'pending' | 'done' | 'failed' | 'discarded';
+    result: string | null;
+    createdAt: number;
+    decidedAt: number | null;
+};
+
+export type RoomActionDecision = {
+    decision: 'approve' | 'discard';
+};
+
+export type RoomAssistantPolicy = {
+    enabled: boolean;
+    timezone: string;
+    quietStart: string | null;
+    quietEnd: string | null;
+    dailyLimit: number;
+    dailyRunLimit?: number;
+};
+
+export type RoomAssistantStatus = {
+    policy: RoomAssistantPolicy;
+    memory: Array<RoomFact>;
+    commitments: Array<RoomCommitment>;
+    folders: Array<RoomFolder>;
+    workspace: string;
+    files?: Array<{
+        path: string;
+        size: number;
+    }>;
+    work: Array<{
+        id: string;
+        title: string;
+        state: 'queued' | 'running' | 'done' | 'failed' | 'review';
+        kind: string;
+        createdAt: number;
+    }>;
+};
+
+export type RoomChannelBinding = {
+    group: string;
+    groupName: string;
+    sender: string;
+    senderName: string;
+};
+
+export type RoomChannelSettings = {
+    values: {
+        [key: string]: string;
+    };
+};
+
+export type RoomChannelStatus = {
+    connection: 'disconnected' | 'connecting' | 'qr' | 'connected' | 'error';
+    qr: string | null;
+    error: string | null;
+    binding: RoomChannelBinding | null;
+    candidate: RoomChannelBinding | null;
+    expiresAt: number | null;
+    input?: {
+        lastGroupAt: number | null;
+        lastOwnGroupAt: number | null;
+        lastAcceptedAt: number | null;
+        ignoredHistory: number;
+    };
+    appUrl?: string | null;
+    verifiedAt?: number | null;
+    pendingDeliveries?: number;
+    lastDelivery?: {
+        sentAt: number | null;
+        deliveredAt: number | null;
+        readAt: number | null;
+    } | null;
+    queued: number;
+    needsReview: number;
+    review: Array<{
+        id: number;
+        direction: 'input' | 'delivery';
+        text: string;
+    }>;
+    channel: 'whatsapp' | 'signal' | 'slack' | 'telegram';
+    configured?: boolean;
+    removedFromRoom?: boolean;
+    identity?: {
+        id: string;
+        username: string;
+        name: string;
+    };
+    dependency?: {
+        available: boolean;
+        version: string | null;
+        path: string | null;
+        error: string | null;
+    } | null;
+};
+
+export type RoomClone = {
+    folder: string;
+    clean: boolean;
+};
+
+export type RoomCloneList = Array<RoomClone>;
+
+export type RoomCommitment = {
+    title: string;
+    details: string;
+    dueAt: number;
+    timezone: string;
+    dailyAt: string | null;
+    source: string;
+    id: string;
+    state: 'open' | 'done' | 'cancelled';
+    lastFiredAt: number | null;
+};
+
+export type RoomCommitmentInput = {
+    title: string;
+    details?: string;
+    dueAt: number;
+    timezone: string;
+    dailyAt?: string | null;
+    source?: string;
+};
+
+export type RoomDetail = {
+    room: Room;
+    summary: string;
+    lead: RoomLeadState;
+    leadThreadId: string | null;
+    projectFolder: string | null;
+    folder: string | null;
+    mode: 'supervised' | 'assisted';
+    paused: boolean;
+    rehearsal: boolean;
+    playbook: string | null;
+    stage: string | null;
+    stages: Array<string>;
+    actions: Array<RoomAction>;
+    memory: Array<RoomMemoryEntry>;
+    leadQuestions: Array<RoomTaskQuestion>;
+    events: Array<RoomEvent>;
+    tasks: Array<RoomTask>;
+};
+
+export type RoomDirectory = Array<RoomDirectoryEntry>;
+
+export type RoomDirectoryEntry = {
+    room: Room;
+    hostName: string;
+    local: boolean;
+    hostReachable: boolean;
+    lastSeenAt: number;
+};
+
+export type RoomEvent = {
+    roomId: string;
+    seq: number;
+    workId?: string | null;
+    kind: 'message' | 'note' | 'task' | 'app';
+    actor: 'owner' | 'lead' | 'coordinator' | 'worker' | 'consultant';
+    text: string;
+    images: number;
+    taskId: string | null;
+    environmentId?: string | null;
+    role?: string | null;
+    app?: {
+        serverHash: string;
+        serverId: string;
+        tool?: string;
+        resourceUri: string;
+        result: {
+            content: Array<{
+                [key: string]: unknown;
+            }>;
+            structuredContent?: {
+                [key: string]: unknown;
+            };
+            isError?: boolean;
+            [key: string]: unknown;
+        };
+        toolInput?: {
+            [key: string]: unknown;
+        };
+        [key: string]: unknown;
+    } | null;
+    createdAt: number;
+};
+
+export type RoomFact = {
+    key: string;
+    text: string;
+    updatedBy: string;
+    updatedAt: number;
+};
+
+export type RoomFactInput = {
+    key: string;
+    text: string;
+};
+
+export type RoomFile = {
+    name: string;
+    data: string;
+    mime: string;
+};
+
+export type RoomFolder = {
+    alias: string;
+    target: string;
+    id: string;
+    environmentId: string;
+    canonical: string;
+    access: 'read';
+    available: boolean;
+    reason: string | null;
+};
+
+export type RoomFolderInput = {
+    alias: string;
+    target: string;
+};
+
+export type RoomImage = {
+    mimeType: 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp';
+    data: string;
+};
+
+export type RoomLeadState = 'idle' | 'working' | 'error';
+
+export type RoomList = Array<Room>;
+
+export type RoomLive = {
+    id: string;
+    actor: 'lead' | 'consultant' | 'worker';
+    role: string | null;
+    taskId: string | null;
+    environmentId: string | null;
+    text: string;
+    reset: boolean;
+    activity: string | null;
+    done: boolean;
+};
+
+export type RoomMemoryEntry = {
+    key: string;
+    text: string;
+    updatedBy: string;
+    updatedAt: number;
+    scope: 'room' | 'playbook';
+};
+
+export type RoomMode = 'supervised' | 'assisted';
+
+export type RoomParticipant = {
+    /**
+     * A short role name, such as security or skeptic.
+     */
+    role: string;
+    agent: {
+        local?: boolean;
+        machine?: string;
+        agent?: string;
+    };
+    instructions: string;
+    /**
+     * The model as provider/id, such as anthropic/claude-opus-5-5; the host’s default when left out.
+     */
+    model?: string;
+    thinking?: 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+    source: 'room' | 'playbook';
+};
+
+export type RoomParticipantInput = {
+    /**
+     * A short role name, such as security or skeptic.
+     */
+    role: string;
+    agent?: {
+        local?: boolean;
+        machine?: string;
+        agent?: string;
+    };
+    instructions?: string;
+    /**
+     * The model as provider/id, such as anthropic/claude-opus-5-5; the host’s default when left out.
+     */
+    model?: string;
+    thinking?: 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+};
+
+export type RoomParticipants = {
+    members: Array<RoomParticipant>;
+};
+
+export type RoomParticipantTargets = {
+    machines: Array<RoomWorkerCandidate>;
+    agents: Array<A2aAgent>;
+};
+
+export type RoomPhoneConfig = {
+    appUrl: string;
+};
+
+export type RoomPhoneLink = {
+    code: string;
+    expiresAt: number;
+};
+
+export type RoomPhoneStatus = {
+    connection: 'disconnected' | 'connecting' | 'qr' | 'connected' | 'error';
+    qr: string | null;
+    error: string | null;
+    binding: RoomChannelBinding | null;
+    candidate: RoomChannelBinding | null;
+    expiresAt: number | null;
+    input?: {
+        lastGroupAt: number | null;
+        lastOwnGroupAt: number | null;
+        lastAcceptedAt: number | null;
+        ignoredHistory: number;
+    };
+    appUrl?: string | null;
+    verifiedAt?: number | null;
+    pendingDeliveries?: number;
+    lastDelivery?: {
+        sentAt: number | null;
+        deliveredAt: number | null;
+        readAt: number | null;
+    } | null;
+    queued: number;
+    needsReview: number;
+    review: Array<{
+        id: number;
+        direction: 'input' | 'delivery';
+        text: string;
+    }>;
+};
+
+export type RoomRun = {
+    id: string;
+    roomId: string;
+    number: number;
+    cause: 'owner' | 'schedule' | 'poll' | 'approval' | 'stage' | 'agent';
+    trigger: string | null;
+    title: string;
+    playbook: string | null;
+    stage: string | null;
+    state: 'running' | 'waiting' | 'done' | 'failed' | 'stopped';
+    summary: string | null;
+    startedAt: number;
+    endedAt: number | null;
+    steps: Array<RoomRunStep>;
+};
+
+export type RoomRunList = Array<RoomRun>;
+
+export type RoomRunStep = {
+    seq: number;
+    kind: 'tool' | 'output' | 'consult' | 'advance';
+    name: string;
+    detail: string;
+    state: 'running' | 'waiting' | 'done' | 'failed' | 'discarded';
+    output: string | null;
+    startedAt: number;
+    endedAt: number | null;
+};
+
+export type RoomStartPreview = {
+    title: string;
+    repository: string;
+    branch: string | null;
+    baseCommit: string;
+    uncommittedFiles: number;
+};
+
+export type RoomStreamLine = {
+    type: 'event';
+    event: RoomEvent;
+} | {
+    type: 'lead';
+    state: RoomLeadState;
+    questions?: Array<RoomTaskQuestion>;
+} | {
+    type: 'room';
+    title?: string;
+    mode: RoomMode;
+    paused: boolean;
+    rehearsal?: boolean;
+    stage?: string | null;
+    playbook?: string | null;
+} | {
+    type: 'action';
+    action: RoomAction;
+} | {
+    type: 'run';
+    run: RoomRun;
+} | {
+    type: 'live';
+    live: RoomLive;
+} | {
+    type: 'memory';
+    entry: RoomMemoryEntry;
+} | {
+    type: 'task';
+    task: RoomTask;
+};
+
+export type RoomTask = {
+    id: string;
+    roomId: string;
+    title: string;
+    brief: string;
+    acceptance: string;
+    state: RoomTaskState;
+    environmentId: string;
+    attempt: number;
+    base: string;
+    branch: string | null;
+    head: string | null;
+    report: string | null;
+    files: Array<RoomTaskFile>;
+    questions: Array<RoomTaskQuestion>;
+    review: 'none' | 'pending' | 'accepted';
+    reviewRounds: number;
+    createdAt: number;
+    updatedAt: number;
+};
+
+export type RoomTaskAnswer = {
+    answers: Array<{
+        id: string;
+        confirmed?: boolean;
+        value?: string;
+        cancelled?: boolean;
+    }>;
+};
+
+export type RoomTaskFile = {
+    path: string;
+    added: number;
+    removed: number;
+};
+
+export type RoomTaskQuestion = {
+    id: string;
+    method: 'confirm' | 'select' | 'input' | 'editor';
+    title: string;
+    message?: string;
+    options?: Array<string>;
+    placeholder?: string;
+    tool?: string;
+};
+
+export type RoomTaskState = 'proposed' | 'declined' | 'running' | 'submitted' | 'failed' | 'stopped' | 'integrated';
+
+export type RoomWorkDecision = {
+    retry: boolean;
+};
+
+export type RoomWorkerCandidate = {
+    environmentId: string;
+    name: string;
+    local: boolean;
+    ready: boolean;
+    reason: string | null;
+    look?: EnvironmentLook;
+};
+
+export type RoomWorkerCandidateList = Array<RoomWorkerCandidate>;
 
 export type SaveLearnedSkill = {
     text: string;
@@ -2438,48 +2897,7 @@ export type ScratchFolder = {
     path: string;
 };
 
-export type SearchChatHistoryCall = {
-    v: 1;
-    callId: string;
-    op: 'searchChatHistory';
-    params: SearchHistoryParams;
-};
-
-export type SearchChatHistoryReply = {
-    v: 1;
-    callId: string;
-    ok: true;
-    result: SearchPage;
-} | {
-    v: 1;
-    callId: string;
-    ok: false;
-    error: VoiceContextFreeError;
-};
-
-export type SearchHistoryParams = {
-    chatRef: ChatRef;
-    query: string;
-    range?: HistoryRange;
-    before?: number;
-    after?: number;
-    cursor?: VoiceCursor;
-};
-
-export type SearchPage = {
-    chatRef: ChatRef;
-    snapshotId: VoiceId;
-    nextCursor?: VoiceCursor;
-    items: Array<HistoryItem>;
-    hits: Array<{
-        id: VoiceId;
-        beforeIds: Array<VoiceId>;
-        afterIds: Array<VoiceId>;
-    }>;
-};
-
 export type SecretsProtection = {
-    database: DatabaseProtection;
     disk: DiskEncryption;
 };
 
@@ -2500,33 +2918,6 @@ export type SecretsStatus = {
     unattended?: boolean;
 };
 
-export type SendChatMessageCall = {
-    v: 1;
-    callId: string;
-    op: 'sendChatMessage';
-    params: SendChatMessageParams;
-};
-
-export type SendChatMessageParams = {
-    target: 'current' | VoiceThreadRef;
-    requestId: WorkRequestId;
-    text: string;
-    delivery?: 'steer' | 'followUp';
-    retryConfirmation?: RetryConfirmation;
-};
-
-export type SendChatMessageReply = {
-    v: 1;
-    callId: string;
-    ok: true;
-    result: DeliveryResult;
-} | {
-    v: 1;
-    callId: string;
-    ok: false;
-    error: VoiceContextFreeError;
-};
-
 export type SessionContext = {
     contextTokens: number | null;
     contextWindow: number | null;
@@ -2540,10 +2931,9 @@ export type SessionContext = {
     items: Array<ContextItem>;
 };
 
-export type SessionRef = {
-    voiceChatRef: VoiceChatRef;
-    sessionId: string;
-    generation: number;
+export type SessionDiagnostic = {
+    level: 'info' | 'warning' | 'error';
+    message: string;
 };
 
 export type SessionStats = {
@@ -2575,12 +2965,7 @@ export type SessionStats = {
     streaming: boolean;
     waitingForAnswer: boolean;
     cwd: string;
-};
-
-export type SessionStatusView = {
-    session: SessionRef;
-    state: 'starting' | 'connected' | 'ending' | 'ended' | 'failed';
-    statusRevision: number;
+    diagnostics: Array<SessionDiagnostic>;
 };
 
 export type SessionTree = {
@@ -2594,33 +2979,6 @@ export type SessionTree = {
 
 export type SetComputerUse = {
     enabled: boolean;
-};
-
-export type SetCurrentChatCall = {
-    v: 1;
-    callId: string;
-    op: 'setCurrentChat';
-    params: SetCurrentChatParams;
-};
-
-export type SetCurrentChatParams = {
-    threadRef: VoiceThreadRef;
-};
-
-export type SetCurrentChatReply = {
-    v: 1;
-    callId: string;
-    ok: true;
-    result: SetCurrentChatResult;
-} | {
-    v: 1;
-    callId: string;
-    ok: false;
-    error: VoiceContextFreeError;
-};
-
-export type SetCurrentChatResult = {
-    threadRef: VoiceThreadRef;
 };
 
 export type SetThreadProtection = {
@@ -2825,12 +3183,6 @@ export type SkillVerification = {
     error?: string;
     tokens?: number;
     cost?: number;
-};
-
-export type StableQueueTarget = {
-    threadRef: VoiceThreadRef;
-    queueEntryId: string;
-    expectedRevision: number;
 };
 
 export type StageRequest = {
@@ -3131,48 +3483,6 @@ export type ToggleResource = {
     cwd?: string;
 };
 
-export type ToolOutputPage = {
-    chatRef: ChatRef;
-    snapshotId: VoiceId;
-    nextCursor?: VoiceCursor;
-    entryId: VoiceId;
-    toolName: string;
-    isError: boolean;
-    storedTruncated: boolean;
-    text: string;
-    offset: number;
-    nextOffset: number;
-    complete: boolean;
-};
-
-export type TrackedQueueEdit = {
-    kind: 'promote' | 'remove' | 'clear' | 'merge';
-    target: StableQueueTarget;
-} | {
-    kind: 'replace';
-    target: StableQueueTarget;
-    text: string;
-};
-
-export type TrackedQueueEntry = {
-    queueEntryId: string;
-    requestId: string;
-    attemptId?: string;
-    kind: 'steer' | 'followUp';
-    text: string;
-};
-
-export type TrackedQueueRows = {
-    steering: Array<string | null>;
-    followUp: Array<string | null>;
-};
-
-export type TrackedQueueSnapshot = {
-    threadRef: VoiceThreadRef;
-    revision: number;
-    entries: Array<TrackedQueueEntry>;
-};
-
 export type TranscribeResult = {
     text: string;
     language: '' | 'en' | 'de' | 'fr' | 'es' | 'it' | 'nl' | 'pl';
@@ -3329,6 +3639,14 @@ export type UpdateRequest = {
     targets: Array<'pi' | 'packages' | 'models' | 'app'>;
 };
 
+export type UpdateRoom = {
+    title?: string;
+    mode?: RoomMode;
+    paused?: boolean;
+    playbook?: string | null;
+    rehearsal?: boolean;
+};
+
 export type UpdateRow = {
     target: 'pi' | 'packages' | 'models' | 'app';
     state: 'unknown' | 'current' | 'outdated' | 'running' | 'done' | 'failed' | 'cancelled' | 'unavailable';
@@ -3383,812 +3701,6 @@ export type VerifyPlan = {
     busy: boolean;
 };
 
-export type VoiceAssignmentsPage = {
-    items: Array<VoiceWorkAssignment>;
-    nextCursor?: VoiceCursor;
-};
-
-export type VoiceAudioFormat = {
-    formatVersion: 1;
-    codec: 'pcm16le';
-    sampleRateHz: 24000;
-    channels: 1;
-    captureBlockSamples: 480;
-    playbackMaxSamples: 2400;
-};
-
-export type VoiceAudioGrant = string;
-
-export type VoiceAudioGrantRequest = {
-    session: SessionRef;
-    negotiation: VoiceAudioNegotiation;
-};
-
-export type VoiceAudioGrantResult = {
-    grant: VoiceAudioGrant;
-    endpoint: string;
-    negotiation: VoiceAudioNegotiation;
-    expiresAtMs: number;
-};
-
-export type VoiceAudioInterruptRequest = {
-    session: SessionRef;
-    connectionId: string;
-};
-
-export type VoiceAudioInterruptResult = {
-    streamEpoch: number;
-};
-
-export type VoiceAudioNegotiation = {
-    framingVersion: 1;
-    format: VoiceAudioFormat;
-    directions: 'capture' | 'playback' | 'duplex';
-};
-
-export type VoiceAudioPairRequest = {
-    endpoint: string;
-    processStartId: string;
-};
-
-export type VoiceCapabilities = {
-    ownerInstanceId: string;
-    contracts: Array<{
-        name: 'C-0' | 'C-H' | 'C-P' | 'C-L' | 'C-D' | 'C-A' | 'C-W';
-        version: number;
-        sha256: string;
-    }>;
-    operations: Array<{
-        op: 'getChatCapabilities' | 'listInstances' | 'findInstances' | 'findProjects' | 'findChats' | 'listWorkingChats' | 'setCurrentChat' | 'getChatStatus' | 'getChatHistory' | 'searchChatHistory' | 'getStoredToolOutput' | 'listWorkModels' | 'createWorkChat' | 'sendChatMessage' | 'getDeliveryStatus' | 'startSession' | 'submitText' | 'savePluginState' | 'endSession' | 'finishSession';
-        versions: Array<number>;
-    }>;
-    historySources: Array<'work' | 'voice'>;
-};
-
-export type VoiceCaptionHistory = {
-    items: Array<{
-        messageId: VoiceId;
-        sessionId: string;
-        blockOrder: number;
-        fragmentOrder: number;
-    }>;
-};
-
-export type VoiceCaptionHistoryRequest = {
-    voiceChatRef: VoiceChatRef;
-    messageIds: Array<VoiceId>;
-};
-
-export type VoiceCaptionStream = {
-    session: SessionRef;
-    afterSeq: number;
-};
-
-export type VoiceCaptionStreamEvent = {
-    v: 1;
-    eventId: string;
-    session: SessionRef;
-    seq: number;
-    type: 'captionUpdated';
-    payload: {
-        utteranceId: string;
-        revision: number;
-        text: string;
-        phase: 'partial' | 'final';
-        presentation: {
-            blockOrder: number;
-            fragmentOrder: number;
-        };
-        role: 'user' | 'assistant';
-        stored?: {
-            messageId: VoiceId;
-            historySeq: number;
-        };
-    };
-};
-
-export type VoiceCatalogChat = {
-    pluginId: VoiceId;
-    profileId: VoiceId;
-    configSchemaVersion: number;
-    voiceChatRef: VoiceChatRef;
-    projectRef: ProjectRef;
-    title: VoiceId;
-    status: 'starting' | 'connected' | 'ending' | 'ended' | 'failed' | 'inactive';
-    profileAvailable: boolean;
-    modelMetadata?: {
-        voiceModel?: VoiceId;
-        model: VoiceId;
-        reasoningEffort?: 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh';
-    };
-    nextSessionPolicy: VoicePluginPolicy;
-};
-
-export type VoiceCatalogPage = {
-    chats: Array<VoiceCatalogChat>;
-    profiles: Array<VoiceCatalogProfile>;
-    paired: boolean;
-    next?: string;
-};
-
-export type VoiceCatalogProfile = {
-    pluginId: VoiceId;
-    profileId: VoiceId;
-    configSchemaVersion: number;
-};
-
-export type VoiceCatalogRequest = {
-    after?: string;
-};
-
-export type VoiceChatRef = {
-    instanceId: string;
-    voiceChatId: string;
-};
-
-export type VoiceChatsPage = {
-    items: Array<VoiceWorkChatHit | VoiceSavedChatHit>;
-    nextCursor?: VoiceCursor;
-};
-
-export type VoiceConfigCandidate = {
-    config: VoicePluginConfigCandidate;
-    secretChanges: VoicePluginSecretChanges;
-};
-
-export type VoiceConfigClosed = {
-    closed: true;
-};
-
-export type VoiceConfigHandle = {
-    handle: string;
-};
-
-export type VoiceConfigOpen = {
-    kind: 'create';
-    projectRef: ProjectRef;
-    title: VoiceId;
-    pluginId: VoiceId;
-    profileId: VoiceId;
-    configSchemaVersion: number;
-    uiLanguage: 'en' | 'de';
-    useDefaults: boolean;
-} | {
-    kind: 'edit';
-    voiceChatRef: VoiceChatRef;
-    uiLanguage: 'en' | 'de';
-} | {
-    kind: 'defaults';
-    instanceId: string;
-    pluginId: VoiceId;
-    profileId: VoiceId;
-    configSchemaVersion: number;
-    uiLanguage: 'en' | 'de';
-};
-
-export type VoiceConfigOpened = {
-    handle: string;
-    resourceId: VoiceId;
-    expiresAt: number;
-    init: {
-        pluginId: VoiceId;
-        uiLanguage: 'en' | 'de';
-        configSchemaVersion: number;
-        immutablePaths: Array<string>;
-        secretStatus: VoicePluginSecretStatus;
-        capabilities: Array<'options' | 'secretChanges'>;
-        scope: 'voiceChat';
-        mode: 'create';
-        values: {
-            profileId?: VoiceId;
-            fixedConfig?: {
-                [key in VoiceId]?: Schema0;
-            };
-            mutableConfig?: {
-                [key in VoiceId]?: Schema0;
-            };
-        };
-    } | {
-        pluginId: VoiceId;
-        uiLanguage: 'en' | 'de';
-        configSchemaVersion: number;
-        immutablePaths: Array<string>;
-        secretStatus: VoicePluginSecretStatus;
-        capabilities: Array<'options' | 'secretChanges'>;
-        scope: 'voiceChat';
-        mode: 'edit';
-        expectedRevision: number;
-        values: VoicePluginConfigValues;
-    } | {
-        pluginId: VoiceId;
-        uiLanguage: 'en' | 'de';
-        configSchemaVersion: number;
-        immutablePaths: Array<string>;
-        secretStatus: VoicePluginSecretStatus;
-        capabilities: Array<'options' | 'secretChanges'>;
-        scope: 'pluginDefaults';
-        mode: 'edit';
-        expectedRevision: number;
-        values: {
-            profileId?: VoiceId;
-            fixedConfig?: {
-                [key in VoiceId]?: Schema0;
-            };
-            mutableConfig?: {
-                [key in VoiceId]?: Schema0;
-            };
-        };
-    };
-    completed?: VoiceConfigSaved;
-};
-
-export type VoiceConfigResult = {
-    type: 'saved';
-    payload: {
-        revision: number;
-        canonicalValues: VoicePluginConfigValues;
-        secretStatus: VoicePluginSecretStatus;
-    };
-} | {
-    type: 'validationFailed';
-    payload: {
-        fieldErrors: Array<{
-            path: string;
-            code: string;
-            message: string;
-        }>;
-    };
-} | {
-    type: 'saveFailed';
-    payload: {
-        code: 'UNSUPPORTED_VERSION' | 'INVALID_ARGUMENT' | 'ACCESS_DENIED' | 'NOT_FOUND' | 'WRONG_CHAT_TYPE' | 'UNSUPPORTED_OPTION' | 'ID_CONFLICT' | 'INSTANCE_UNAVAILABLE' | 'PLUGIN_UNAVAILABLE' | 'STORAGE_FAILED' | 'SESSION_STALE' | 'SESSION_CONFLICT' | 'REVISION_CONFLICT' | 'STATE_INCOMPATIBLE' | 'INVALID_RANGE' | 'HISTORY_CORRUPT' | 'HISTORY_LIMIT_EXCEEDED' | 'TOOL_OUTPUT_NOT_AVAILABLE' | 'INVALID_CURSOR' | 'CURSOR_EXPIRED' | 'CURSOR_MISMATCH' | 'HISTORY_CHANGED';
-        message: string;
-    };
-};
-
-export type VoiceConfigSave = {
-    operationId: string;
-    candidate: VoiceConfigCandidate;
-};
-
-export type VoiceConfigSaved = {
-    operationId: string;
-    result: VoiceConfigResult;
-    voiceChatRef?: VoiceChatRef;
-};
-
-export type VoiceContextFreeError = {
-    message: string;
-    recovery: 'none' | 'retryRead' | 'restartHistory' | 'refreshSession' | 'checkDelivery';
-    fieldErrors?: Array<{
-        path: string;
-        code: string;
-        message: string;
-    }>;
-    code: 'UNSUPPORTED_VERSION' | 'INVALID_ARGUMENT' | 'ACCESS_DENIED' | 'NOT_FOUND' | 'WRONG_CHAT_TYPE' | 'UNSUPPORTED_OPTION' | 'ID_CONFLICT' | 'INSTANCE_UNAVAILABLE' | 'PLUGIN_UNAVAILABLE' | 'STORAGE_FAILED' | 'SESSION_STALE' | 'SESSION_CONFLICT' | 'REVISION_CONFLICT' | 'STATE_INCOMPATIBLE' | 'INVALID_RANGE' | 'HISTORY_CORRUPT' | 'HISTORY_LIMIT_EXCEEDED' | 'TOOL_OUTPUT_NOT_AVAILABLE' | 'INVALID_CURSOR' | 'CURSOR_EXPIRED' | 'CURSOR_MISMATCH';
-} | {
-    message: string;
-    recovery: 'restartHistory';
-    fieldErrors?: Array<{
-        path: string;
-        code: string;
-        message: string;
-    }>;
-    code: 'HISTORY_CHANGED';
-};
-
-export type VoiceCursor = string;
-
-export type VoiceDateTimeInput = string;
-
-export type VoiceDateTimeOutput = string;
-
-export type VoiceDebugHistory = {
-    entries: Array<{
-        sessionId: string;
-        turnId: string;
-        source: 'microphone' | 'typed';
-        messageId?: VoiceId;
-        steps: Array<{
-            stage: 'modelCall';
-            call: number;
-            tool: string;
-            json?: string;
-            omitted?: 'invalidJson' | 'tooLarge';
-        } | {
-            stage: 'functionResult';
-            call: number;
-            tool: string;
-            json?: string;
-            omitted?: 'invalidJson' | 'tooLarge';
-        } | {
-            stage: 'selection';
-            decision: 'emitted' | 'declined';
-            tool?: string;
-            modelStage?: 'entry' | 'native' | 'target';
-        } | {
-            stage: 'target';
-            status: 'verified' | 'unresolved' | 'declined';
-            targetRef?: VoiceThreadRef;
-            targetName?: string;
-        } | {
-            stage: 'noDispatch';
-            reason: 'selectorDeclined' | 'selectorUnavailable' | 'noOpenQuestion' | 'staleConfirmation' | 'callSuperseded' | 'finalIneligible' | 'transportUnavailable' | 'invalidArguments' | 'invalidArgumentShape' | 'confirmationMismatch' | 'clarificationMismatch' | 'unboundContinuation' | 'targetModeMismatch' | 'targetPhraseNotInInput' | 'targetOverlapsMessage' | 'targetReferenceMismatch' | 'evidenceNotInInput' | 'messageNotInInput' | 'evidenceOverlapsMessage';
-        } | {
-            stage: 'dispatch';
-            action: string;
-            args: {
-                text?: string;
-                evidence?: string;
-                thread?: string;
-                project?: string;
-                targetRef?: VoiceThreadRef;
-                targetUnresolved?: true;
-                title?: string;
-                reference?: string;
-                branch?: string;
-                answer?: string;
-                choice?: number;
-                clarificationId?: string;
-                pendingId?: string;
-                questionId?: string;
-                placement?: 'local' | 'worktree';
-                activation?: 'activate' | 'ask';
-                disposition?: 'keep' | 'remove';
-                strategy?: 'merge' | 'rebase';
-                activate?: boolean;
-            };
-            targetName?: string;
-        } | {
-            stage: 'reply';
-            status: string;
-            reason?: string;
-            result?: string;
-            json?: string;
-            omitted?: 'invalidJson' | 'tooLarge';
-            targetRef?: VoiceThreadRef;
-            targetName?: string;
-            stages?: {
-                creation: 'done';
-                placement?: 'pending' | 'ready';
-                activation?: 'done' | 'pending' | 'conflict' | 'unavailable';
-                delivery?: 'queued' | 'delivered' | 'unavailable' | 'unknown';
-            };
-        }>;
-    }>;
-};
-
-export type VoiceDebugHistoryRequest = {
-    voiceChatRef: VoiceChatRef;
-    keepSurface?: true;
-};
-
-export type VoiceEndSessionCall = {
-    v: 1;
-    callId: string;
-    op: 'endSession';
-    params: VoiceEndSessionParams;
-};
-
-export type VoiceEndSessionParams = {
-    endId: string;
-    reason: 'hangup' | 'chatSwitch' | 'takeover' | 'inactivity' | 'connectionLost' | 'failure';
-};
-
-export type VoiceEndSessionReply = {
-    v: 1;
-    callId: string;
-    ok: true;
-    result: VoiceEndSessionResult;
-} | {
-    v: 1;
-    callId: string;
-    ok: false;
-    error: VoiceContextFreeError;
-};
-
-export type VoiceEndSessionResult = {
-    endId: string;
-    status: {
-        session: SessionRef;
-        state: 'ending';
-        statusRevision: number;
-    };
-    endingDeadline: VoiceDateTimeOutput;
-} | {
-    endId: string;
-    status: {
-        session: SessionRef;
-        state: 'ended' | 'failed';
-        statusRevision: number;
-    };
-};
-
-export type VoiceId = string;
-
-export type VoiceInstancesPage = {
-    items: Array<VoiceRoutingInstance>;
-    nextCursor?: VoiceCursor;
-};
-
-export type VoiceLiveEnd = {
-    session: SessionRef;
-    call: VoiceEndSessionCall;
-};
-
-export type VoiceLiveHeartbeat = {
-    event: VoiceSessionHeartbeatEvent;
-};
-
-export type VoiceLiveStart = {
-    call: VoiceStartSessionCall;
-};
-
-export type VoiceLiveStatus = {
-    status?: SessionStatusView;
-    workTargetRevision?: string;
-};
-
-export type VoiceLiveStatusRequest = {
-    voiceChatRef: VoiceChatRef;
-};
-
-export type VoiceLiveText = {
-    session: SessionRef;
-    call: VoiceSubmitTextCall;
-};
-
-export type VoicePluginConfigCandidate = {
-    profileId: VoiceId;
-    fixedConfig?: {
-        [key in VoiceId]?: Schema0;
-    };
-    mutableConfig?: {
-        [key in VoiceId]?: Schema0;
-    };
-};
-
-export type VoicePluginConfigValues = {
-    profileId: VoiceId;
-    fixedConfig: {
-        [key in VoiceId]?: Schema0;
-    };
-    mutableConfig: {
-        [key in VoiceId]?: Schema0;
-    };
-};
-
-export type VoicePluginPolicy = {
-    inactivitySeconds: number;
-    countdownSeconds: number;
-};
-
-export type VoicePluginSecretChanges = {
-    [key in VoiceId]?: {
-        action: 'keep';
-    } | {
-        action: 'replace';
-    } | {
-        action: 'clear';
-    };
-};
-
-export type VoicePluginSecretStatus = {
-    [key in VoiceId]?: 'present' | 'missing';
-};
-
-export type VoiceProjectsPage = {
-    items: Array<VoiceRoutingProject>;
-    nextCursor?: VoiceCursor;
-};
-
-export type VoiceRoutingCreate = {
-    source: VoiceChatRef;
-    callId: string;
-    params: {
-        projectRef?: VoiceRoutingProjectRef;
-        title?: string;
-        model?: VoiceWorkModelRef;
-        thinkingLevel?: 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
-        requestId: WorkRequestId;
-    };
-};
-
-export type VoiceRoutingInstance = {
-    instanceId: string;
-    name: VoiceRoutingInstanceName;
-};
-
-export type VoiceRoutingInstanceName = string;
-
-export type VoiceRoutingPeerCall = FindProjectsCall | FindChatsCall | GetChatStatusCall | ListWorkModelsCall;
-
-export type VoiceRoutingPeerReply = FindProjectsReply | FindChatsReply | GetChatStatusReply | ListWorkModelsReply;
-
-export type VoiceRoutingProject = {
-    projectRef: VoiceRoutingProjectRef;
-    instanceName: VoiceRoutingInstanceName;
-    name: string;
-};
-
-export type VoiceRoutingProjectRef = {
-    instanceId: string;
-    cwd: string;
-};
-
-export type VoiceRoutingRead = {
-    source: VoiceChatRef;
-    call: ListInstancesCall | FindChatsCall | ListWorkingChatsCall;
-};
-
-export type VoiceRoutingReadReply = ListInstancesReply | FindChatsReply | ListWorkingChatsReply;
-
-export type VoiceRoutingSelect = {
-    session: SessionRef;
-    call: SetCurrentChatCall;
-};
-
-export type VoiceSavedChatHit = {
-    chatRef: SavedVoiceChatRef;
-    status: VoiceSavedChatStatus;
-    projectRef: VoiceRoutingProjectRef;
-    instanceName: VoiceRoutingInstanceName;
-    projectName: string;
-    title: string;
-    summary?: string;
-};
-
-export type VoiceSavedChatStatus = {
-    type: 'voice';
-    state: 'starting' | 'connected' | 'ending' | 'ended' | 'failed' | 'inactive';
-};
-
-export type VoiceSessionHeartbeatEvent = {
-    v: 1;
-    eventId: string;
-    session: SessionRef;
-    seq: number;
-    type: 'heartbeat';
-    payload: {
-        [key: string]: never;
-    };
-};
-
-export type VoiceSidecarPairedConnection = {
-    processStartId: string;
-    endpoint: string;
-    backendConnectionId: string;
-};
-
-export type VoiceSidecarPairingCode = VoiceAudioGrant;
-
-export type VoiceStartSessionCall = {
-    v: 1;
-    callId: string;
-    op: 'startSession';
-    params: VoiceStartSessionParams;
-};
-
-export type VoiceStartSessionParams = {
-    voiceChatRef: VoiceChatRef;
-    startId: string;
-    surfaceId: VoiceId;
-    takeover?: {
-        [key: string]: never;
-    };
-};
-
-export type VoiceStartSessionReply = {
-    v: 1;
-    callId: string;
-    ok: true;
-    result: VoiceStartSessionResult;
-} | {
-    v: 1;
-    callId: string;
-    ok: false;
-    error: {
-        message: string;
-        recovery: 'none' | 'retryRead' | 'restartHistory' | 'refreshSession' | 'checkDelivery';
-        fieldErrors?: Array<{
-            path: string;
-            code: string;
-            message: string;
-        }>;
-        code: 'UNSUPPORTED_VERSION' | 'INVALID_ARGUMENT' | 'ACCESS_DENIED' | 'NOT_FOUND' | 'WRONG_CHAT_TYPE' | 'UNSUPPORTED_OPTION' | 'ID_CONFLICT' | 'INSTANCE_UNAVAILABLE' | 'PLUGIN_UNAVAILABLE' | 'STORAGE_FAILED' | 'SESSION_STALE' | 'REVISION_CONFLICT' | 'STATE_INCOMPATIBLE' | 'INVALID_RANGE' | 'HISTORY_CORRUPT' | 'HISTORY_LIMIT_EXCEEDED' | 'TOOL_OUTPUT_NOT_AVAILABLE' | 'INVALID_CURSOR' | 'CURSOR_EXPIRED' | 'CURSOR_MISMATCH';
-    } | {
-        message: string;
-        recovery: 'restartHistory';
-        fieldErrors?: Array<{
-            path: string;
-            code: string;
-            message: string;
-        }>;
-        code: 'HISTORY_CHANGED';
-    } | {
-        message: string;
-        recovery: 'none' | 'retryRead' | 'restartHistory' | 'refreshSession' | 'checkDelivery';
-        fieldErrors?: Array<{
-            path: string;
-            code: string;
-            message: string;
-        }>;
-        code: 'SESSION_CONFLICT';
-        context: {
-            kind: 'sessionConflict';
-            current: SessionStatusView;
-            takeover?: {
-                token: VoiceTakeoverChallengeToken;
-                expiresAt: VoiceDateTimeOutput;
-            };
-        };
-    };
-};
-
-export type VoiceStartSessionResult = {
-    kind: 'assigned';
-    startId: string;
-    status: SessionStatusView;
-} | {
-    kind: 'reserved';
-    startId: string;
-    status: {
-        session: SessionRef;
-        state: 'ending';
-        statusRevision: number;
-    };
-};
-
-export type VoiceSubmitTextCall = {
-    v: 1;
-    callId: string;
-    op: 'submitText';
-    params: VoiceSubmitTextParams;
-};
-
-export type VoiceSubmitTextParams = {
-    inputId: string;
-    text: string;
-};
-
-export type VoiceSubmitTextReply = {
-    v: 1;
-    callId: string;
-    ok: true;
-    result: VoiceSubmitTextResult;
-} | {
-    v: 1;
-    callId: string;
-    ok: false;
-    error: VoiceContextFreeError;
-};
-
-export type VoiceSubmitTextResult = {
-    inputId: string;
-    messageId: VoiceId;
-    historySeq: number;
-    inputStatus: 'stored' | 'applied' | 'unknown';
-};
-
-export type VoiceSurfaceOpen = {
-    [key: string]: never;
-};
-
-export type VoiceSurfaceOpened = {
-    surfaceId: string;
-    handle: string;
-    expiresAt: number;
-};
-
-export type VoiceTakeoverChallengeToken = VoiceCursor;
-
-export type VoiceTakeoverToken = VoiceCursor;
-
-export type VoiceThreadRef = {
-    instanceId: string;
-    threadId: VoiceId;
-};
-
-export type VoiceWorkAssignment = {
-    chat: VoiceWorkChatHit;
-    isCurrent: boolean;
-    use: 'selected';
-    lastSuccessfulAction: {
-        kind: 'select';
-        at: VoiceDateTimeOutput;
-    };
-} | {
-    chat: VoiceWorkChatHit;
-    isCurrent: boolean;
-    use: 'read';
-    lastSuccessfulAction: {
-        kind: 'select' | 'read';
-        at: VoiceDateTimeOutput;
-    };
-} | {
-    chat: VoiceWorkChatHit;
-    isCurrent: boolean;
-    use: 'delegated';
-    lastSuccessfulAction: {
-        kind: 'select' | 'read' | 'handoff';
-        at: VoiceDateTimeOutput;
-    };
-    lastHandoff: {
-        requestId: WorkRequestId;
-        text: string;
-        at: VoiceDateTimeOutput;
-    };
-};
-
-export type VoiceWorkChatHit = {
-    chatRef: WorkChatRef;
-    status: VoiceWorkChatStatus;
-    projectRef: VoiceRoutingProjectRef;
-    instanceName: VoiceRoutingInstanceName;
-    projectName: string;
-    title: string;
-    summary?: string;
-};
-
-export type VoiceWorkChatStatus = {
-    type: 'work';
-    activity: 'idle' | 'running' | 'waiting';
-    runActive: boolean;
-    queuedCount: number;
-    lastRun?: 'finished' | 'error' | 'aborted';
-};
-
-export type VoiceWorkDeliverySavedStatus = {
-    source: VoiceChatRef;
-    call: GetDeliveryStatusCall;
-};
-
-export type VoiceWorkDeliverySend = {
-    session: SessionRef;
-    call: SendChatMessageCall;
-};
-
-export type VoiceWorkDeliveryStatus = {
-    session: SessionRef;
-    call: GetDeliveryStatusCall;
-};
-
-export type VoiceWorkModelRef = {
-    provider: VoiceId;
-    id: VoiceId;
-};
-
-export type VoiceWorkProposal = {
-    requestId: WorkRequestId;
-    text: string;
-    target: {
-        threadRef: VoiceThreadRef;
-        title: string;
-    };
-    expiresAt: VoiceDateTimeOutput;
-};
-
-export type VoiceWorkProposalDecision = {
-    session: SessionRef;
-    requestId: WorkRequestId;
-    decision: 'approve' | 'decline';
-};
-
-export type VoiceWorkProposalDecisionReply = {
-    decision: 'declined';
-} | {
-    decision: 'approved';
-    reply: SendChatMessageReply;
-};
-
-export type VoiceWorkProposalReply = {
-    proposal: VoiceWorkProposal | null;
-};
-
-export type VoiceWorkProposalRequest = {
-    session: SessionRef;
-};
-
 export type WatchEvent = {
     type: 'ready';
 } | {
@@ -4200,145 +3712,6 @@ export type WatchEvent = {
 } | {
     type: 'ping';
 };
-
-export type WorkAttemptId = string;
-
-export type WorkChatRef = {
-    instanceId: string;
-    threadId: VoiceId;
-    type: 'work';
-};
-
-export type WorkDeliveryCapability = {
-    state: 'ready';
-    version: 1;
-    sha256: string;
-    operations: Array<'run' | 'status' | 'peer' | 'confirmation' | 'voice' | 'proposal'>;
-} | {
-    state: 'blocked';
-} | {
-    state: 'unsupported';
-    reason: 'notConfigured' | 'runtimeUnsupported';
-};
-
-export type WorkDeliveryConfirmation = {
-    requestId: WorkRequestId;
-    threadRef: VoiceThreadRef;
-    confirmationId: string;
-    expectedDeliveryRevision: number;
-    previousAttemptId: WorkAttemptId | null;
-    expiresAt: VoiceDateTimeOutput;
-};
-
-export type WorkDeliveryConfirmRequest = {
-    requestId: WorkRequestId;
-    threadRef: VoiceThreadRef;
-    expectedDeliveryRevision: number;
-};
-
-export type WorkDeliveryEnvironment = {
-    instanceId: string;
-    name: string;
-    protocolVersion: 1;
-    workDelivery?: WorkDeliveryCapability;
-};
-
-export type WorkDeliveryIntake = {
-    requestId: WorkRequestId;
-    threadRef: VoiceThreadRef;
-    text: string;
-    images: Array<{
-        data: string;
-        mimeType: string;
-    }>;
-    fileRefs: Array<string>;
-    chips: Array<{
-        kind: 'skill' | 'prompt';
-        name: string;
-        pinned?: boolean;
-        scope?: string;
-    }>;
-    review?: {
-        comments: Array<{
-            id: string;
-            file: string;
-            side: 'old' | 'new';
-            line: number;
-            endLine?: number;
-            snippet: string;
-            text: string;
-        }>;
-    };
-    options: {
-        delivery: 'steer' | 'followUp';
-    };
-};
-
-export type WorkDeliveryPeerReply = {
-    v: 1;
-    callId: string;
-    owner: string;
-    result: {
-        op: 'capability';
-        capability: WorkDeliveryCapability;
-    } | {
-        op: 'target';
-        threadRef: VoiceThreadRef;
-    } | {
-        op: 'status';
-        status: GetDeliveryStatusResult;
-    } | {
-        op: 'send';
-        delivery: DeliveryResult;
-    };
-};
-
-export type WorkDeliveryPeerRequest = {
-    v: 1;
-    callId: string;
-    deadline: number;
-    command: {
-        op: 'capability';
-    } | {
-        op: 'target';
-        threadRef: VoiceThreadRef;
-    } | {
-        op: 'status';
-        actor: string;
-        requestId: WorkRequestId;
-        threadRef: VoiceThreadRef;
-    } | {
-        op: 'send';
-        actor: string;
-        requestId: WorkRequestId;
-        threadRef: VoiceThreadRef;
-        text: string;
-        delivery: 'steer' | 'followUp';
-    };
-};
-
-export type WorkDeliveryRetry = {
-    requestId: WorkRequestId;
-    threadRef: VoiceThreadRef;
-    confirmationId: string;
-    expectedDeliveryRevision: number;
-    previousAttemptId: WorkAttemptId | null;
-};
-
-export type WorkDeliveryRun = {
-    runId: string;
-    intake: WorkDeliveryIntake;
-    presentation?: {
-        a2uiCatalogAvailable: boolean;
-    };
-};
-
-export type WorkDeliveryStreamEvent = {
-    type: string;
-    [key: string]: unknown;
-};
-
-export type WorkRequestId = string;
 
 export type Workspace = {
     instanceId?: string;
@@ -4474,10 +3847,6 @@ export type WorktreeSyncResult = {
     message: string;
 };
 
-export type Schema0Writable = string | number | boolean | null | Array<Schema0Writable> | {
-    [key: string]: Schema0Writable;
-};
-
 export type ConnectRequestWritable = {
     id: string;
     scope?: 'user' | 'project';
@@ -4486,6 +3855,7 @@ export type ConnectRequestWritable = {
     token?: string;
     clientId?: string;
     clientSecret?: string;
+    clientFrom?: string;
     custom?: {
         name: string;
         url?: string;
@@ -4544,172 +3914,6 @@ export type PeerConnectWritable = {
     allowRelay: boolean;
 };
 
-export type VoiceAudioGrantRequestWritable = {
-    handle: string;
-    session: SessionRef;
-    negotiation: VoiceAudioNegotiation;
-};
-
-export type VoiceAudioInterruptRequestWritable = {
-    handle: string;
-    session: SessionRef;
-    connectionId: string;
-};
-
-export type VoiceAudioPairRequestWritable = {
-    endpoint: string;
-    processStartId: string;
-    code: VoiceSidecarPairingCode;
-};
-
-export type VoiceCaptionHistoryRequestWritable = {
-    handle: string;
-    voiceChatRef: VoiceChatRef;
-    messageIds: Array<VoiceId>;
-};
-
-export type VoiceCaptionStreamWritable = {
-    handle: string;
-    session: SessionRef;
-    afterSeq: number;
-};
-
-export type VoiceConfigCandidateWritable = {
-    config: VoicePluginConfigCandidate;
-    secretChanges: VoicePluginSecretChangesWritable;
-};
-
-export type VoiceConfigSaveWritable = {
-    handle: string;
-    operationId: string;
-    candidate: VoiceConfigCandidateWritable;
-};
-
-export type VoiceDebugHistoryRequestWritable = {
-    handle: string;
-    voiceChatRef: VoiceChatRef;
-    keepSurface?: true;
-};
-
-export type VoiceLiveEndWritable = {
-    handle: string;
-    session: SessionRef;
-    call: VoiceEndSessionCall;
-};
-
-export type VoiceLiveHeartbeatWritable = {
-    handle: string;
-    event: VoiceSessionHeartbeatEvent;
-};
-
-export type VoiceLiveStartWritable = {
-    handle: string;
-    call: VoiceStartSessionCallWritable;
-};
-
-export type VoiceLiveStatusRequestWritable = {
-    handle: string;
-    voiceChatRef: VoiceChatRef;
-};
-
-export type VoiceLiveTextWritable = {
-    handle: string;
-    session: SessionRef;
-    call: VoiceSubmitTextCall;
-};
-
-export type VoicePluginSecretChangesWritable = {
-    [key in VoiceId]?: {
-        action: 'keep';
-    } | {
-        action: 'replace';
-        value: string;
-    } | {
-        action: 'clear';
-    };
-};
-
-export type VoicePluginSecretStatusWritable = {
-    [key in VoiceId]?: 'present' | 'missing';
-};
-
-export type VoiceRoutingSelectWritable = {
-    handle: string;
-    session: SessionRef;
-    call: SetCurrentChatCall;
-};
-
-export type VoiceStartSessionCallWritable = {
-    v: 1;
-    callId: string;
-    op: 'startSession';
-    params: VoiceStartSessionParamsWritable;
-};
-
-export type VoiceStartSessionParamsWritable = {
-    voiceChatRef: VoiceChatRef;
-    startId: string;
-    surfaceId: VoiceId;
-    takeover?: {
-        token: VoiceTakeoverToken;
-    };
-};
-
-export type VoiceSurfaceOpenWritable = {
-    [key: string]: never;
-};
-
-export type VoiceTakeoverChallengeTokenWritable = VoiceCursor;
-
-export type VoiceWorkDeliverySendWritable = {
-    handle: string;
-    session: SessionRef;
-    call: SendChatMessageCall;
-};
-
-export type VoiceWorkDeliveryStatusWritable = {
-    handle: string;
-    session: SessionRef;
-    call: GetDeliveryStatusCall;
-};
-
-export type VoiceWorkProposalDecisionWritable = {
-    handle: string;
-    session: SessionRef;
-    requestId: WorkRequestId;
-    decision: 'approve' | 'decline';
-};
-
-export type VoiceWorkProposalRequestWritable = {
-    handle: string;
-    session: SessionRef;
-};
-
-export type WorkDeliveryPeerRequestWritable = {
-    v: 1;
-    callId: string;
-    deadline: number;
-    command: {
-        op: 'capability';
-    } | {
-        op: 'target';
-        threadRef: VoiceThreadRef;
-    } | {
-        op: 'status';
-        actor: string;
-        requestId: WorkRequestId;
-        threadRef: VoiceThreadRef;
-    } | {
-        op: 'send';
-        actor: string;
-        requestId: WorkRequestId;
-        threadRef: VoiceThreadRef;
-        text: string;
-        delivery: 'steer' | 'followUp';
-    };
-    proof: string;
-};
-
 export type HealthHealthData = {
     body?: never;
     path?: never;
@@ -4755,7 +3959,7 @@ export type InstanceIdentityResponses = {
     /**
      * OK
      */
-    200: WorkDeliveryEnvironment;
+    200: Environment;
 };
 
 export type InstanceIdentityResponse = InstanceIdentityResponses[keyof InstanceIdentityResponses];
@@ -4788,6 +3992,35 @@ export type InstanceRenameResponses = {
 };
 
 export type InstanceRenameResponse = InstanceRenameResponses[keyof InstanceRenameResponses];
+
+export type InstanceSetLookData = {
+    body: EnvironmentLook;
+    path?: never;
+    query?: never;
+    url: '/api/instance/look';
+};
+
+export type InstanceSetLookErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type InstanceSetLookError = InstanceSetLookErrors[keyof InstanceSetLookErrors];
+
+export type InstanceSetLookResponses = {
+    /**
+     * OK
+     */
+    200: EnvironmentLook;
+};
+
+export type InstanceSetLookResponse = InstanceSetLookResponses[keyof InstanceSetLookResponses];
 
 export type InstanceAccessData = {
     body?: never;
@@ -5747,6 +4980,82 @@ export type ThreadsPutFeedbackResponses = {
 
 export type ThreadsPutFeedbackResponse = ThreadsPutFeedbackResponses[keyof ThreadsPutFeedbackResponses];
 
+export type WorkspacesExternalSessionsData = {
+    body?: never;
+    path: {
+        /**
+         * The project's folder, URL-encoded (a project has no other id).
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/workspaces/{id}/import-sessions';
+};
+
+export type WorkspacesExternalSessionsErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * The folder is not a known project.
+     */
+    404: Problem;
+};
+
+export type WorkspacesExternalSessionsError = WorkspacesExternalSessionsErrors[keyof WorkspacesExternalSessionsErrors];
+
+export type WorkspacesExternalSessionsResponses = {
+    /**
+     * OK
+     */
+    200: ExternalSessions;
+};
+
+export type WorkspacesExternalSessionsResponse = WorkspacesExternalSessionsResponses[keyof WorkspacesExternalSessionsResponses];
+
+export type WorkspacesImportExternalData = {
+    body: ImportExternalSession;
+    path: {
+        /**
+         * The project's folder, URL-encoded (a project has no other id).
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/workspaces/{id}/import-sessions';
+};
+
+export type WorkspacesImportExternalErrors = {
+    /**
+     * No importable history.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * The folder is not a known project.
+     */
+    404: Problem;
+    /**
+     * The source changed or is unavailable; check again.
+     */
+    409: Problem;
+};
+
+export type WorkspacesImportExternalError = WorkspacesImportExternalErrors[keyof WorkspacesImportExternalErrors];
+
+export type WorkspacesImportExternalResponses = {
+    /**
+     * Created
+     */
+    201: ThreadDetail;
+};
+
+export type WorkspacesImportExternalResponse = WorkspacesImportExternalResponses[keyof WorkspacesImportExternalResponses];
+
 export type WorkspacesGitData = {
     body?: never;
     path: {
@@ -6579,259 +5888,6 @@ export type TerminalResizeResponses = {
 };
 
 export type TerminalResizeResponse = TerminalResizeResponses[keyof TerminalResizeResponses];
-
-export type PeersListData = {
-    body?: never;
-    path?: never;
-    query?: never;
-    url: '/api/instances';
-};
-
-export type PeersListErrors = {
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-};
-
-export type PeersListError = PeersListErrors[keyof PeersListErrors];
-
-export type PeersListResponses = {
-    /**
-     * OK
-     */
-    200: PeerManager;
-};
-
-export type PeersListResponse = PeersListResponses[keyof PeersListResponses];
-
-export type PeersInviteData = {
-    body?: never;
-    path?: never;
-    query?: never;
-    url: '/api/instances/invitations';
-};
-
-export type PeersInviteErrors = {
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-};
-
-export type PeersInviteError = PeersInviteErrors[keyof PeersInviteErrors];
-
-export type PeersInviteResponses = {
-    /**
-     * Created
-     */
-    201: PeerInvitationResult;
-};
-
-export type PeersInviteResponse = PeersInviteResponses[keyof PeersInviteResponses];
-
-export type PeersConnectData = {
-    body: PeerConnectWritable;
-    path?: never;
-    query?: never;
-    url: '/api/instances/connect';
-};
-
-export type PeersConnectErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-};
-
-export type PeersConnectError = PeersConnectErrors[keyof PeersConnectErrors];
-
-export type PeersConnectResponses = {
-    /**
-     * OK
-     */
-    200: PeerManager;
-};
-
-export type PeersConnectResponse = PeersConnectResponses[keyof PeersConnectResponses];
-
-export type PeersApproveData = {
-    body: PeerConsent;
-    path: {
-        pairId: string;
-    };
-    query?: never;
-    url: '/api/instances/requests/{pairId}/approve';
-};
-
-export type PeersApproveErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-};
-
-export type PeersApproveError = PeersApproveErrors[keyof PeersApproveErrors];
-
-export type PeersApproveResponses = {
-    /**
-     * OK
-     */
-    200: PeerManager;
-};
-
-export type PeersApproveResponse = PeersApproveResponses[keyof PeersApproveResponses];
-
-export type PeersRejectData = {
-    body?: never;
-    path: {
-        pairId: string;
-    };
-    query?: never;
-    url: '/api/instances/requests/{pairId}';
-};
-
-export type PeersRejectErrors = {
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-};
-
-export type PeersRejectError = PeersRejectErrors[keyof PeersRejectErrors];
-
-export type PeersRejectResponses = {
-    /**
-     * OK
-     */
-    200: PeerManager;
-};
-
-export type PeersRejectResponse = PeersRejectResponses[keyof PeersRejectResponses];
-
-export type PeersUnpairData = {
-    body?: never;
-    path: {
-        peerId: string;
-    };
-    query?: never;
-    url: '/api/instances/{peerId}';
-};
-
-export type PeersUnpairErrors = {
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-};
-
-export type PeersUnpairError = PeersUnpairErrors[keyof PeersUnpairErrors];
-
-export type PeersUnpairResponses = {
-    /**
-     * OK
-     */
-    200: PeerManager;
-};
-
-export type PeersUnpairResponse = PeersUnpairResponses[keyof PeersUnpairResponses];
-
-export type PeersRenameData = {
-    body: RenameEnvironment;
-    path: {
-        peerId: string;
-    };
-    query?: never;
-    url: '/api/instances/{peerId}';
-};
-
-export type PeersRenameErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-};
-
-export type PeersRenameError = PeersRenameErrors[keyof PeersRenameErrors];
-
-export type PeersRenameResponses = {
-    /**
-     * OK
-     */
-    200: PeerManager;
-};
-
-export type PeersRenameResponse = PeersRenameResponses[keyof PeersRenameResponses];
-
-export type PeersProjectsData = {
-    body?: never;
-    path: {
-        peerId: string;
-    };
-    query?: never;
-    url: '/api/instances/{peerId}/projects';
-};
-
-export type PeersProjectsErrors = {
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-};
-
-export type PeersProjectsError = PeersProjectsErrors[keyof PeersProjectsErrors];
-
-export type PeersProjectsResponses = {
-    /**
-     * OK
-     */
-    200: Array<Workspace>;
-};
-
-export type PeersProjectsResponse = PeersProjectsResponses[keyof PeersProjectsResponses];
-
-export type ProjectFoldersListData = {
-    body?: never;
-    path?: never;
-    query?: {
-        directory?: string;
-    };
-    url: '/api/project-folders';
-};
-
-export type ProjectFoldersListErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-};
-
-export type ProjectFoldersListError = ProjectFoldersListErrors[keyof ProjectFoldersListErrors];
-
-export type ProjectFoldersListResponses = {
-    /**
-     * OK
-     */
-    200: ProjectFolders;
-};
-
-export type ProjectFoldersListResponse = ProjectFoldersListResponses[keyof ProjectFoldersListResponses];
 
 export type SessionListCommandsData = {
     body?: never;
@@ -7809,1111 +6865,6 @@ export type QueueClearResponses = {
 
 export type QueueClearResponse = QueueClearResponses[keyof QueueClearResponses];
 
-export type QueueTrackedEditData = {
-    body: TrackedQueueEdit;
-    path: {
-        /**
-         * The thread id (the pi session id).
-         */
-        id: string;
-    };
-    query?: never;
-    url: '/api/threads/{id}/queue/tracked';
-};
-
-export type QueueTrackedEditErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * The queue changed or the requested messages can no longer be safely edited.
-     */
-    409: Problem;
-};
-
-export type QueueTrackedEditError = QueueTrackedEditErrors[keyof QueueTrackedEditErrors];
-
-export type QueueTrackedEditResponses = {
-    /**
-     * OK
-     */
-    200: QueueSnapshot;
-};
-
-export type QueueTrackedEditResponse = QueueTrackedEditResponses[keyof QueueTrackedEditResponses];
-
-export type GenUiSandboxFrameData = {
-    body?: never;
-    path?: never;
-    query?: never;
-    url: '/api/genui-sandbox/frame.html';
-};
-
-export type GenUiSandboxFrameResponses = {
-    /**
-     * The sandbox bootstrap document.
-     */
-    200: string;
-};
-
-export type GenUiSandboxFrameResponse = GenUiSandboxFrameResponses[keyof GenUiSandboxFrameResponses];
-
-export type WorkDeliveryRunData = {
-    body: WorkDeliveryRun;
-    path?: never;
-    query?: never;
-    url: '/api/work-delivery/run';
-};
-
-export type WorkDeliveryRunErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * The caller does not have work delivery access.
-     */
-    403: Problem;
-    /**
-     * The thread is unavailable.
-     */
-    404: Problem;
-    /**
-     * Read the original request status.
-     */
-    409: Problem;
-    /**
-     * Work delivery is unavailable.
-     */
-    503: Problem;
-};
-
-export type WorkDeliveryRunError = WorkDeliveryRunErrors[keyof WorkDeliveryRunErrors];
-
-export type WorkDeliveryRunResponses = {
-    /**
-     * One `WorkDeliveryStreamEvent` per event.
-     */
-    200: string;
-};
-
-export type WorkDeliveryRunResponse = WorkDeliveryRunResponses[keyof WorkDeliveryRunResponses];
-
-export type WorkDeliveryStatusData = {
-    body: GetDeliveryStatusParams;
-    path?: never;
-    query?: never;
-    url: '/api/work-delivery/status';
-};
-
-export type WorkDeliveryStatusErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * The caller does not have work delivery access.
-     */
-    403: Problem;
-    /**
-     * The thread is unavailable.
-     */
-    404: Problem;
-    /**
-     * The work delivery status cannot be proved.
-     */
-    503: Problem;
-};
-
-export type WorkDeliveryStatusError = WorkDeliveryStatusErrors[keyof WorkDeliveryStatusErrors];
-
-export type WorkDeliveryStatusResponses = {
-    /**
-     * OK
-     */
-    200: GetDeliveryStatusResult;
-};
-
-export type WorkDeliveryStatusResponse = WorkDeliveryStatusResponses[keyof WorkDeliveryStatusResponses];
-
-export type WorkDeliveryConfirmData = {
-    body: WorkDeliveryConfirmRequest;
-    path?: never;
-    query?: never;
-    url: '/api/work-delivery/confirmation';
-};
-
-export type WorkDeliveryConfirmErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * Work delivery access denied.
-     */
-    403: Problem;
-    /**
-     * The thread is unavailable.
-     */
-    404: Problem;
-    /**
-     * Retry is no longer supported by this receipt.
-     */
-    409: Problem;
-    /**
-     * Work delivery is unavailable.
-     */
-    503: Problem;
-};
-
-export type WorkDeliveryConfirmError = WorkDeliveryConfirmErrors[keyof WorkDeliveryConfirmErrors];
-
-export type WorkDeliveryConfirmResponses = {
-    /**
-     * OK
-     */
-    200: WorkDeliveryConfirmation;
-};
-
-export type WorkDeliveryConfirmResponse = WorkDeliveryConfirmResponses[keyof WorkDeliveryConfirmResponses];
-
-export type WorkDeliveryRetryData = {
-    body: WorkDeliveryRetry;
-    path?: never;
-    query?: never;
-    url: '/api/work-delivery/retry';
-};
-
-export type WorkDeliveryRetryErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * Work delivery access denied.
-     */
-    403: Problem;
-    /**
-     * The thread is unavailable.
-     */
-    404: Problem;
-    /**
-     * The confirmation is no longer usable.
-     */
-    409: Problem;
-    /**
-     * Work delivery is unavailable.
-     */
-    503: Problem;
-};
-
-export type WorkDeliveryRetryError = WorkDeliveryRetryErrors[keyof WorkDeliveryRetryErrors];
-
-export type WorkDeliveryRetryResponses = {
-    /**
-     * OK
-     */
-    200: DeliveryResult;
-};
-
-export type WorkDeliveryRetryResponse = WorkDeliveryRetryResponses[keyof WorkDeliveryRetryResponses];
-
-export type WorkDeliveryPeerData = {
-    body: WorkDeliveryPeerRequestWritable;
-    path?: never;
-    query?: never;
-    url: '/api/work-delivery/peer';
-};
-
-export type WorkDeliveryPeerErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * Host work permission denied.
-     */
-    403: Problem;
-    /**
-     * The work target is unavailable.
-     */
-    404: Problem;
-    /**
-     * Work identity conflict.
-     */
-    409: Problem;
-    /**
-     * The original outcome is unverified.
-     */
-    503: Problem;
-};
-
-export type WorkDeliveryPeerError = WorkDeliveryPeerErrors[keyof WorkDeliveryPeerErrors];
-
-export type WorkDeliveryPeerResponses = {
-    /**
-     * OK
-     */
-    200: WorkDeliveryPeerReply;
-};
-
-export type WorkDeliveryPeerResponse = WorkDeliveryPeerResponses[keyof WorkDeliveryPeerResponses];
-
-export type McpOverviewData = {
-    body?: never;
-    path?: never;
-    query?: {
-        thread?: string;
-    };
-    url: '/api/mcp';
-};
-
-export type McpOverviewErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-};
-
-export type McpOverviewError = McpOverviewErrors[keyof McpOverviewErrors];
-
-export type McpOverviewResponses = {
-    /**
-     * OK
-     */
-    200: McpOverview;
-};
-
-export type McpOverviewResponse = McpOverviewResponses[keyof McpOverviewResponses];
-
-export type McpCheckData = {
-    body: McpCheckRequestWritable;
-    path?: never;
-    query?: never;
-    url: '/api/mcp/check';
-};
-
-export type McpCheckErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-};
-
-export type McpCheckError = McpCheckErrors[keyof McpCheckErrors];
-
-export type McpCheckResponses = {
-    /**
-     * OK
-     */
-    200: McpCheckResult;
-};
-
-export type McpCheckResponse = McpCheckResponses[keyof McpCheckResponses];
-
-export type McpOpenFileData = {
-    body: McpFileRequest;
-    path?: never;
-    query?: {
-        thread?: string;
-    };
-    url: '/api/mcp/files/open';
-};
-
-export type McpOpenFileErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * The file does not exist yet.
-     */
-    404: Problem;
-};
-
-export type McpOpenFileError = McpOpenFileErrors[keyof McpOpenFileErrors];
-
-export type McpOpenFileResponses = {
-    /**
-     * OK
-     */
-    200: OpenPathResult;
-};
-
-export type McpOpenFileResponse = McpOpenFileResponses[keyof McpOpenFileResponses];
-
-export type McpRevealFileData = {
-    body: McpFileRequest;
-    path?: never;
-    query?: {
-        thread?: string;
-    };
-    url: '/api/mcp/files/reveal';
-};
-
-export type McpRevealFileErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * The file does not exist yet.
-     */
-    404: Problem;
-};
-
-export type McpRevealFileError = McpRevealFileErrors[keyof McpRevealFileErrors];
-
-export type McpRevealFileResponses = {
-    /**
-     * OK
-     */
-    200: OpenPathResult;
-};
-
-export type McpRevealFileResponse = McpRevealFileResponses[keyof McpRevealFileResponses];
-
-export type McpFileData = {
-    body?: never;
-    path?: never;
-    query: {
-        scope: 'user' | 'project';
-        thread?: string;
-    };
-    url: '/api/mcp/file';
-};
-
-export type McpFileErrors = {
-    /**
-     * The project’s file needs a thread.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-};
-
-export type McpFileError = McpFileErrors[keyof McpFileErrors];
-
-export type McpFileResponses = {
-    /**
-     * OK
-     */
-    200: McpFile;
-};
-
-export type McpFileResponse = McpFileResponses[keyof McpFileResponses];
-
-export type McpSaveFileData = {
-    body: McpFilePut;
-    path?: never;
-    query: {
-        scope: 'user' | 'project';
-        thread?: string;
-    };
-    url: '/api/mcp/file';
-};
-
-export type McpSaveFileErrors = {
-    /**
-     * The text is not a valid mcp.json; the message names the line.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * The file changed since it was opened.
-     */
-    409: Problem;
-};
-
-export type McpSaveFileError = McpSaveFileErrors[keyof McpSaveFileErrors];
-
-export type McpSaveFileResponses = {
-    /**
-     * OK
-     */
-    200: McpFileSaved;
-};
-
-export type McpSaveFileResponse = McpSaveFileResponses[keyof McpSaveFileResponses];
-
-export type McpCreateData = {
-    body: McpServerCreateWritable;
-    path?: never;
-    query?: {
-        thread?: string;
-    };
-    url: '/api/mcp/servers';
-};
-
-export type McpCreateErrors = {
-    /**
-     * A project entry cannot hold a secret.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * The name is taken, the folder is not trusted, or a run holds the thread.
-     */
-    409: Problem;
-};
-
-export type McpCreateError = McpCreateErrors[keyof McpCreateErrors];
-
-export type McpCreateResponses = {
-    /**
-     * OK
-     */
-    200: McpActionResult;
-};
-
-export type McpCreateResponse = McpCreateResponses[keyof McpCreateResponses];
-
-export type McpRemoveData = {
-    body?: never;
-    path: {
-        /**
-         * The name of the MCP server, as configured.
-         */
-        name: string;
-    };
-    query?: {
-        thread?: string;
-    };
-    url: '/api/mcp/servers/{name}';
-};
-
-export type McpRemoveErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * No MCP server with that name is configured.
-     */
-    404: Problem;
-    /**
-     * An OAuth server needs a thread to sign out in, or a run holds the thread.
-     */
-    409: Problem;
-};
-
-export type McpRemoveError = McpRemoveErrors[keyof McpRemoveErrors];
-
-export type McpRemoveResponses = {
-    /**
-     * OK
-     */
-    200: McpActionResult;
-};
-
-export type McpRemoveResponse = McpRemoveResponses[keyof McpRemoveResponses];
-
-export type McpDetailData = {
-    body?: never;
-    path: {
-        /**
-         * The name of the MCP server, as configured.
-         */
-        name: string;
-    };
-    query?: {
-        scope?: 'user' | 'project';
-        thread?: string;
-    };
-    url: '/api/mcp/servers/{name}';
-};
-
-export type McpDetailErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * No MCP server with that name is configured.
-     */
-    404: Problem;
-};
-
-export type McpDetailError = McpDetailErrors[keyof McpDetailErrors];
-
-export type McpDetailResponses = {
-    /**
-     * OK
-     */
-    200: McpServerDetail;
-};
-
-export type McpDetailResponse = McpDetailResponses[keyof McpDetailResponses];
-
-export type McpChangeData = {
-    body: McpServerBodyWritable;
-    path: {
-        /**
-         * The name of the MCP server, as configured.
-         */
-        name: string;
-    };
-    query?: {
-        scope?: 'user' | 'project';
-        thread?: string;
-    };
-    url: '/api/mcp/servers/{name}';
-};
-
-export type McpChangeErrors = {
-    /**
-     * A project entry cannot hold a secret.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * No MCP server with that name is configured.
-     */
-    404: Problem;
-    /**
-     * The new name is taken, or a run holds the thread.
-     */
-    409: Problem;
-};
-
-export type McpChangeError = McpChangeErrors[keyof McpChangeErrors];
-
-export type McpChangeResponses = {
-    /**
-     * OK
-     */
-    200: McpActionResult;
-};
-
-export type McpChangeResponse = McpChangeResponses[keyof McpChangeResponses];
-
-export type McpReloadData = {
-    body?: never;
-    path?: never;
-    query: {
-        thread: string;
-    };
-    url: '/api/mcp/reload';
-};
-
-export type McpReloadErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * There is no such thread.
-     */
-    404: Problem;
-    /**
-     * A run holds the thread: stop it first.
-     */
-    409: Problem;
-};
-
-export type McpReloadError = McpReloadErrors[keyof McpReloadErrors];
-
-export type McpReloadResponses = {
-    /**
-     * OK
-     */
-    200: McpActionResult;
-};
-
-export type McpReloadResponse = McpReloadResponses[keyof McpReloadResponses];
-
-export type McpEnabledData = {
-    body: McpEnabledRequest;
-    path: {
-        /**
-         * The name of the MCP server, as configured.
-         */
-        name: string;
-    };
-    query: {
-        thread: string;
-    };
-    url: '/api/mcp/servers/{name}/enabled';
-};
-
-export type McpEnabledErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * No MCP server with that name is configured.
-     */
-    404: Problem;
-    /**
-     * A run holds the thread: stop it first.
-     */
-    409: Problem;
-};
-
-export type McpEnabledError = McpEnabledErrors[keyof McpEnabledErrors];
-
-export type McpEnabledResponses = {
-    /**
-     * OK
-     */
-    200: McpActionResult;
-};
-
-export type McpEnabledResponse = McpEnabledResponses[keyof McpEnabledResponses];
-
-export type McpReconnectData = {
-    body?: never;
-    path: {
-        /**
-         * The name of the MCP server, as configured.
-         */
-        name: string;
-    };
-    query: {
-        thread: string;
-    };
-    url: '/api/mcp/servers/{name}/reconnect';
-};
-
-export type McpReconnectErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * No MCP server with that name is configured.
-     */
-    404: Problem;
-    /**
-     * A run holds the thread: stop it first.
-     */
-    409: Problem;
-};
-
-export type McpReconnectError = McpReconnectErrors[keyof McpReconnectErrors];
-
-export type McpReconnectResponses = {
-    /**
-     * OK
-     */
-    200: McpActionResult;
-};
-
-export type McpReconnectResponse = McpReconnectResponses[keyof McpReconnectResponses];
-
-export type McpLoginData = {
-    body?: never;
-    path: {
-        /**
-         * The name of the MCP server, as configured.
-         */
-        name: string;
-    };
-    query: {
-        thread: string;
-    };
-    url: '/api/mcp/servers/{name}/login';
-};
-
-export type McpLoginErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * No MCP server with that name is configured.
-     */
-    404: Problem;
-    /**
-     * A run holds the thread: stop it first.
-     */
-    409: Problem;
-};
-
-export type McpLoginError = McpLoginErrors[keyof McpLoginErrors];
-
-export type McpLoginResponses = {
-    /**
-     * OK
-     */
-    200: McpActionResult;
-};
-
-export type McpLoginResponse = McpLoginResponses[keyof McpLoginResponses];
-
-export type McpCancelSignInData = {
-    body?: never;
-    path: {
-        /**
-         * The name of the MCP server, as configured.
-         */
-        name: string;
-    };
-    query: {
-        thread: string;
-    };
-    url: '/api/mcp/servers/{name}/signin/cancel';
-};
-
-export type McpCancelSignInErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * No MCP server with that name is configured.
-     */
-    404: Problem;
-};
-
-export type McpCancelSignInError = McpCancelSignInErrors[keyof McpCancelSignInErrors];
-
-export type McpCancelSignInResponses = {
-    /**
-     * OK
-     */
-    200: McpActionResult;
-};
-
-export type McpCancelSignInResponse = McpCancelSignInResponses[keyof McpCancelSignInResponses];
-
-export type McpPasteSignInData = {
-    body: SignInPasteRequest;
-    path: {
-        /**
-         * The name of the MCP server, as configured.
-         */
-        name: string;
-    };
-    query: {
-        thread: string;
-    };
-    url: '/api/mcp/servers/{name}/signin/paste';
-};
-
-export type McpPasteSignInErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * No MCP server with that name is configured.
-     */
-    404: Problem;
-    /**
-     * No sign-in to that server is waiting for a redirect URL.
-     */
-    409: Problem;
-};
-
-export type McpPasteSignInError = McpPasteSignInErrors[keyof McpPasteSignInErrors];
-
-export type McpPasteSignInResponses = {
-    /**
-     * OK
-     */
-    200: McpActionResult;
-};
-
-export type McpPasteSignInResponse = McpPasteSignInResponses[keyof McpPasteSignInResponses];
-
-export type McpLogoutData = {
-    body?: never;
-    path: {
-        /**
-         * The name of the MCP server, as configured.
-         */
-        name: string;
-    };
-    query: {
-        thread: string;
-    };
-    url: '/api/mcp/servers/{name}/logout';
-};
-
-export type McpLogoutErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * No MCP server with that name is configured.
-     */
-    404: Problem;
-    /**
-     * A run holds the thread: stop it first.
-     */
-    409: Problem;
-};
-
-export type McpLogoutError = McpLogoutErrors[keyof McpLogoutErrors];
-
-export type McpLogoutResponses = {
-    /**
-     * OK
-     */
-    200: McpActionResult;
-};
-
-export type McpLogoutResponse = McpLogoutResponses[keyof McpLogoutResponses];
-
-export type McpSandboxProxyData = {
-    body?: never;
-    path?: never;
-    query?: never;
-    url: '/api/mcp-sandbox/proxy.html';
-};
-
-export type McpSandboxProxyResponses = {
-    /**
-     * The proxy document.
-     */
-    200: string;
-};
-
-export type McpSandboxProxyResponse = McpSandboxProxyResponses[keyof McpSandboxProxyResponses];
-
-export type ConnectorsCatalogData = {
-    body?: never;
-    path?: never;
-    query?: never;
-    url: '/api/connectors/catalog';
-};
-
-export type ConnectorsCatalogErrors = {
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-};
-
-export type ConnectorsCatalogError = ConnectorsCatalogErrors[keyof ConnectorsCatalogErrors];
-
-export type ConnectorsCatalogResponses = {
-    /**
-     * OK
-     */
-    200: ConnectorCatalog;
-};
-
-export type ConnectorsCatalogResponse = ConnectorsCatalogResponses[keyof ConnectorsCatalogResponses];
-
-export type ConnectorsConnectData = {
-    body: ConnectRequestWritable;
-    path?: never;
-    query?: {
-        thread?: string;
-    };
-    url: '/api/connectors/connect';
-};
-
-export type ConnectorsConnectErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * The catalog has no such connector, or the thread does not exist.
-     */
-    404: Problem;
-    /**
-     * The session could not connect, the folder is not trusted, or "Project only" needs a thread.
-     */
-    409: Problem;
-};
-
-export type ConnectorsConnectError = ConnectorsConnectErrors[keyof ConnectorsConnectErrors];
-
-export type ConnectorsConnectResponses = {
-    /**
-     * OK
-     */
-    200: McpActionResult;
-};
-
-export type ConnectorsConnectResponse = ConnectorsConnectResponses[keyof ConnectorsConnectResponses];
-
-export type ConnectorsDisconnectData = {
-    body?: never;
-    path: {
-        /**
-         * The name of the connector's server in pi's MCP configuration.
-         */
-        name: string;
-    };
-    query?: {
-        thread?: string;
-    };
-    url: '/api/connectors/{name}/disconnect';
-};
-
-export type ConnectorsDisconnectErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * No MCP server with that name is configured.
-     */
-    404: Problem;
-    /**
-     * An OAuth server needs a thread to sign out in, or the session could not reload.
-     */
-    409: Problem;
-};
-
-export type ConnectorsDisconnectError = ConnectorsDisconnectErrors[keyof ConnectorsDisconnectErrors];
-
-export type ConnectorsDisconnectResponses = {
-    /**
-     * OK
-     */
-    200: McpActionResult;
-};
-
-export type ConnectorsDisconnectResponse = ConnectorsDisconnectResponses[keyof ConnectorsDisconnectResponses];
-
-export type ConnectorsExposureData = {
-    body: ConnectorExposureRequest;
-    path: {
-        /**
-         * The name of the connector's server in pi's MCP configuration.
-         */
-        name: string;
-    };
-    query: {
-        thread: string;
-    };
-    url: '/api/connectors/{name}/exposure';
-};
-
-export type ConnectorsExposureErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * No MCP server with that name is configured.
-     */
-    404: Problem;
-    /**
-     * A run holds the thread: stop it first.
-     */
-    409: Problem;
-};
-
-export type ConnectorsExposureError = ConnectorsExposureErrors[keyof ConnectorsExposureErrors];
-
-export type ConnectorsExposureResponses = {
-    /**
-     * OK
-     */
-    200: McpActionResult;
-};
-
-export type ConnectorsExposureResponse = ConnectorsExposureResponses[keyof ConnectorsExposureResponses];
-
 export type ChangesListData = {
     body?: never;
     path: {
@@ -9262,6 +7213,68 @@ export type CoordinationGetResponses = {
 
 export type CoordinationGetResponse = CoordinationGetResponses[keyof CoordinationGetResponses];
 
+export type SettingsWatchdogData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/watchdog';
+};
+
+export type SettingsWatchdogErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type SettingsWatchdogError = SettingsWatchdogErrors[keyof SettingsWatchdogErrors];
+
+export type SettingsWatchdogResponses = {
+    /**
+     * OK
+     */
+    200: {
+        enabled: boolean;
+        supported: boolean;
+    };
+};
+
+export type SettingsWatchdogResponse = SettingsWatchdogResponses[keyof SettingsWatchdogResponses];
+
+export type SettingsSetWatchdogData = {
+    body: {
+        enabled: boolean;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/watchdog';
+};
+
+export type SettingsSetWatchdogErrors = {
+    /**
+     * The service host is unavailable or could not save the setting.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type SettingsSetWatchdogError = SettingsSetWatchdogErrors[keyof SettingsSetWatchdogErrors];
+
+export type SettingsSetWatchdogResponses = {
+    /**
+     * OK
+     */
+    200: {
+        enabled: boolean;
+        supported: boolean;
+    };
+};
+
+export type SettingsSetWatchdogResponse = SettingsSetWatchdogResponses[keyof SettingsSetWatchdogResponses];
+
 export type SettingsOverviewData = {
     body?: never;
     path?: never;
@@ -9323,6 +7336,87 @@ export type SettingsPatchResponses = {
 };
 
 export type SettingsPatchResponse = SettingsPatchResponses[keyof SettingsPatchResponses];
+
+export type SettingsValuesData = {
+    body?: never;
+    path?: never;
+    query?: {
+        cwd?: string;
+    };
+    url: '/api/pi-settings/values';
+};
+
+export type SettingsValuesErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type SettingsValuesError = SettingsValuesErrors[keyof SettingsValuesErrors];
+
+export type SettingsValuesResponses = {
+    /**
+     * OK
+     */
+    200: PiSettings;
+};
+
+export type SettingsValuesResponse = SettingsValuesResponses[keyof SettingsValuesResponses];
+
+export type SettingsProvidersData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/pi-settings/providers';
+};
+
+export type SettingsProvidersErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type SettingsProvidersError = SettingsProvidersErrors[keyof SettingsProvidersErrors];
+
+export type SettingsProvidersResponses = {
+    /**
+     * OK
+     */
+    200: Array<ProviderInfo>;
+};
+
+export type SettingsProvidersResponse = SettingsProvidersResponses[keyof SettingsProvidersResponses];
+
+export type SettingsModelsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/pi-settings/models';
+};
+
+export type SettingsModelsErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type SettingsModelsError = SettingsModelsErrors[keyof SettingsModelsErrors];
+
+export type SettingsModelsResponses = {
+    /**
+     * OK
+     */
+    200: Array<SettingsModel>;
+};
+
+export type SettingsModelsResponse = SettingsModelsResponses[keyof SettingsModelsResponses];
 
 export type SettingsAboutData = {
     body?: never;
@@ -10085,35 +8179,6 @@ export type SecretsProtectionResponses = {
 
 export type SecretsProtectionResponse = SecretsProtectionResponses[keyof SecretsProtectionResponses];
 
-export type SecretsRecoveryKeyData = {
-    body?: never;
-    path?: never;
-    query?: never;
-    url: '/api/secrets/recovery-key';
-};
-
-export type SecretsRecoveryKeyErrors = {
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * The recovery key was shown already, or there is none.
-     */
-    409: Problem;
-};
-
-export type SecretsRecoveryKeyError = SecretsRecoveryKeyErrors[keyof SecretsRecoveryKeyErrors];
-
-export type SecretsRecoveryKeyResponses = {
-    /**
-     * OK
-     */
-    200: RecoveryKey;
-};
-
-export type SecretsRecoveryKeyResponse = SecretsRecoveryKeyResponses[keyof SecretsRecoveryKeyResponses];
-
 export type SecretsRedactionConfigData = {
     body?: never;
     path?: never;
@@ -10373,6 +8438,1262 @@ export type TreeLabelResponses = {
 };
 
 export type TreeLabelResponse = TreeLabelResponses[keyof TreeLabelResponses];
+
+export type McpOverviewData = {
+    body?: never;
+    path?: never;
+    query?: {
+        thread?: string;
+    };
+    url: '/api/mcp';
+};
+
+export type McpOverviewErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type McpOverviewError = McpOverviewErrors[keyof McpOverviewErrors];
+
+export type McpOverviewResponses = {
+    /**
+     * OK
+     */
+    200: McpOverview;
+};
+
+export type McpOverviewResponse = McpOverviewResponses[keyof McpOverviewResponses];
+
+export type McpCheckData = {
+    body: McpCheckRequestWritable;
+    path?: never;
+    query?: never;
+    url: '/api/mcp/check';
+};
+
+export type McpCheckErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type McpCheckError = McpCheckErrors[keyof McpCheckErrors];
+
+export type McpCheckResponses = {
+    /**
+     * OK
+     */
+    200: McpCheckResult;
+};
+
+export type McpCheckResponse = McpCheckResponses[keyof McpCheckResponses];
+
+export type McpOpenFileData = {
+    body: McpFileRequest;
+    path?: never;
+    query?: {
+        thread?: string;
+    };
+    url: '/api/mcp/files/open';
+};
+
+export type McpOpenFileErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * The file does not exist yet.
+     */
+    404: Problem;
+};
+
+export type McpOpenFileError = McpOpenFileErrors[keyof McpOpenFileErrors];
+
+export type McpOpenFileResponses = {
+    /**
+     * OK
+     */
+    200: OpenPathResult;
+};
+
+export type McpOpenFileResponse = McpOpenFileResponses[keyof McpOpenFileResponses];
+
+export type McpRevealFileData = {
+    body: McpFileRequest;
+    path?: never;
+    query?: {
+        thread?: string;
+    };
+    url: '/api/mcp/files/reveal';
+};
+
+export type McpRevealFileErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * The file does not exist yet.
+     */
+    404: Problem;
+};
+
+export type McpRevealFileError = McpRevealFileErrors[keyof McpRevealFileErrors];
+
+export type McpRevealFileResponses = {
+    /**
+     * OK
+     */
+    200: OpenPathResult;
+};
+
+export type McpRevealFileResponse = McpRevealFileResponses[keyof McpRevealFileResponses];
+
+export type McpFileData = {
+    body?: never;
+    path?: never;
+    query: {
+        scope: 'user' | 'project';
+        thread?: string;
+    };
+    url: '/api/mcp/file';
+};
+
+export type McpFileErrors = {
+    /**
+     * The project’s file needs a thread.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type McpFileError = McpFileErrors[keyof McpFileErrors];
+
+export type McpFileResponses = {
+    /**
+     * OK
+     */
+    200: McpFile;
+};
+
+export type McpFileResponse = McpFileResponses[keyof McpFileResponses];
+
+export type McpSaveFileData = {
+    body: McpFilePut;
+    path?: never;
+    query: {
+        scope: 'user' | 'project';
+        thread?: string;
+    };
+    url: '/api/mcp/file';
+};
+
+export type McpSaveFileErrors = {
+    /**
+     * The text is not a valid mcp.json; the message names the line.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * The file changed since it was opened.
+     */
+    409: Problem;
+};
+
+export type McpSaveFileError = McpSaveFileErrors[keyof McpSaveFileErrors];
+
+export type McpSaveFileResponses = {
+    /**
+     * OK
+     */
+    200: McpFileSaved;
+};
+
+export type McpSaveFileResponse = McpSaveFileResponses[keyof McpSaveFileResponses];
+
+export type McpCreateData = {
+    body: McpServerCreateWritable;
+    path?: never;
+    query?: {
+        thread?: string;
+    };
+    url: '/api/mcp/servers';
+};
+
+export type McpCreateErrors = {
+    /**
+     * A project entry cannot hold a secret.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * The name is taken, the folder is not trusted, or a run holds the thread.
+     */
+    409: Problem;
+};
+
+export type McpCreateError = McpCreateErrors[keyof McpCreateErrors];
+
+export type McpCreateResponses = {
+    /**
+     * OK
+     */
+    200: McpActionResult;
+};
+
+export type McpCreateResponse = McpCreateResponses[keyof McpCreateResponses];
+
+export type McpRemoveData = {
+    body?: never;
+    path: {
+        /**
+         * The name of the MCP server, as configured.
+         */
+        name: string;
+    };
+    query?: {
+        thread?: string;
+    };
+    url: '/api/mcp/servers/{name}';
+};
+
+export type McpRemoveErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * No MCP server with that name is configured.
+     */
+    404: Problem;
+    /**
+     * An OAuth server needs a thread to sign out in, or a run holds the thread.
+     */
+    409: Problem;
+};
+
+export type McpRemoveError = McpRemoveErrors[keyof McpRemoveErrors];
+
+export type McpRemoveResponses = {
+    /**
+     * OK
+     */
+    200: McpActionResult;
+};
+
+export type McpRemoveResponse = McpRemoveResponses[keyof McpRemoveResponses];
+
+export type McpDetailData = {
+    body?: never;
+    path: {
+        /**
+         * The name of the MCP server, as configured.
+         */
+        name: string;
+    };
+    query?: {
+        scope?: 'user' | 'project';
+        thread?: string;
+    };
+    url: '/api/mcp/servers/{name}';
+};
+
+export type McpDetailErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * No MCP server with that name is configured.
+     */
+    404: Problem;
+};
+
+export type McpDetailError = McpDetailErrors[keyof McpDetailErrors];
+
+export type McpDetailResponses = {
+    /**
+     * OK
+     */
+    200: McpServerDetail;
+};
+
+export type McpDetailResponse = McpDetailResponses[keyof McpDetailResponses];
+
+export type McpChangeData = {
+    body: McpServerBodyWritable;
+    path: {
+        /**
+         * The name of the MCP server, as configured.
+         */
+        name: string;
+    };
+    query?: {
+        scope?: 'user' | 'project';
+        thread?: string;
+    };
+    url: '/api/mcp/servers/{name}';
+};
+
+export type McpChangeErrors = {
+    /**
+     * A project entry cannot hold a secret.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * No MCP server with that name is configured.
+     */
+    404: Problem;
+    /**
+     * The new name is taken, or a run holds the thread.
+     */
+    409: Problem;
+};
+
+export type McpChangeError = McpChangeErrors[keyof McpChangeErrors];
+
+export type McpChangeResponses = {
+    /**
+     * OK
+     */
+    200: McpActionResult;
+};
+
+export type McpChangeResponse = McpChangeResponses[keyof McpChangeResponses];
+
+export type McpReloadData = {
+    body?: never;
+    path?: never;
+    query: {
+        thread: string;
+    };
+    url: '/api/mcp/reload';
+};
+
+export type McpReloadErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * There is no such thread.
+     */
+    404: Problem;
+    /**
+     * A run holds the thread: stop it first.
+     */
+    409: Problem;
+};
+
+export type McpReloadError = McpReloadErrors[keyof McpReloadErrors];
+
+export type McpReloadResponses = {
+    /**
+     * OK
+     */
+    200: McpActionResult;
+};
+
+export type McpReloadResponse = McpReloadResponses[keyof McpReloadResponses];
+
+export type McpEnabledData = {
+    body: McpEnabledRequest;
+    path: {
+        /**
+         * The name of the MCP server, as configured.
+         */
+        name: string;
+    };
+    query: {
+        thread: string;
+    };
+    url: '/api/mcp/servers/{name}/enabled';
+};
+
+export type McpEnabledErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * No MCP server with that name is configured.
+     */
+    404: Problem;
+    /**
+     * A run holds the thread: stop it first.
+     */
+    409: Problem;
+};
+
+export type McpEnabledError = McpEnabledErrors[keyof McpEnabledErrors];
+
+export type McpEnabledResponses = {
+    /**
+     * OK
+     */
+    200: McpActionResult;
+};
+
+export type McpEnabledResponse = McpEnabledResponses[keyof McpEnabledResponses];
+
+export type McpReconnectData = {
+    body?: never;
+    path: {
+        /**
+         * The name of the MCP server, as configured.
+         */
+        name: string;
+    };
+    query: {
+        thread: string;
+    };
+    url: '/api/mcp/servers/{name}/reconnect';
+};
+
+export type McpReconnectErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * No MCP server with that name is configured.
+     */
+    404: Problem;
+    /**
+     * A run holds the thread: stop it first.
+     */
+    409: Problem;
+};
+
+export type McpReconnectError = McpReconnectErrors[keyof McpReconnectErrors];
+
+export type McpReconnectResponses = {
+    /**
+     * OK
+     */
+    200: McpActionResult;
+};
+
+export type McpReconnectResponse = McpReconnectResponses[keyof McpReconnectResponses];
+
+export type McpLoginData = {
+    body?: never;
+    path: {
+        /**
+         * The name of the MCP server, as configured.
+         */
+        name: string;
+    };
+    query?: {
+        thread?: string;
+    };
+    url: '/api/mcp/servers/{name}/login';
+};
+
+export type McpLoginErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * No MCP server with that name is configured.
+     */
+    404: Problem;
+    /**
+     * A run holds the thread: stop it first.
+     */
+    409: Problem;
+};
+
+export type McpLoginError = McpLoginErrors[keyof McpLoginErrors];
+
+export type McpLoginResponses = {
+    /**
+     * OK
+     */
+    200: McpActionResult;
+};
+
+export type McpLoginResponse = McpLoginResponses[keyof McpLoginResponses];
+
+export type McpCancelSignInData = {
+    body?: never;
+    path: {
+        /**
+         * The name of the MCP server, as configured.
+         */
+        name: string;
+    };
+    query?: {
+        thread?: string;
+    };
+    url: '/api/mcp/servers/{name}/signin/cancel';
+};
+
+export type McpCancelSignInErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * No MCP server with that name is configured.
+     */
+    404: Problem;
+};
+
+export type McpCancelSignInError = McpCancelSignInErrors[keyof McpCancelSignInErrors];
+
+export type McpCancelSignInResponses = {
+    /**
+     * OK
+     */
+    200: McpActionResult;
+};
+
+export type McpCancelSignInResponse = McpCancelSignInResponses[keyof McpCancelSignInResponses];
+
+export type McpPasteSignInData = {
+    body: SignInPasteRequest;
+    path: {
+        /**
+         * The name of the MCP server, as configured.
+         */
+        name: string;
+    };
+    query?: {
+        thread?: string;
+    };
+    url: '/api/mcp/servers/{name}/signin/paste';
+};
+
+export type McpPasteSignInErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * No MCP server with that name is configured.
+     */
+    404: Problem;
+    /**
+     * No sign-in to that server is waiting for a redirect URL.
+     */
+    409: Problem;
+};
+
+export type McpPasteSignInError = McpPasteSignInErrors[keyof McpPasteSignInErrors];
+
+export type McpPasteSignInResponses = {
+    /**
+     * OK
+     */
+    200: McpActionResult;
+};
+
+export type McpPasteSignInResponse = McpPasteSignInResponses[keyof McpPasteSignInResponses];
+
+export type McpLogoutData = {
+    body?: never;
+    path: {
+        /**
+         * The name of the MCP server, as configured.
+         */
+        name: string;
+    };
+    query: {
+        thread: string;
+    };
+    url: '/api/mcp/servers/{name}/logout';
+};
+
+export type McpLogoutErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * No MCP server with that name is configured.
+     */
+    404: Problem;
+    /**
+     * A run holds the thread: stop it first.
+     */
+    409: Problem;
+};
+
+export type McpLogoutError = McpLogoutErrors[keyof McpLogoutErrors];
+
+export type McpLogoutResponses = {
+    /**
+     * OK
+     */
+    200: McpActionResult;
+};
+
+export type McpLogoutResponse = McpLogoutResponses[keyof McpLogoutResponses];
+
+export type McpSandboxProxyData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/mcp-sandbox/proxy.html';
+};
+
+export type McpSandboxProxyResponses = {
+    /**
+     * The proxy document.
+     */
+    200: string;
+};
+
+export type McpSandboxProxyResponse = McpSandboxProxyResponses[keyof McpSandboxProxyResponses];
+
+export type ConnectorsBrandLogosData = {
+    body?: never;
+    path?: never;
+    query: {
+        names: string;
+    };
+    url: '/api/connectors/logos';
+};
+
+export type ConnectorsBrandLogosErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type ConnectorsBrandLogosError = ConnectorsBrandLogosErrors[keyof ConnectorsBrandLogosErrors];
+
+export type ConnectorsBrandLogosResponses = {
+    /**
+     * OK
+     */
+    200: BrandLogos;
+};
+
+export type ConnectorsBrandLogosResponse = ConnectorsBrandLogosResponses[keyof ConnectorsBrandLogosResponses];
+
+export type ConnectorsCatalogData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/connectors/catalog';
+};
+
+export type ConnectorsCatalogErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type ConnectorsCatalogError = ConnectorsCatalogErrors[keyof ConnectorsCatalogErrors];
+
+export type ConnectorsCatalogResponses = {
+    /**
+     * OK
+     */
+    200: ConnectorCatalog;
+};
+
+export type ConnectorsCatalogResponse = ConnectorsCatalogResponses[keyof ConnectorsCatalogResponses];
+
+export type ConnectorsConnectData = {
+    body: ConnectRequestWritable;
+    path?: never;
+    query?: {
+        thread?: string;
+    };
+    url: '/api/connectors/connect';
+};
+
+export type ConnectorsConnectErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * The catalog has no such connector, or the thread does not exist.
+     */
+    404: Problem;
+    /**
+     * The session could not connect, the folder is not trusted, or "Project only" needs a thread.
+     */
+    409: Problem;
+};
+
+export type ConnectorsConnectError = ConnectorsConnectErrors[keyof ConnectorsConnectErrors];
+
+export type ConnectorsConnectResponses = {
+    /**
+     * OK
+     */
+    200: McpActionResult;
+};
+
+export type ConnectorsConnectResponse = ConnectorsConnectResponses[keyof ConnectorsConnectResponses];
+
+export type ConnectorsDisconnectData = {
+    body?: never;
+    path: {
+        /**
+         * The name of the connector's server in pi's MCP configuration.
+         */
+        name: string;
+    };
+    query?: {
+        thread?: string;
+    };
+    url: '/api/connectors/{name}/disconnect';
+};
+
+export type ConnectorsDisconnectErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * No MCP server with that name is configured.
+     */
+    404: Problem;
+    /**
+     * An OAuth server needs a thread to sign out in, or the session could not reload.
+     */
+    409: Problem;
+};
+
+export type ConnectorsDisconnectError = ConnectorsDisconnectErrors[keyof ConnectorsDisconnectErrors];
+
+export type ConnectorsDisconnectResponses = {
+    /**
+     * OK
+     */
+    200: McpActionResult;
+};
+
+export type ConnectorsDisconnectResponse = ConnectorsDisconnectResponses[keyof ConnectorsDisconnectResponses];
+
+export type ConnectorsExposureData = {
+    body: ConnectorExposureRequest;
+    path: {
+        /**
+         * The name of the connector's server in pi's MCP configuration.
+         */
+        name: string;
+    };
+    query: {
+        thread: string;
+    };
+    url: '/api/connectors/{name}/exposure';
+};
+
+export type ConnectorsExposureErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * No MCP server with that name is configured.
+     */
+    404: Problem;
+    /**
+     * A run holds the thread: stop it first.
+     */
+    409: Problem;
+};
+
+export type ConnectorsExposureError = ConnectorsExposureErrors[keyof ConnectorsExposureErrors];
+
+export type ConnectorsExposureResponses = {
+    /**
+     * OK
+     */
+    200: McpActionResult;
+};
+
+export type ConnectorsExposureResponse = ConnectorsExposureResponses[keyof ConnectorsExposureResponses];
+
+export type ComposioConnectStateData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/composio/connect';
+};
+
+export type ComposioConnectStateErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type ComposioConnectStateError = ComposioConnectStateErrors[keyof ComposioConnectStateErrors];
+
+export type ComposioConnectStateResponses = {
+    /**
+     * OK
+     */
+    200: ComposioConnect;
+};
+
+export type ComposioConnectStateResponse = ComposioConnectStateResponses[keyof ComposioConnectStateResponses];
+
+export type ComposioWireData = {
+    body: ComposioWireRequest;
+    path?: never;
+    query?: never;
+    url: '/api/composio/connect/apps';
+};
+
+export type ComposioWireErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * There is no Composio Connect server.
+     */
+    409: Problem;
+};
+
+export type ComposioWireError = ComposioWireErrors[keyof ComposioWireErrors];
+
+export type ComposioWireResponses = {
+    /**
+     * OK
+     */
+    200: ComposioConnect;
+};
+
+export type ComposioWireResponse = ComposioWireResponses[keyof ComposioWireResponses];
+
+export type ComposioSearchData = {
+    body?: never;
+    path?: never;
+    query: {
+        q: string;
+    };
+    url: '/api/composio/connect/search';
+};
+
+export type ComposioSearchErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * There is no Composio Connect server.
+     */
+    409: Problem;
+    /**
+     * Composio did not answer.
+     */
+    502: Problem;
+};
+
+export type ComposioSearchError = ComposioSearchErrors[keyof ComposioSearchErrors];
+
+export type ComposioSearchResponses = {
+    /**
+     * OK
+     */
+    200: ComposioFoundAppList;
+};
+
+export type ComposioSearchResponse = ComposioSearchResponses[keyof ComposioSearchResponses];
+
+export type ComposioConnectLinkData = {
+    body?: never;
+    path: {
+        /**
+         * The Composio toolkit slug.
+         */
+        toolkit: string;
+    };
+    query?: never;
+    url: '/api/composio/connect/apps/{toolkit}/link';
+};
+
+export type ComposioConnectLinkErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * The app is not one of your Composio apps.
+     */
+    404: Problem;
+    /**
+     * There is no Composio Connect server.
+     */
+    409: Problem;
+};
+
+export type ComposioConnectLinkError = ComposioConnectLinkErrors[keyof ComposioConnectLinkErrors];
+
+export type ComposioConnectLinkResponses = {
+    /**
+     * OK
+     */
+    200: ComposioApp;
+};
+
+export type ComposioConnectLinkResponse = ComposioConnectLinkResponses[keyof ComposioConnectLinkResponses];
+
+export type ComposioUnwireData = {
+    body?: never;
+    path: {
+        /**
+         * The Composio toolkit slug.
+         */
+        toolkit: string;
+    };
+    query?: never;
+    url: '/api/composio/connect/apps/{toolkit}';
+};
+
+export type ComposioUnwireErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type ComposioUnwireError = ComposioUnwireErrors[keyof ComposioUnwireErrors];
+
+export type ComposioUnwireResponses = {
+    /**
+     * OK
+     */
+    200: ComposioConnect;
+};
+
+export type ComposioUnwireResponse = ComposioUnwireResponses[keyof ComposioUnwireResponses];
+
+export type ComposioStatusData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/composio/status';
+};
+
+export type ComposioStatusErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type ComposioStatusError = ComposioStatusErrors[keyof ComposioStatusErrors];
+
+export type ComposioStatusResponses = {
+    /**
+     * OK
+     */
+    200: ComposioStatus;
+};
+
+export type ComposioStatusResponse = ComposioStatusResponses[keyof ComposioStatusResponses];
+
+export type ComposioForgetKeyData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/composio/key';
+};
+
+export type ComposioForgetKeyErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Composio apps still use the key.
+     */
+    409: Problem;
+};
+
+export type ComposioForgetKeyError = ComposioForgetKeyErrors[keyof ComposioForgetKeyErrors];
+
+export type ComposioForgetKeyResponses = {
+    /**
+     * OK
+     */
+    200: ComposioStatus;
+};
+
+export type ComposioForgetKeyResponse = ComposioForgetKeyResponses[keyof ComposioForgetKeyResponses];
+
+export type ComposioSetKeyData = {
+    body: ComposioKeyRequest;
+    path?: never;
+    query?: never;
+    url: '/api/composio/key';
+};
+
+export type ComposioSetKeyErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Composio refused the key.
+     */
+    409: Problem;
+    /**
+     * Composio did not answer.
+     */
+    502: Problem;
+};
+
+export type ComposioSetKeyError = ComposioSetKeyErrors[keyof ComposioSetKeyErrors];
+
+export type ComposioSetKeyResponses = {
+    /**
+     * OK
+     */
+    200: ComposioStatus;
+};
+
+export type ComposioSetKeyResponse = ComposioSetKeyResponses[keyof ComposioSetKeyResponses];
+
+export type ComposioToolkitsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        search?: string;
+    };
+    url: '/api/composio/toolkits';
+};
+
+export type ComposioToolkitsErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * No Composio API key yet.
+     */
+    409: Problem;
+    /**
+     * Composio did not answer.
+     */
+    502: Problem;
+};
+
+export type ComposioToolkitsError = ComposioToolkitsErrors[keyof ComposioToolkitsErrors];
+
+export type ComposioToolkitsResponses = {
+    /**
+     * OK
+     */
+    200: ComposioToolkitList;
+};
+
+export type ComposioToolkitsResponse = ComposioToolkitsResponses[keyof ComposioToolkitsResponses];
+
+export type ComposioConnectionsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/composio/connections';
+};
+
+export type ComposioConnectionsErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type ComposioConnectionsError = ComposioConnectionsErrors[keyof ComposioConnectionsErrors];
+
+export type ComposioConnectionsResponses = {
+    /**
+     * OK
+     */
+    200: ComposioConnectionList;
+};
+
+export type ComposioConnectionsResponse = ComposioConnectionsResponses[keyof ComposioConnectionsResponses];
+
+export type ComposioAddData = {
+    body: ComposioAddRequest;
+    path?: never;
+    query?: never;
+    url: '/api/composio/connections';
+};
+
+export type ComposioAddErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * No Composio API key yet, or Composio refused it.
+     */
+    409: Problem;
+    /**
+     * Composio did not answer.
+     */
+    502: Problem;
+};
+
+export type ComposioAddError = ComposioAddErrors[keyof ComposioAddErrors];
+
+export type ComposioAddResponses = {
+    /**
+     * OK
+     */
+    200: ComposioConnection;
+};
+
+export type ComposioAddResponse = ComposioAddResponses[keyof ComposioAddResponses];
+
+export type ComposioLinkData = {
+    body?: never;
+    path: {
+        /**
+         * The server name of the Composio app.
+         */
+        server: string;
+    };
+    query?: never;
+    url: '/api/composio/connections/{server}/link';
+};
+
+export type ComposioLinkErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * pi-kit did not add that app.
+     */
+    404: Problem;
+    /**
+     * Composio did not answer.
+     */
+    502: Problem;
+};
+
+export type ComposioLinkError = ComposioLinkErrors[keyof ComposioLinkErrors];
+
+export type ComposioLinkResponses = {
+    /**
+     * OK
+     */
+    200: ComposioConnection;
+};
+
+export type ComposioLinkResponse = ComposioLinkResponses[keyof ComposioLinkResponses];
 
 export type PackagesListData = {
     body?: never;
@@ -11133,6 +10454,22 @@ export type SkillsReadResponses = {
 
 export type SkillsReadResponse = SkillsReadResponses[keyof SkillsReadResponses];
 
+export type GenUiSandboxFrameData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/genui-sandbox/frame.html';
+};
+
+export type GenUiSandboxFrameResponses = {
+    /**
+     * The sandbox bootstrap document.
+     */
+    200: string;
+};
+
+export type GenUiSandboxFrameResponse = GenUiSandboxFrameResponses[keyof GenUiSandboxFrameResponses];
+
 export type TranscribeStatusData = {
     body?: never;
     path?: never;
@@ -11462,1103 +10799,6 @@ export type TranscribeAbortResponses = {
 };
 
 export type TranscribeAbortResponse = TranscribeAbortResponses[keyof TranscribeAbortResponses];
-
-export type VoiceSettingsFrameData = {
-    body?: never;
-    path: {
-        resourceId: string;
-    };
-    query?: never;
-    url: '/api/voice-settings/{resourceId}/frame.html';
-};
-
-export type VoiceSettingsFrameResponses = {
-    /**
-     * Registered credential-free editor bytes.
-     */
-    200: string;
-};
-
-export type VoiceSettingsFrameResponse = VoiceSettingsFrameResponses[keyof VoiceSettingsFrameResponses];
-
-export type VoiceConfigOpenData = {
-    body: VoiceConfigOpen;
-    path?: never;
-    query?: never;
-    url: '/api/voice-config/open';
-};
-
-export type VoiceConfigOpenErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * The local project, chat or installed editor is unavailable.
-     */
-    404: Problem;
-    /**
-     * Configuration is not ready or the editor limit was reached.
-     */
-    503: Problem;
-};
-
-export type VoiceConfigOpenError = VoiceConfigOpenErrors[keyof VoiceConfigOpenErrors];
-
-export type VoiceConfigOpenResponses = {
-    /**
-     * OK
-     */
-    200: VoiceConfigOpened;
-};
-
-export type VoiceConfigOpenResponse = VoiceConfigOpenResponses[keyof VoiceConfigOpenResponses];
-
-export type VoiceConfigRestoreData = {
-    body: VoiceConfigHandle;
-    path?: never;
-    query?: never;
-    url: '/api/voice-config/restore';
-};
-
-export type VoiceConfigRestoreErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * The editor expired, closed or lost local project access.
-     */
-    404: Problem;
-    /**
-     * Configuration is not ready.
-     */
-    503: Problem;
-};
-
-export type VoiceConfigRestoreError = VoiceConfigRestoreErrors[keyof VoiceConfigRestoreErrors];
-
-export type VoiceConfigRestoreResponses = {
-    /**
-     * OK
-     */
-    200: VoiceConfigOpened;
-};
-
-export type VoiceConfigRestoreResponse = VoiceConfigRestoreResponses[keyof VoiceConfigRestoreResponses];
-
-export type VoiceConfigSaveData = {
-    body: VoiceConfigSaveWritable;
-    path?: never;
-    query?: never;
-    url: '/api/voice-config/save';
-};
-
-export type VoiceConfigSaveErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * The editor expired, closed or lost local project access.
-     */
-    404: Problem;
-    /**
-     * Another save is in progress.
-     */
-    409: Problem;
-    /**
-     * Configuration is not ready.
-     */
-    503: Problem;
-};
-
-export type VoiceConfigSaveError = VoiceConfigSaveErrors[keyof VoiceConfigSaveErrors];
-
-export type VoiceConfigSaveResponses = {
-    /**
-     * OK
-     */
-    200: VoiceConfigSaved;
-};
-
-export type VoiceConfigSaveResponse = VoiceConfigSaveResponses[keyof VoiceConfigSaveResponses];
-
-export type VoiceConfigCloseData = {
-    body: VoiceConfigHandle;
-    path?: never;
-    query?: never;
-    url: '/api/voice-config/close';
-};
-
-export type VoiceConfigCloseErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * The editor is unknown or lost local project access.
-     */
-    404: Problem;
-    /**
-     * Configuration is not ready.
-     */
-    503: Problem;
-};
-
-export type VoiceConfigCloseError = VoiceConfigCloseErrors[keyof VoiceConfigCloseErrors];
-
-export type VoiceConfigCloseResponses = {
-    /**
-     * OK
-     */
-    200: VoiceConfigClosed;
-};
-
-export type VoiceConfigCloseResponse = VoiceConfigCloseResponses[keyof VoiceConfigCloseResponses];
-
-export type VoiceLiveSurfaceData = {
-    body: VoiceSurfaceOpenWritable;
-    path?: never;
-    query?: never;
-    url: '/api/voice-live/surface';
-};
-
-export type VoiceLiveSurfaceErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * Voice surface registration is unavailable.
-     */
-    503: Problem;
-};
-
-export type VoiceLiveSurfaceError = VoiceLiveSurfaceErrors[keyof VoiceLiveSurfaceErrors];
-
-export type VoiceLiveSurfaceResponses = {
-    /**
-     * OK
-     */
-    200: VoiceSurfaceOpened;
-};
-
-export type VoiceLiveSurfaceResponse = VoiceLiveSurfaceResponses[keyof VoiceLiveSurfaceResponses];
-
-export type VoiceLiveStartData = {
-    body: VoiceLiveStartWritable;
-    path?: never;
-    query?: never;
-    url: '/api/voice-live/start';
-};
-
-export type VoiceLiveStartErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * Live voice is unavailable.
-     */
-    503: Problem;
-};
-
-export type VoiceLiveStartError = VoiceLiveStartErrors[keyof VoiceLiveStartErrors];
-
-export type VoiceLiveStartResponses = {
-    /**
-     * OK
-     */
-    200: VoiceStartSessionReply;
-};
-
-export type VoiceLiveStartResponse = VoiceLiveStartResponses[keyof VoiceLiveStartResponses];
-
-export type VoiceLiveTextData = {
-    body: VoiceLiveTextWritable;
-    path?: never;
-    query?: never;
-    url: '/api/voice-live/text';
-};
-
-export type VoiceLiveTextErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * Live voice is unavailable.
-     */
-    503: Problem;
-};
-
-export type VoiceLiveTextError = VoiceLiveTextErrors[keyof VoiceLiveTextErrors];
-
-export type VoiceLiveTextResponses = {
-    /**
-     * OK
-     */
-    200: VoiceSubmitTextReply;
-};
-
-export type VoiceLiveTextResponse = VoiceLiveTextResponses[keyof VoiceLiveTextResponses];
-
-export type VoiceLiveEndData = {
-    body: VoiceLiveEndWritable;
-    path?: never;
-    query?: never;
-    url: '/api/voice-live/end';
-};
-
-export type VoiceLiveEndErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * Live voice is unavailable.
-     */
-    503: Problem;
-};
-
-export type VoiceLiveEndError = VoiceLiveEndErrors[keyof VoiceLiveEndErrors];
-
-export type VoiceLiveEndResponses = {
-    /**
-     * OK
-     */
-    200: VoiceEndSessionReply;
-};
-
-export type VoiceLiveEndResponse = VoiceLiveEndResponses[keyof VoiceLiveEndResponses];
-
-export type VoiceLiveHeartbeatData = {
-    body: VoiceLiveHeartbeatWritable;
-    path?: never;
-    query?: never;
-    url: '/api/voice-live/heartbeat';
-};
-
-export type VoiceLiveHeartbeatErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * The voice session is no longer active.
-     */
-    409: Problem;
-    /**
-     * Live voice is unavailable.
-     */
-    503: Problem;
-};
-
-export type VoiceLiveHeartbeatError = VoiceLiveHeartbeatErrors[keyof VoiceLiveHeartbeatErrors];
-
-export type VoiceLiveHeartbeatResponses = {
-    /**
-     * OK
-     */
-    200: VoiceLiveStatus;
-};
-
-export type VoiceLiveHeartbeatResponse = VoiceLiveHeartbeatResponses[keyof VoiceLiveHeartbeatResponses];
-
-export type VoiceLiveStatusData = {
-    body: VoiceLiveStatusRequestWritable;
-    path?: never;
-    query?: never;
-    url: '/api/voice-live/status';
-};
-
-export type VoiceLiveStatusErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * The voice chat is unavailable.
-     */
-    403: Problem;
-    /**
-     * Live voice is unavailable.
-     */
-    503: Problem;
-};
-
-export type VoiceLiveStatusError = VoiceLiveStatusErrors[keyof VoiceLiveStatusErrors];
-
-export type VoiceLiveStatusResponses = {
-    /**
-     * OK
-     */
-    200: VoiceLiveStatus;
-};
-
-export type VoiceLiveStatusResponse = VoiceLiveStatusResponses[keyof VoiceLiveStatusResponses];
-
-export type VoiceLiveCaptionsData = {
-    body: VoiceCaptionStreamWritable;
-    path?: never;
-    query?: never;
-    url: '/api/voice-live/captions';
-};
-
-export type VoiceLiveCaptionsErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * The voice session is no longer active.
-     */
-    409: Problem;
-    /**
-     * Live voice is unavailable.
-     */
-    503: Problem;
-};
-
-export type VoiceLiveCaptionsError = VoiceLiveCaptionsErrors[keyof VoiceLiveCaptionsErrors];
-
-export type VoiceLiveCaptionsResponses = {
-    /**
-     * One `VoiceCaptionStreamEvent` per event.
-     */
-    200: string;
-};
-
-export type VoiceLiveCaptionsResponse = VoiceLiveCaptionsResponses[keyof VoiceLiveCaptionsResponses];
-
-export type VoiceLiveCaptionHistoryData = {
-    body: VoiceCaptionHistoryRequestWritable;
-    path?: never;
-    query?: never;
-    url: '/api/voice-live/caption-history';
-};
-
-export type VoiceLiveCaptionHistoryErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * The voice chat is unavailable.
-     */
-    403: Problem;
-    /**
-     * Live voice is unavailable.
-     */
-    503: Problem;
-};
-
-export type VoiceLiveCaptionHistoryError = VoiceLiveCaptionHistoryErrors[keyof VoiceLiveCaptionHistoryErrors];
-
-export type VoiceLiveCaptionHistoryResponses = {
-    /**
-     * OK
-     */
-    200: VoiceCaptionHistory;
-};
-
-export type VoiceLiveCaptionHistoryResponse = VoiceLiveCaptionHistoryResponses[keyof VoiceLiveCaptionHistoryResponses];
-
-export type VoiceLiveDebugHistoryData = {
-    body: VoiceDebugHistoryRequestWritable;
-    path?: never;
-    query?: never;
-    url: '/api/voice-live/debug-history';
-};
-
-export type VoiceLiveDebugHistoryErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * Voice diagnostics or this voice chat are unavailable.
-     */
-    403: Problem;
-    /**
-     * Live voice is unavailable.
-     */
-    503: Problem;
-};
-
-export type VoiceLiveDebugHistoryError = VoiceLiveDebugHistoryErrors[keyof VoiceLiveDebugHistoryErrors];
-
-export type VoiceLiveDebugHistoryResponses = {
-    /**
-     * OK
-     */
-    200: VoiceDebugHistory;
-};
-
-export type VoiceLiveDebugHistoryResponse = VoiceLiveDebugHistoryResponses[keyof VoiceLiveDebugHistoryResponses];
-
-export type HistoryCapabilitiesData = {
-    body: GetChatCapabilitiesCall;
-    path?: never;
-    query?: never;
-    url: '/api/chat-history/capabilities';
-};
-
-export type HistoryCapabilitiesErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-};
-
-export type HistoryCapabilitiesError = HistoryCapabilitiesErrors[keyof HistoryCapabilitiesErrors];
-
-export type HistoryCapabilitiesResponses = {
-    /**
-     * OK
-     */
-    200: GetChatCapabilitiesReply;
-};
-
-export type HistoryCapabilitiesResponse = HistoryCapabilitiesResponses[keyof HistoryCapabilitiesResponses];
-
-export type HistoryReadData = {
-    body: GetChatHistoryCall;
-    path?: never;
-    query?: never;
-    url: '/api/chat-history/read';
-};
-
-export type HistoryReadErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-};
-
-export type HistoryReadError = HistoryReadErrors[keyof HistoryReadErrors];
-
-export type HistoryReadResponses = {
-    /**
-     * OK
-     */
-    200: GetChatHistoryReply;
-};
-
-export type HistoryReadResponse = HistoryReadResponses[keyof HistoryReadResponses];
-
-export type HistorySearchData = {
-    body: SearchChatHistoryCall;
-    path?: never;
-    query?: never;
-    url: '/api/chat-history/search';
-};
-
-export type HistorySearchErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-};
-
-export type HistorySearchError = HistorySearchErrors[keyof HistorySearchErrors];
-
-export type HistorySearchResponses = {
-    /**
-     * OK
-     */
-    200: SearchChatHistoryReply;
-};
-
-export type HistorySearchResponse = HistorySearchResponses[keyof HistorySearchResponses];
-
-export type HistoryToolOutputData = {
-    body: GetStoredToolOutputCall;
-    path?: never;
-    query?: never;
-    url: '/api/chat-history/tool-output';
-};
-
-export type HistoryToolOutputErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-};
-
-export type HistoryToolOutputError = HistoryToolOutputErrors[keyof HistoryToolOutputErrors];
-
-export type HistoryToolOutputResponses = {
-    /**
-     * OK
-     */
-    200: GetStoredToolOutputReply;
-};
-
-export type HistoryToolOutputResponse = HistoryToolOutputResponses[keyof HistoryToolOutputResponses];
-
-export type AudioSessionPairData = {
-    body: VoiceAudioPairRequestWritable;
-    path?: never;
-    query?: never;
-    url: '/api/voice-audio/pair';
-};
-
-export type AudioSessionPairErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * Audio control JSON exceeds the size limit.
-     */
-    413: Problem;
-    /**
-     * Local audio sidecar pairing is unavailable.
-     */
-    503: Problem;
-};
-
-export type AudioSessionPairError = AudioSessionPairErrors[keyof AudioSessionPairErrors];
-
-export type AudioSessionPairResponses = {
-    /**
-     * OK
-     */
-    200: VoiceSidecarPairedConnection;
-};
-
-export type AudioSessionPairResponse = AudioSessionPairResponses[keyof AudioSessionPairResponses];
-
-export type AudioSessionGrantData = {
-    body: VoiceAudioGrantRequestWritable;
-    path?: never;
-    query?: never;
-    url: '/api/voice-audio/grant';
-};
-
-export type AudioSessionGrantErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * The live voice session is unavailable.
-     */
-    409: Problem;
-    /**
-     * Audio control JSON exceeds the size limit.
-     */
-    413: Problem;
-    /**
-     * The local audio sidecar is unavailable.
-     */
-    503: Problem;
-};
-
-export type AudioSessionGrantError = AudioSessionGrantErrors[keyof AudioSessionGrantErrors];
-
-export type AudioSessionGrantResponses = {
-    /**
-     * OK
-     */
-    200: VoiceAudioGrantResult;
-};
-
-export type AudioSessionGrantResponse = AudioSessionGrantResponses[keyof AudioSessionGrantResponses];
-
-export type AudioSessionInterruptData = {
-    body: VoiceAudioInterruptRequestWritable;
-    path?: never;
-    query?: never;
-    url: '/api/voice-audio/interrupt';
-};
-
-export type AudioSessionInterruptErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * Playback is unavailable.
-     */
-    409: Problem;
-    /**
-     * Audio control JSON exceeds the size limit.
-     */
-    413: Problem;
-    /**
-     * Live voice is unavailable.
-     */
-    503: Problem;
-};
-
-export type AudioSessionInterruptError = AudioSessionInterruptErrors[keyof AudioSessionInterruptErrors];
-
-export type AudioSessionInterruptResponses = {
-    /**
-     * OK
-     */
-    200: VoiceAudioInterruptResult;
-};
-
-export type AudioSessionInterruptResponse = AudioSessionInterruptResponses[keyof AudioSessionInterruptResponses];
-
-export type VoiceCatalogListData = {
-    body: VoiceCatalogRequest;
-    path?: never;
-    query?: never;
-    url: '/api/voice-catalog/list';
-};
-
-export type VoiceCatalogListErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * A local owner is required.
-     */
-    401: Problem;
-};
-
-export type VoiceCatalogListError = VoiceCatalogListErrors[keyof VoiceCatalogListErrors];
-
-export type VoiceCatalogListResponses = {
-    /**
-     * OK
-     */
-    200: VoiceCatalogPage;
-};
-
-export type VoiceCatalogListResponse = VoiceCatalogListResponses[keyof VoiceCatalogListResponses];
-
-export type VoiceRoutingReadData = {
-    body: VoiceRoutingRead;
-    path?: never;
-    query?: never;
-    url: '/api/voice-routing/read';
-};
-
-export type VoiceRoutingReadErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * A local owner is required.
-     */
-    401: Problem;
-    /**
-     * The source chat is unavailable.
-     */
-    403: Problem;
-};
-
-export type VoiceRoutingReadError = VoiceRoutingReadErrors[keyof VoiceRoutingReadErrors];
-
-export type VoiceRoutingReadResponses = {
-    /**
-     * OK
-     */
-    200: VoiceRoutingReadReply;
-};
-
-export type VoiceRoutingReadResponse = VoiceRoutingReadResponses[keyof VoiceRoutingReadResponses];
-
-export type VoiceRoutingCreateData = {
-    body: VoiceRoutingCreate;
-    path?: never;
-    query?: never;
-    url: '/api/voice-routing/create';
-};
-
-export type VoiceRoutingCreateErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * A local owner is required.
-     */
-    401: Problem;
-    /**
-     * The source chat is unavailable.
-     */
-    403: Problem;
-};
-
-export type VoiceRoutingCreateError = VoiceRoutingCreateErrors[keyof VoiceRoutingCreateErrors];
-
-export type VoiceRoutingCreateResponses = {
-    /**
-     * OK
-     */
-    200: CreateWorkChatReply;
-};
-
-export type VoiceRoutingCreateResponse = VoiceRoutingCreateResponses[keyof VoiceRoutingCreateResponses];
-
-export type VoiceRoutingSelectData = {
-    body: VoiceRoutingSelectWritable;
-    path?: never;
-    query?: never;
-    url: '/api/voice-routing/select';
-};
-
-export type VoiceRoutingSelectErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * A local owner and voice surface are required.
-     */
-    401: Problem;
-    /**
-     * The source session is unavailable.
-     */
-    403: Problem;
-    /**
-     * Voice is unavailable.
-     */
-    503: Problem;
-};
-
-export type VoiceRoutingSelectError = VoiceRoutingSelectErrors[keyof VoiceRoutingSelectErrors];
-
-export type VoiceRoutingSelectResponses = {
-    /**
-     * OK
-     */
-    200: SetCurrentChatReply;
-};
-
-export type VoiceRoutingSelectResponse = VoiceRoutingSelectResponses[keyof VoiceRoutingSelectResponses];
-
-export type VoiceRoutingCapabilitiesData = {
-    body: GetChatCapabilitiesCall;
-    path?: never;
-    query?: never;
-    url: '/api/voice-routing/peer-capabilities';
-};
-
-export type VoiceRoutingCapabilitiesErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * An authenticated peer is required.
-     */
-    401: Problem;
-};
-
-export type VoiceRoutingCapabilitiesError = VoiceRoutingCapabilitiesErrors[keyof VoiceRoutingCapabilitiesErrors];
-
-export type VoiceRoutingCapabilitiesResponses = {
-    /**
-     * OK
-     */
-    200: GetChatCapabilitiesReply;
-};
-
-export type VoiceRoutingCapabilitiesResponse = VoiceRoutingCapabilitiesResponses[keyof VoiceRoutingCapabilitiesResponses];
-
-export type VoiceRoutingPeerReadData = {
-    body: VoiceRoutingPeerCall;
-    path?: never;
-    query?: never;
-    url: '/api/voice-routing/peer-read';
-};
-
-export type VoiceRoutingPeerReadErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * An authenticated peer is required.
-     */
-    401: Problem;
-    /**
-     * The requested work target is outside this instance.
-     */
-    403: Problem;
-};
-
-export type VoiceRoutingPeerReadError = VoiceRoutingPeerReadErrors[keyof VoiceRoutingPeerReadErrors];
-
-export type VoiceRoutingPeerReadResponses = {
-    /**
-     * OK
-     */
-    200: VoiceRoutingPeerReply;
-};
-
-export type VoiceRoutingPeerReadResponse = VoiceRoutingPeerReadResponses[keyof VoiceRoutingPeerReadResponses];
-
-export type VoiceWorkDeliverySendData = {
-    body: VoiceWorkDeliverySendWritable;
-    path?: never;
-    query?: never;
-    url: '/api/voice-work-delivery/send';
-};
-
-export type VoiceWorkDeliverySendErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * The owning voice surface is unavailable.
-     */
-    403: Problem;
-    /**
-     * The voice session is unavailable.
-     */
-    503: Problem;
-};
-
-export type VoiceWorkDeliverySendError = VoiceWorkDeliverySendErrors[keyof VoiceWorkDeliverySendErrors];
-
-export type VoiceWorkDeliverySendResponses = {
-    /**
-     * OK
-     */
-    200: SendChatMessageReply;
-};
-
-export type VoiceWorkDeliverySendResponse = VoiceWorkDeliverySendResponses[keyof VoiceWorkDeliverySendResponses];
-
-export type VoiceWorkDeliveryProposalData = {
-    body: VoiceWorkProposalRequestWritable;
-    path?: never;
-    query?: never;
-    url: '/api/voice-work-delivery/proposal';
-};
-
-export type VoiceWorkDeliveryProposalErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * The owning voice surface is unavailable.
-     */
-    403: Problem;
-    /**
-     * The voice session is unavailable.
-     */
-    503: Problem;
-};
-
-export type VoiceWorkDeliveryProposalError = VoiceWorkDeliveryProposalErrors[keyof VoiceWorkDeliveryProposalErrors];
-
-export type VoiceWorkDeliveryProposalResponses = {
-    /**
-     * OK
-     */
-    200: VoiceWorkProposalReply;
-};
-
-export type VoiceWorkDeliveryProposalResponse = VoiceWorkDeliveryProposalResponses[keyof VoiceWorkDeliveryProposalResponses];
-
-export type VoiceWorkDeliveryProposalDecisionData = {
-    body: VoiceWorkProposalDecisionWritable;
-    path?: never;
-    query?: never;
-    url: '/api/voice-work-delivery/proposal-decision';
-};
-
-export type VoiceWorkDeliveryProposalDecisionErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * The owning voice surface is unavailable.
-     */
-    403: Problem;
-    /**
-     * The original proposal is no longer pending.
-     */
-    409: Problem;
-    /**
-     * The voice session is unavailable.
-     */
-    503: Problem;
-};
-
-export type VoiceWorkDeliveryProposalDecisionError = VoiceWorkDeliveryProposalDecisionErrors[keyof VoiceWorkDeliveryProposalDecisionErrors];
-
-export type VoiceWorkDeliveryProposalDecisionResponses = {
-    /**
-     * OK
-     */
-    200: VoiceWorkProposalDecisionReply;
-};
-
-export type VoiceWorkDeliveryProposalDecisionResponse = VoiceWorkDeliveryProposalDecisionResponses[keyof VoiceWorkDeliveryProposalDecisionResponses];
-
-export type VoiceWorkDeliverySavedStatusData = {
-    body: VoiceWorkDeliverySavedStatus;
-    path?: never;
-    query?: never;
-    url: '/api/voice-work-delivery/saved-status';
-};
-
-export type VoiceWorkDeliverySavedStatusErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-};
-
-export type VoiceWorkDeliverySavedStatusError = VoiceWorkDeliverySavedStatusErrors[keyof VoiceWorkDeliverySavedStatusErrors];
-
-export type VoiceWorkDeliverySavedStatusResponses = {
-    /**
-     * OK
-     */
-    200: GetDeliveryStatusReply;
-};
-
-export type VoiceWorkDeliverySavedStatusResponse = VoiceWorkDeliverySavedStatusResponses[keyof VoiceWorkDeliverySavedStatusResponses];
-
-export type VoiceWorkDeliveryStatusData = {
-    body: VoiceWorkDeliveryStatusWritable;
-    path?: never;
-    query?: never;
-    url: '/api/voice-work-delivery/status';
-};
-
-export type VoiceWorkDeliveryStatusErrors = {
-    /**
-     * The request is not valid. `message` lists each problem as `path: reason`.
-     */
-    400: Problem;
-    /**
-     * The bearer token is missing or wrong.
-     */
-    401: Problem;
-    /**
-     * The owning voice surface is unavailable.
-     */
-    403: Problem;
-    /**
-     * The voice session is unavailable.
-     */
-    503: Problem;
-};
-
-export type VoiceWorkDeliveryStatusError = VoiceWorkDeliveryStatusErrors[keyof VoiceWorkDeliveryStatusErrors];
-
-export type VoiceWorkDeliveryStatusResponses = {
-    /**
-     * OK
-     */
-    200: GetDeliveryStatusReply;
-};
-
-export type VoiceWorkDeliveryStatusResponse = VoiceWorkDeliveryStatusResponses[keyof VoiceWorkDeliveryStatusResponses];
 
 export type AttendantStatusData = {
     body?: never;
@@ -14825,3 +13065,2656 @@ export type UsageGetResponses = {
 };
 
 export type UsageGetResponse = UsageGetResponses[keyof UsageGetResponses];
+
+export type PeersListData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/instances';
+};
+
+export type PeersListErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type PeersListError = PeersListErrors[keyof PeersListErrors];
+
+export type PeersListResponses = {
+    /**
+     * OK
+     */
+    200: PeerManager;
+};
+
+export type PeersListResponse = PeersListResponses[keyof PeersListResponses];
+
+export type PeersInviteData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/instances/invitations';
+};
+
+export type PeersInviteErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type PeersInviteError = PeersInviteErrors[keyof PeersInviteErrors];
+
+export type PeersInviteResponses = {
+    /**
+     * Created
+     */
+    201: PeerInvitationResult;
+};
+
+export type PeersInviteResponse = PeersInviteResponses[keyof PeersInviteResponses];
+
+export type PeersConnectData = {
+    body: PeerConnectWritable;
+    path?: never;
+    query?: never;
+    url: '/api/instances/connect';
+};
+
+export type PeersConnectErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type PeersConnectError = PeersConnectErrors[keyof PeersConnectErrors];
+
+export type PeersConnectResponses = {
+    /**
+     * OK
+     */
+    200: PeerManager;
+};
+
+export type PeersConnectResponse = PeersConnectResponses[keyof PeersConnectResponses];
+
+export type PeersApproveData = {
+    body: PeerConsent;
+    path: {
+        pairId: string;
+    };
+    query?: never;
+    url: '/api/instances/requests/{pairId}/approve';
+};
+
+export type PeersApproveErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type PeersApproveError = PeersApproveErrors[keyof PeersApproveErrors];
+
+export type PeersApproveResponses = {
+    /**
+     * OK
+     */
+    200: PeerManager;
+};
+
+export type PeersApproveResponse = PeersApproveResponses[keyof PeersApproveResponses];
+
+export type PeersRejectData = {
+    body?: never;
+    path: {
+        pairId: string;
+    };
+    query?: never;
+    url: '/api/instances/requests/{pairId}';
+};
+
+export type PeersRejectErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type PeersRejectError = PeersRejectErrors[keyof PeersRejectErrors];
+
+export type PeersRejectResponses = {
+    /**
+     * OK
+     */
+    200: PeerManager;
+};
+
+export type PeersRejectResponse = PeersRejectResponses[keyof PeersRejectResponses];
+
+export type PeersUnpairData = {
+    body?: never;
+    path: {
+        peerId: string;
+    };
+    query?: never;
+    url: '/api/instances/{peerId}';
+};
+
+export type PeersUnpairErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type PeersUnpairError = PeersUnpairErrors[keyof PeersUnpairErrors];
+
+export type PeersUnpairResponses = {
+    /**
+     * OK
+     */
+    200: PeerManager;
+};
+
+export type PeersUnpairResponse = PeersUnpairResponses[keyof PeersUnpairResponses];
+
+export type PeersRenameData = {
+    body: RenameEnvironment;
+    path: {
+        peerId: string;
+    };
+    query?: never;
+    url: '/api/instances/{peerId}';
+};
+
+export type PeersRenameErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type PeersRenameError = PeersRenameErrors[keyof PeersRenameErrors];
+
+export type PeersRenameResponses = {
+    /**
+     * OK
+     */
+    200: PeerManager;
+};
+
+export type PeersRenameResponse = PeersRenameResponses[keyof PeersRenameResponses];
+
+export type PeersProjectsData = {
+    body?: never;
+    path: {
+        peerId: string;
+    };
+    query?: never;
+    url: '/api/instances/{peerId}/projects';
+};
+
+export type PeersProjectsErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type PeersProjectsError = PeersProjectsErrors[keyof PeersProjectsErrors];
+
+export type PeersProjectsResponses = {
+    /**
+     * OK
+     */
+    200: Array<Workspace>;
+};
+
+export type PeersProjectsResponse = PeersProjectsResponses[keyof PeersProjectsResponses];
+
+export type ProjectFoldersListData = {
+    body?: never;
+    path?: never;
+    query?: {
+        directory?: string;
+    };
+    url: '/api/project-folders';
+};
+
+export type ProjectFoldersListErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type ProjectFoldersListError = ProjectFoldersListErrors[keyof ProjectFoldersListErrors];
+
+export type ProjectFoldersListResponses = {
+    /**
+     * OK
+     */
+    200: ProjectFolders;
+};
+
+export type ProjectFoldersListResponse = ProjectFoldersListResponses[keyof ProjectFoldersListResponses];
+
+export type RoomsHostedData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/rooms';
+};
+
+export type RoomsHostedErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Rooms are off on this environment.
+     */
+    404: Problem;
+};
+
+export type RoomsHostedError = RoomsHostedErrors[keyof RoomsHostedErrors];
+
+export type RoomsHostedResponses = {
+    /**
+     * OK
+     */
+    200: RoomList;
+};
+
+export type RoomsHostedResponse = RoomsHostedResponses[keyof RoomsHostedResponses];
+
+export type RoomsCreateData = {
+    body: CreateRoom;
+    path?: never;
+    query?: never;
+    url: '/api/rooms';
+};
+
+export type RoomsCreateErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Rooms are off on this environment. Or: No thread with this id.
+     */
+    404: Problem;
+    /**
+     * A room needs a git repository with at least one commit. Commit in this thread’s folder first. Or: No project on this computer is a clone of that repository with the base commit. Or: Several projects here are clones of this repository; choose the folder the room integrates into:
+     */
+    409: Problem;
+};
+
+export type RoomsCreateError = RoomsCreateErrors[keyof RoomsCreateErrors];
+
+export type RoomsCreateResponses = {
+    /**
+     * Created
+     */
+    201: Room;
+};
+
+export type RoomsCreateResponse = RoomsCreateResponses[keyof RoomsCreateResponses];
+
+export type RoomsStartData = {
+    body?: never;
+    path?: never;
+    query: {
+        threadId: string;
+    };
+    url: '/api/rooms/start';
+};
+
+export type RoomsStartErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Rooms are off on this environment. Or: No thread with this id.
+     */
+    404: Problem;
+    /**
+     * A room needs a git repository with at least one commit. Commit in this thread’s folder first.
+     */
+    409: Problem;
+};
+
+export type RoomsStartError = RoomsStartErrors[keyof RoomsStartErrors];
+
+export type RoomsStartResponses = {
+    /**
+     * OK
+     */
+    200: RoomStartPreview;
+};
+
+export type RoomsStartResponse = RoomsStartResponses[keyof RoomsStartResponses];
+
+export type RoomsDirectoryData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/rooms/directory';
+};
+
+export type RoomsDirectoryErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Rooms are off on this environment.
+     */
+    404: Problem;
+};
+
+export type RoomsDirectoryError = RoomsDirectoryErrors[keyof RoomsDirectoryErrors];
+
+export type RoomsDirectoryResponses = {
+    /**
+     * OK
+     */
+    200: RoomDirectory;
+};
+
+export type RoomsDirectoryResponse = RoomsDirectoryResponses[keyof RoomsDirectoryResponses];
+
+export type RoomsHostsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/rooms/hosts';
+};
+
+export type RoomsHostsErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Rooms are off on this environment.
+     */
+    404: Problem;
+};
+
+export type RoomsHostsError = RoomsHostsErrors[keyof RoomsHostsErrors];
+
+export type RoomsHostsResponses = {
+    /**
+     * OK
+     */
+    200: RoomWorkerCandidateList;
+};
+
+export type RoomsHostsResponse = RoomsHostsResponses[keyof RoomsHostsResponses];
+
+export type RoomsClonesData = {
+    body?: never;
+    path?: never;
+    query: {
+        repository: string;
+        baseCommit: string;
+    };
+    url: '/api/rooms/clones';
+};
+
+export type RoomsClonesErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Rooms are off on this environment.
+     */
+    404: Problem;
+};
+
+export type RoomsClonesError = RoomsClonesErrors[keyof RoomsClonesErrors];
+
+export type RoomsClonesResponses = {
+    /**
+     * OK
+     */
+    200: RoomCloneList;
+};
+
+export type RoomsClonesResponse = RoomsClonesResponses[keyof RoomsClonesResponses];
+
+export type RoomsPlaybooksData = {
+    body?: never;
+    path?: never;
+    query: {
+        repository: string;
+        baseCommit?: string;
+        threadId?: string;
+        roomId?: string;
+    };
+    url: '/api/rooms/playbooks';
+};
+
+export type RoomsPlaybooksErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Rooms are off on this environment. Or: No thread with this id. Or: No room with this id.
+     */
+    404: Problem;
+    /**
+     * A room needs a git repository with at least one commit. Commit in this thread’s folder first.
+     */
+    409: Problem;
+};
+
+export type RoomsPlaybooksError = RoomsPlaybooksErrors[keyof RoomsPlaybooksErrors];
+
+export type RoomsPlaybooksResponses = {
+    /**
+     * OK
+     */
+    200: PlaybookList;
+};
+
+export type RoomsPlaybooksResponse = RoomsPlaybooksResponses[keyof RoomsPlaybooksResponses];
+
+export type RoomsAgentsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/rooms/agents';
+};
+
+export type RoomsAgentsErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Rooms are off on this environment.
+     */
+    404: Problem;
+};
+
+export type RoomsAgentsError = RoomsAgentsErrors[keyof RoomsAgentsErrors];
+
+export type RoomsAgentsResponses = {
+    /**
+     * OK
+     */
+    200: A2aAgentList;
+};
+
+export type RoomsAgentsResponse = RoomsAgentsResponses[keyof RoomsAgentsResponses];
+
+export type RoomsAddAgentData = {
+    body: AddA2aAgent;
+    path?: never;
+    query?: never;
+    url: '/api/rooms/agents';
+};
+
+export type RoomsAddAgentErrors = {
+    /**
+     * No A2A agent card at that address, or the agent speaks no binding pi-kit supports.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Rooms are off on this environment.
+     */
+    404: Problem;
+};
+
+export type RoomsAddAgentError = RoomsAddAgentErrors[keyof RoomsAddAgentErrors];
+
+export type RoomsAddAgentResponses = {
+    /**
+     * Created
+     */
+    201: A2aAgent;
+};
+
+export type RoomsAddAgentResponse = RoomsAddAgentResponses[keyof RoomsAddAgentResponses];
+
+export type RoomsRemoveAgentData = {
+    body?: never;
+    path: {
+        /**
+         * The agent id.
+         */
+        agentId: string;
+    };
+    query?: never;
+    url: '/api/rooms/agents/{agentId}';
+};
+
+export type RoomsRemoveAgentErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Rooms are off on this environment. Or: No A2A agent with this id.
+     */
+    404: Problem;
+};
+
+export type RoomsRemoveAgentError = RoomsRemoveAgentErrors[keyof RoomsRemoveAgentErrors];
+
+export type RoomsRemoveAgentResponses = {
+    /**
+     * The agent was removed.
+     */
+    204: void;
+};
+
+export type RoomsRemoveAgentResponse = RoomsRemoveAgentResponses[keyof RoomsRemoveAgentResponses];
+
+export type RoomsProtectionData = {
+    body?: never;
+    path: {
+        /**
+         * The hosted room id.
+         */
+        roomId: string;
+    };
+    query?: never;
+    url: '/api/rooms/{roomId}/protection';
+};
+
+export type RoomsProtectionErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Rooms are off on this environment. Or: No room with this id.
+     */
+    404: Problem;
+};
+
+export type RoomsProtectionError = RoomsProtectionErrors[keyof RoomsProtectionErrors];
+
+export type RoomsProtectionResponses = {
+    /**
+     * OK
+     */
+    200: ThreadProtection;
+};
+
+export type RoomsProtectionResponse = RoomsProtectionResponses[keyof RoomsProtectionResponses];
+
+export type RoomsDetailData = {
+    body?: never;
+    path: {
+        /**
+         * The room id.
+         */
+        roomId: string;
+    };
+    query?: never;
+    url: '/api/rooms/{roomId}';
+};
+
+export type RoomsDetailErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Rooms are off on this environment. Or: No room with this id.
+     */
+    404: Problem;
+};
+
+export type RoomsDetailError = RoomsDetailErrors[keyof RoomsDetailErrors];
+
+export type RoomsDetailResponses = {
+    /**
+     * OK
+     */
+    200: RoomDetail;
+};
+
+export type RoomsDetailResponse = RoomsDetailResponses[keyof RoomsDetailResponses];
+
+export type RoomsUpdateData = {
+    body: UpdateRoom;
+    path: {
+        /**
+         * The room id.
+         */
+        roomId: string;
+    };
+    query?: never;
+    url: '/api/rooms/{roomId}';
+};
+
+export type RoomsUpdateErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Rooms are off on this environment. Or: No room with this id.
+     */
+    404: Problem;
+};
+
+export type RoomsUpdateError = RoomsUpdateErrors[keyof RoomsUpdateErrors];
+
+export type RoomsUpdateResponses = {
+    /**
+     * OK
+     */
+    200: RoomDetail;
+};
+
+export type RoomsUpdateResponse = RoomsUpdateResponses[keyof RoomsUpdateResponses];
+
+export type RoomsListRunsData = {
+    body?: never;
+    path: {
+        /**
+         * The room id.
+         */
+        roomId: string;
+    };
+    query?: never;
+    url: '/api/rooms/{roomId}/runs';
+};
+
+export type RoomsListRunsErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Rooms are off on this environment. Or: No room with this id.
+     */
+    404: Problem;
+};
+
+export type RoomsListRunsError = RoomsListRunsErrors[keyof RoomsListRunsErrors];
+
+export type RoomsListRunsResponses = {
+    /**
+     * OK
+     */
+    200: RoomRunList;
+};
+
+export type RoomsListRunsResponse = RoomsListRunsResponses[keyof RoomsListRunsResponses];
+
+export type RoomsArchiveData = {
+    body: ArchiveRoom;
+    path: {
+        /**
+         * The room id.
+         */
+        roomId: string;
+    };
+    query?: never;
+    url: '/api/rooms/{roomId}/archive';
+};
+
+export type RoomsArchiveErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Rooms are off on this environment. Or: No room with this id.
+     */
+    404: Problem;
+};
+
+export type RoomsArchiveError = RoomsArchiveErrors[keyof RoomsArchiveErrors];
+
+export type RoomsArchiveResponses = {
+    /**
+     * The room was archived.
+     */
+    204: void;
+};
+
+export type RoomsArchiveResponse = RoomsArchiveResponses[keyof RoomsArchiveResponses];
+
+export type RoomsPostData = {
+    body: PostRoomMessage;
+    path: {
+        /**
+         * The room id.
+         */
+        roomId: string;
+    };
+    query?: never;
+    url: '/api/rooms/{roomId}/messages';
+};
+
+export type RoomsPostErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Rooms are off on this environment. Or: No room with this id.
+     */
+    404: Problem;
+    /**
+     * The lead is still answering. Send again when it is done, or post without prompting it. Or: The lead waits for your answer to its question first.
+     */
+    409: Problem;
+};
+
+export type RoomsPostError = RoomsPostErrors[keyof RoomsPostErrors];
+
+export type RoomsPostResponses = {
+    /**
+     * Created
+     */
+    201: RoomEvent;
+};
+
+export type RoomsPostResponse = RoomsPostResponses[keyof RoomsPostResponses];
+
+export type RoomsAnswerLeadData = {
+    body: RoomTaskAnswer;
+    path: {
+        /**
+         * The room id.
+         */
+        roomId: string;
+    };
+    query?: never;
+    url: '/api/rooms/{roomId}/lead/answer';
+};
+
+export type RoomsAnswerLeadErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Rooms are off on this environment. Or: No room with this id.
+     */
+    404: Problem;
+    /**
+     * The lead asks nothing with this id.
+     */
+    409: Problem;
+};
+
+export type RoomsAnswerLeadError = RoomsAnswerLeadErrors[keyof RoomsAnswerLeadErrors];
+
+export type RoomsAnswerLeadResponses = {
+    /**
+     * OK
+     */
+    200: RoomDetail;
+};
+
+export type RoomsAnswerLeadResponse = RoomsAnswerLeadResponses[keyof RoomsAnswerLeadResponses];
+
+export type RoomsDecideData = {
+    body: RoomActionDecision;
+    path: {
+        /**
+         * The room id.
+         */
+        roomId: string;
+        /**
+         * The action id.
+         */
+        actionId: string;
+    };
+    query?: never;
+    url: '/api/rooms/{roomId}/actions/{actionId}';
+};
+
+export type RoomsDecideErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Rooms are off on this environment. Or: No room with this id.
+     */
+    404: Problem;
+    /**
+     * This action was decided already.
+     */
+    409: Problem;
+};
+
+export type RoomsDecideError = RoomsDecideErrors[keyof RoomsDecideErrors];
+
+export type RoomsDecideResponses = {
+    /**
+     * OK
+     */
+    200: RoomAction;
+};
+
+export type RoomsDecideResponse = RoomsDecideResponses[keyof RoomsDecideResponses];
+
+export type RoomsPlaybookDetailData = {
+    body?: never;
+    path: {
+        /**
+         * The room id.
+         */
+        roomId: string;
+    };
+    query?: never;
+    url: '/api/rooms/{roomId}/playbook';
+};
+
+export type RoomsPlaybookDetailErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Rooms are off on this environment. Or: No room with this id. Or: the room follows no playbook, or its files are gone.
+     */
+    404: Problem;
+};
+
+export type RoomsPlaybookDetailError = RoomsPlaybookDetailErrors[keyof RoomsPlaybookDetailErrors];
+
+export type RoomsPlaybookDetailResponses = {
+    /**
+     * OK
+     */
+    200: PlaybookDetail;
+};
+
+export type RoomsPlaybookDetailResponse = RoomsPlaybookDetailResponses[keyof RoomsPlaybookDetailResponses];
+
+export type RoomsTryToolData = {
+    body: PlaybookTry;
+    path: {
+        /**
+         * The room id.
+         */
+        roomId: string;
+    };
+    query?: never;
+    url: '/api/rooms/{roomId}/playbook/try';
+};
+
+export type RoomsTryToolErrors = {
+    /**
+     * A parameter is missing or not allowed.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Rooms are off on this environment. Or: No room with this id.
+     */
+    404: Problem;
+    /**
+     * The room follows no playbook, or it is not valid.
+     */
+    409: Problem;
+};
+
+export type RoomsTryToolError = RoomsTryToolErrors[keyof RoomsTryToolErrors];
+
+export type RoomsTryToolResponses = {
+    /**
+     * OK
+     */
+    200: PlaybookTryResult;
+};
+
+export type RoomsTryToolResponse = RoomsTryToolResponses[keyof RoomsTryToolResponses];
+
+export type RoomsFireTriggerData = {
+    body: PlaybookFire;
+    path: {
+        /**
+         * The room id.
+         */
+        roomId: string;
+        /**
+         * The id of a schedule or poll of the playbook.
+         */
+        triggerId: string;
+    };
+    query?: never;
+    url: '/api/rooms/{roomId}/playbook/triggers/{triggerId}';
+};
+
+export type RoomsFireTriggerErrors = {
+    /**
+     * The poll’s tool failed or did not print JSON.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Rooms are off on this environment. Or: No room with this id. Or: no such trigger.
+     */
+    404: Problem;
+    /**
+     * The room follows no playbook, or it is not valid.
+     */
+    409: Problem;
+};
+
+export type RoomsFireTriggerError = RoomsFireTriggerErrors[keyof RoomsFireTriggerErrors];
+
+export type RoomsFireTriggerResponses = {
+    /**
+     * OK
+     */
+    200: PlaybookFireResult;
+};
+
+export type RoomsFireTriggerResponse = RoomsFireTriggerResponses[keyof RoomsFireTriggerResponses];
+
+export type RoomsApproveData = {
+    body: ApproveRoomTask;
+    path: {
+        /**
+         * The room id.
+         */
+        roomId: string;
+        /**
+         * The task id.
+         */
+        taskId: string;
+    };
+    query?: never;
+    url: '/api/rooms/{roomId}/tasks/{taskId}/approve';
+};
+
+export type RoomsApproveErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Rooms are off on this environment. Or: No task with this id in this room.
+     */
+    404: Problem;
+    /**
+     * The task is not in a state that allows this.
+     */
+    409: Problem;
+};
+
+export type RoomsApproveError = RoomsApproveErrors[keyof RoomsApproveErrors];
+
+export type RoomsApproveResponses = {
+    /**
+     * OK
+     */
+    200: RoomTask;
+};
+
+export type RoomsApproveResponse = RoomsApproveResponses[keyof RoomsApproveResponses];
+
+export type RoomsDeclineData = {
+    body?: never;
+    path: {
+        /**
+         * The room id.
+         */
+        roomId: string;
+        /**
+         * The task id.
+         */
+        taskId: string;
+    };
+    query?: never;
+    url: '/api/rooms/{roomId}/tasks/{taskId}/decline';
+};
+
+export type RoomsDeclineErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Rooms are off on this environment. Or: No task with this id in this room.
+     */
+    404: Problem;
+    /**
+     * The task is not in a state that allows this.
+     */
+    409: Problem;
+};
+
+export type RoomsDeclineError = RoomsDeclineErrors[keyof RoomsDeclineErrors];
+
+export type RoomsDeclineResponses = {
+    /**
+     * OK
+     */
+    200: RoomTask;
+};
+
+export type RoomsDeclineResponse = RoomsDeclineResponses[keyof RoomsDeclineResponses];
+
+export type RoomsStopData = {
+    body?: never;
+    path: {
+        /**
+         * The room id.
+         */
+        roomId: string;
+        /**
+         * The task id.
+         */
+        taskId: string;
+    };
+    query?: never;
+    url: '/api/rooms/{roomId}/tasks/{taskId}/stop';
+};
+
+export type RoomsStopErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Rooms are off on this environment. Or: No task with this id in this room.
+     */
+    404: Problem;
+    /**
+     * The task is not in a state that allows this.
+     */
+    409: Problem;
+};
+
+export type RoomsStopError = RoomsStopErrors[keyof RoomsStopErrors];
+
+export type RoomsStopResponses = {
+    /**
+     * OK
+     */
+    200: RoomTask;
+};
+
+export type RoomsStopResponse = RoomsStopResponses[keyof RoomsStopResponses];
+
+export type RoomsAnswerData = {
+    body: RoomTaskAnswer;
+    path: {
+        /**
+         * The room id.
+         */
+        roomId: string;
+        /**
+         * The task id.
+         */
+        taskId: string;
+    };
+    query?: never;
+    url: '/api/rooms/{roomId}/tasks/{taskId}/answer';
+};
+
+export type RoomsAnswerErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Rooms are off on this environment. Or: No task with this id in this room.
+     */
+    404: Problem;
+    /**
+     * The task is not in a state that allows this. Or: The worker asks nothing with these ids.
+     */
+    409: Problem;
+    /**
+     * The worker’s environment is offline.
+     */
+    503: Problem;
+};
+
+export type RoomsAnswerError = RoomsAnswerErrors[keyof RoomsAnswerErrors];
+
+export type RoomsAnswerResponses = {
+    /**
+     * OK
+     */
+    200: RoomTask;
+};
+
+export type RoomsAnswerResponse = RoomsAnswerResponses[keyof RoomsAnswerResponses];
+
+export type RoomsIntegrateData = {
+    body?: never;
+    path: {
+        /**
+         * The room id.
+         */
+        roomId: string;
+        /**
+         * The task id.
+         */
+        taskId: string;
+    };
+    query?: never;
+    url: '/api/rooms/{roomId}/tasks/{taskId}/integrate';
+};
+
+export type RoomsIntegrateErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Rooms are off on this environment. Or: No task with this id in this room.
+     */
+    404: Problem;
+    /**
+     * The task is not in a state that allows this.
+     */
+    409: Problem;
+};
+
+export type RoomsIntegrateError = RoomsIntegrateErrors[keyof RoomsIntegrateErrors];
+
+export type RoomsIntegrateResponses = {
+    /**
+     * OK
+     */
+    200: RoomTask;
+};
+
+export type RoomsIntegrateResponse = RoomsIntegrateResponses[keyof RoomsIntegrateResponses];
+
+export type RoomsWorkersData = {
+    body?: never;
+    path: {
+        /**
+         * The room id.
+         */
+        roomId: string;
+    };
+    query?: never;
+    url: '/api/rooms/{roomId}/workers';
+};
+
+export type RoomsWorkersErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Rooms are off on this environment. Or: No room with this id.
+     */
+    404: Problem;
+};
+
+export type RoomsWorkersError = RoomsWorkersErrors[keyof RoomsWorkersErrors];
+
+export type RoomsWorkersResponses = {
+    /**
+     * OK
+     */
+    200: RoomWorkerCandidateList;
+};
+
+export type RoomsWorkersResponse = RoomsWorkersResponses[keyof RoomsWorkersResponses];
+
+export type RoomsPushData = {
+    body: A2aJson;
+    path?: never;
+    query?: never;
+    url: '/api/rooms/a2a/push';
+};
+
+export type RoomsPushErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Only the environment running this task may report on it. Or: This push notification names no task of this room host, or its token does not match.
+     */
+    403: Problem;
+    /**
+     * Rooms are off on this environment. Or: This push notification names no task of this room host, or its token does not match.
+     */
+    404: Problem;
+    /**
+     * The task is not in a state that allows this.
+     */
+    409: Problem;
+};
+
+export type RoomsPushError = RoomsPushErrors[keyof RoomsPushErrors];
+
+export type RoomsPushResponses = {
+    /**
+     * The update was applied.
+     */
+    204: void;
+};
+
+export type RoomsPushResponse = RoomsPushResponses[keyof RoomsPushResponses];
+
+export type RoomsEventsData = {
+    body?: never;
+    path: {
+        /**
+         * The room id.
+         */
+        roomId: string;
+    };
+    query?: {
+        after?: number;
+    };
+    url: '/api/rooms/{roomId}/events';
+};
+
+export type RoomsEventsErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Rooms are off on this environment. Or: No room with this id.
+     */
+    404: Problem;
+};
+
+export type RoomsEventsError = RoomsEventsErrors[keyof RoomsEventsErrors];
+
+export type RoomsEventsResponses = {
+    /**
+     * One `RoomStreamLine` per line.
+     */
+    200: string;
+};
+
+export type RoomsEventsResponse = RoomsEventsResponses[keyof RoomsEventsResponses];
+
+export type RoomParticipantsListData = {
+    body?: never;
+    path: {
+        /**
+         * The hosted room id.
+         */
+        roomId: string;
+    };
+    query?: never;
+    url: '/api/rooms/{roomId}/participants';
+};
+
+export type RoomParticipantsListErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * No room with this id.
+     */
+    404: Problem;
+};
+
+export type RoomParticipantsListError = RoomParticipantsListErrors[keyof RoomParticipantsListErrors];
+
+export type RoomParticipantsListResponses = {
+    /**
+     * OK
+     */
+    200: RoomParticipants;
+};
+
+export type RoomParticipantsListResponse = RoomParticipantsListResponses[keyof RoomParticipantsListResponses];
+
+export type RoomParticipantsAddData = {
+    body: RoomParticipantInput;
+    path: {
+        /**
+         * The hosted room id.
+         */
+        roomId: string;
+    };
+    query?: never;
+    url: '/api/rooms/{roomId}/participants';
+};
+
+export type RoomParticipantsAddErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type RoomParticipantsAddError = RoomParticipantsAddErrors[keyof RoomParticipantsAddErrors];
+
+export type RoomParticipantsAddResponses = {
+    /**
+     * Created
+     */
+    201: RoomParticipants;
+};
+
+export type RoomParticipantsAddResponse = RoomParticipantsAddResponses[keyof RoomParticipantsAddResponses];
+
+export type RoomParticipantsTargetsData = {
+    body?: never;
+    path: {
+        /**
+         * The hosted room id.
+         */
+        roomId: string;
+    };
+    query?: never;
+    url: '/api/rooms/{roomId}/participants/targets';
+};
+
+export type RoomParticipantsTargetsErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type RoomParticipantsTargetsError = RoomParticipantsTargetsErrors[keyof RoomParticipantsTargetsErrors];
+
+export type RoomParticipantsTargetsResponses = {
+    /**
+     * OK
+     */
+    200: RoomParticipantTargets;
+};
+
+export type RoomParticipantsTargetsResponse = RoomParticipantsTargetsResponses[keyof RoomParticipantsTargetsResponses];
+
+export type RoomParticipantsRemoveData = {
+    body?: never;
+    path: {
+        /**
+         * The hosted room id.
+         */
+        roomId: string;
+        /**
+         * The collaborator role to remove from this room.
+         */
+        role: string;
+    };
+    query?: never;
+    url: '/api/rooms/{roomId}/participants/{role}';
+};
+
+export type RoomParticipantsRemoveErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type RoomParticipantsRemoveError = RoomParticipantsRemoveErrors[keyof RoomParticipantsRemoveErrors];
+
+export type RoomParticipantsRemoveResponses = {
+    /**
+     * OK
+     */
+    200: RoomParticipants;
+};
+
+export type RoomParticipantsRemoveResponse = RoomParticipantsRemoveResponses[keyof RoomParticipantsRemoveResponses];
+
+export type RoomParticipantsUpdateData = {
+    body: RoomParticipantInput;
+    path: {
+        /**
+         * The hosted room id.
+         */
+        roomId: string;
+        /**
+         * The current collaborator role.
+         */
+        role: string;
+    };
+    query?: never;
+    url: '/api/rooms/{roomId}/participants/{role}';
+};
+
+export type RoomParticipantsUpdateErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type RoomParticipantsUpdateError = RoomParticipantsUpdateErrors[keyof RoomParticipantsUpdateErrors];
+
+export type RoomParticipantsUpdateResponses = {
+    /**
+     * OK
+     */
+    200: RoomParticipants;
+};
+
+export type RoomParticipantsUpdateResponse = RoomParticipantsUpdateResponses[keyof RoomParticipantsUpdateResponses];
+
+export type RoomPhoneConfigData = {
+    body: RoomPhoneConfig;
+    path: {
+        /**
+         * The hosted room id.
+         */
+        roomId: string;
+    };
+    query?: never;
+    url: '/api/rooms/{roomId}/phone/config';
+};
+
+export type RoomPhoneConfigErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Rooms are off on this environment. Or: No room with this id.
+     */
+    404: Problem;
+};
+
+export type RoomPhoneConfigError = RoomPhoneConfigErrors[keyof RoomPhoneConfigErrors];
+
+export type RoomPhoneConfigResponses = {
+    /**
+     * OK
+     */
+    200: RoomPhoneStatus;
+};
+
+export type RoomPhoneConfigResponse = RoomPhoneConfigResponses[keyof RoomPhoneConfigResponses];
+
+export type RoomPhoneTestData = {
+    body?: never;
+    path: {
+        /**
+         * The hosted room id.
+         */
+        roomId: string;
+    };
+    query?: never;
+    url: '/api/rooms/{roomId}/phone/test';
+};
+
+export type RoomPhoneTestErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Rooms are off on this environment. Or: No room with this id.
+     */
+    404: Problem;
+};
+
+export type RoomPhoneTestError = RoomPhoneTestErrors[keyof RoomPhoneTestErrors];
+
+export type RoomPhoneTestResponses = {
+    /**
+     * Created
+     */
+    201: RoomPhoneStatus;
+};
+
+export type RoomPhoneTestResponse = RoomPhoneTestResponses[keyof RoomPhoneTestResponses];
+
+export type RoomPhoneUnlinkData = {
+    body?: never;
+    path: {
+        /**
+         * The hosted room id.
+         */
+        roomId: string;
+    };
+    query?: never;
+    url: '/api/rooms/{roomId}/phone';
+};
+
+export type RoomPhoneUnlinkErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Rooms are off on this environment. Or: No room with this id.
+     */
+    404: Problem;
+};
+
+export type RoomPhoneUnlinkError = RoomPhoneUnlinkErrors[keyof RoomPhoneUnlinkErrors];
+
+export type RoomPhoneUnlinkResponses = {
+    /**
+     * OK
+     */
+    200: RoomPhoneStatus;
+};
+
+export type RoomPhoneUnlinkResponse = RoomPhoneUnlinkResponses[keyof RoomPhoneUnlinkResponses];
+
+export type RoomPhoneStatusData = {
+    body?: never;
+    path: {
+        /**
+         * The hosted room id.
+         */
+        roomId: string;
+    };
+    query?: never;
+    url: '/api/rooms/{roomId}/phone';
+};
+
+export type RoomPhoneStatusErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Rooms are off on this environment. Or: No room with this id.
+     */
+    404: Problem;
+};
+
+export type RoomPhoneStatusError = RoomPhoneStatusErrors[keyof RoomPhoneStatusErrors];
+
+export type RoomPhoneStatusResponses = {
+    /**
+     * OK
+     */
+    200: RoomPhoneStatus;
+};
+
+export type RoomPhoneStatusResponse = RoomPhoneStatusResponses[keyof RoomPhoneStatusResponses];
+
+export type RoomPhoneConnectData = {
+    body?: never;
+    path: {
+        /**
+         * The hosted room id.
+         */
+        roomId: string;
+    };
+    query?: never;
+    url: '/api/rooms/{roomId}/phone/connect';
+};
+
+export type RoomPhoneConnectErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Rooms are off on this environment. Or: No room with this id.
+     */
+    404: Problem;
+    /**
+     * WhatsApp could not connect.
+     */
+    503: Problem;
+};
+
+export type RoomPhoneConnectError = RoomPhoneConnectErrors[keyof RoomPhoneConnectErrors];
+
+export type RoomPhoneConnectResponses = {
+    /**
+     * Created
+     */
+    201: RoomPhoneStatus;
+};
+
+export type RoomPhoneConnectResponse = RoomPhoneConnectResponses[keyof RoomPhoneConnectResponses];
+
+export type RoomPhoneDisconnectData = {
+    body?: never;
+    path: {
+        /**
+         * The hosted room id.
+         */
+        roomId: string;
+    };
+    query?: never;
+    url: '/api/rooms/{roomId}/phone/disconnect';
+};
+
+export type RoomPhoneDisconnectErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Rooms are off on this environment. Or: No room with this id.
+     */
+    404: Problem;
+};
+
+export type RoomPhoneDisconnectError = RoomPhoneDisconnectErrors[keyof RoomPhoneDisconnectErrors];
+
+export type RoomPhoneDisconnectResponses = {
+    /**
+     * Created
+     */
+    201: RoomPhoneStatus;
+};
+
+export type RoomPhoneDisconnectResponse = RoomPhoneDisconnectResponses[keyof RoomPhoneDisconnectResponses];
+
+export type RoomPhoneDismissData = {
+    body: ReviewRoomPhone;
+    path: {
+        /**
+         * The hosted room id.
+         */
+        roomId: string;
+    };
+    query?: never;
+    url: '/api/rooms/{roomId}/phone/review';
+};
+
+export type RoomPhoneDismissErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Rooms are off on this environment. Or: No room with this id.
+     */
+    404: Problem;
+};
+
+export type RoomPhoneDismissError = RoomPhoneDismissErrors[keyof RoomPhoneDismissErrors];
+
+export type RoomPhoneDismissResponses = {
+    /**
+     * Created
+     */
+    201: RoomPhoneStatus;
+};
+
+export type RoomPhoneDismissResponse = RoomPhoneDismissResponses[keyof RoomPhoneDismissResponses];
+
+export type RoomPhoneBeginData = {
+    body?: never;
+    path: {
+        /**
+         * The hosted room id.
+         */
+        roomId: string;
+    };
+    query?: never;
+    url: '/api/rooms/{roomId}/phone/link';
+};
+
+export type RoomPhoneBeginErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Rooms are off on this environment. Or: No room with this id.
+     */
+    404: Problem;
+    /**
+     * Unlink the existing group first.
+     */
+    409: Problem;
+};
+
+export type RoomPhoneBeginError = RoomPhoneBeginErrors[keyof RoomPhoneBeginErrors];
+
+export type RoomPhoneBeginResponses = {
+    /**
+     * Created
+     */
+    201: RoomPhoneLink;
+};
+
+export type RoomPhoneBeginResponse = RoomPhoneBeginResponses[keyof RoomPhoneBeginResponses];
+
+export type RoomPhoneConfirmData = {
+    body: ConfirmRoomPhone;
+    path: {
+        /**
+         * The hosted room id.
+         */
+        roomId: string;
+    };
+    query?: never;
+    url: '/api/rooms/{roomId}/phone/confirm';
+};
+
+export type RoomPhoneConfirmErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Rooms are off on this environment. Or: No room with this id.
+     */
+    404: Problem;
+    /**
+     * The challenge expired or changed, or the group is already bound.
+     */
+    409: Problem;
+};
+
+export type RoomPhoneConfirmError = RoomPhoneConfirmErrors[keyof RoomPhoneConfirmErrors];
+
+export type RoomPhoneConfirmResponses = {
+    /**
+     * Created
+     */
+    201: RoomPhoneStatus;
+};
+
+export type RoomPhoneConfirmResponse = RoomPhoneConfirmResponses[keyof RoomPhoneConfirmResponses];
+
+export type RoomChannelUnlinkData = {
+    body?: never;
+    path: {
+        /**
+         * The hosted room id.
+         */
+        roomId: string;
+        channel: 'whatsapp' | 'signal' | 'slack' | 'telegram';
+    };
+    query?: never;
+    url: '/api/rooms/{roomId}/channels/{channel}';
+};
+
+export type RoomChannelUnlinkErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type RoomChannelUnlinkError = RoomChannelUnlinkErrors[keyof RoomChannelUnlinkErrors];
+
+export type RoomChannelUnlinkResponses = {
+    /**
+     * OK
+     */
+    200: RoomChannelStatus;
+};
+
+export type RoomChannelUnlinkResponse = RoomChannelUnlinkResponses[keyof RoomChannelUnlinkResponses];
+
+export type RoomChannelStatusData = {
+    body?: never;
+    path: {
+        /**
+         * The hosted room id.
+         */
+        roomId: string;
+        channel: 'whatsapp' | 'signal' | 'slack' | 'telegram';
+    };
+    query?: never;
+    url: '/api/rooms/{roomId}/channels/{channel}';
+};
+
+export type RoomChannelStatusErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Rooms are off on this environment. Or: No room with this id.
+     */
+    404: Problem;
+};
+
+export type RoomChannelStatusError = RoomChannelStatusErrors[keyof RoomChannelStatusErrors];
+
+export type RoomChannelStatusResponses = {
+    /**
+     * OK
+     */
+    200: RoomChannelStatus;
+};
+
+export type RoomChannelStatusResponse = RoomChannelStatusResponses[keyof RoomChannelStatusResponses];
+
+export type RoomChannelConnectData = {
+    body?: never;
+    path: {
+        /**
+         * The hosted room id.
+         */
+        roomId: string;
+        channel: 'whatsapp' | 'signal' | 'slack' | 'telegram';
+    };
+    query?: never;
+    url: '/api/rooms/{roomId}/channels/{channel}/connect';
+};
+
+export type RoomChannelConnectErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type RoomChannelConnectError = RoomChannelConnectErrors[keyof RoomChannelConnectErrors];
+
+export type RoomChannelConnectResponses = {
+    /**
+     * Created
+     */
+    201: RoomChannelStatus;
+};
+
+export type RoomChannelConnectResponse = RoomChannelConnectResponses[keyof RoomChannelConnectResponses];
+
+export type RoomChannelDisconnectData = {
+    body?: never;
+    path: {
+        /**
+         * The hosted room id.
+         */
+        roomId: string;
+        channel: 'whatsapp' | 'signal' | 'slack' | 'telegram';
+    };
+    query?: never;
+    url: '/api/rooms/{roomId}/channels/{channel}/disconnect';
+};
+
+export type RoomChannelDisconnectErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type RoomChannelDisconnectError = RoomChannelDisconnectErrors[keyof RoomChannelDisconnectErrors];
+
+export type RoomChannelDisconnectResponses = {
+    /**
+     * Created
+     */
+    201: RoomChannelStatus;
+};
+
+export type RoomChannelDisconnectResponse = RoomChannelDisconnectResponses[keyof RoomChannelDisconnectResponses];
+
+export type RoomChannelBeginData = {
+    body?: never;
+    path: {
+        /**
+         * The hosted room id.
+         */
+        roomId: string;
+        channel: 'whatsapp' | 'signal' | 'slack' | 'telegram';
+    };
+    query?: never;
+    url: '/api/rooms/{roomId}/channels/{channel}/link';
+};
+
+export type RoomChannelBeginErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type RoomChannelBeginError = RoomChannelBeginErrors[keyof RoomChannelBeginErrors];
+
+export type RoomChannelBeginResponses = {
+    /**
+     * Created
+     */
+    201: RoomPhoneLink;
+};
+
+export type RoomChannelBeginResponse = RoomChannelBeginResponses[keyof RoomChannelBeginResponses];
+
+export type RoomChannelConfirmData = {
+    body: ConfirmRoomPhone;
+    path: {
+        /**
+         * The hosted room id.
+         */
+        roomId: string;
+        channel: 'whatsapp' | 'signal' | 'slack' | 'telegram';
+    };
+    query?: never;
+    url: '/api/rooms/{roomId}/channels/{channel}/confirm';
+};
+
+export type RoomChannelConfirmErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type RoomChannelConfirmError = RoomChannelConfirmErrors[keyof RoomChannelConfirmErrors];
+
+export type RoomChannelConfirmResponses = {
+    /**
+     * Created
+     */
+    201: RoomChannelStatus;
+};
+
+export type RoomChannelConfirmResponse = RoomChannelConfirmResponses[keyof RoomChannelConfirmResponses];
+
+export type RoomChannelConfigData = {
+    body: RoomPhoneConfig;
+    path: {
+        /**
+         * The hosted room id.
+         */
+        roomId: string;
+        channel: 'whatsapp' | 'signal' | 'slack' | 'telegram';
+    };
+    query?: never;
+    url: '/api/rooms/{roomId}/channels/{channel}/config';
+};
+
+export type RoomChannelConfigErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type RoomChannelConfigError = RoomChannelConfigErrors[keyof RoomChannelConfigErrors];
+
+export type RoomChannelConfigResponses = {
+    /**
+     * OK
+     */
+    200: RoomChannelStatus;
+};
+
+export type RoomChannelConfigResponse = RoomChannelConfigResponses[keyof RoomChannelConfigResponses];
+
+export type RoomChannelSettingsData = {
+    body: RoomChannelSettings;
+    path: {
+        /**
+         * The hosted room id.
+         */
+        roomId: string;
+        channel: 'whatsapp' | 'signal' | 'slack' | 'telegram';
+    };
+    query?: never;
+    url: '/api/rooms/{roomId}/channels/{channel}/settings';
+};
+
+export type RoomChannelSettingsErrors = {
+    /**
+     * The provider rejected the supplied credentials or settings.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * The operating system credential store is unavailable or could not save the credentials.
+     */
+    409: Problem;
+    /**
+     * The provider rate limited credential verification. Wait for the stated retry delay.
+     */
+    429: Problem;
+    /**
+     * The provider could not be reached to verify the credentials.
+     */
+    503: Problem;
+};
+
+export type RoomChannelSettingsError = RoomChannelSettingsErrors[keyof RoomChannelSettingsErrors];
+
+export type RoomChannelSettingsResponses = {
+    /**
+     * OK
+     */
+    200: RoomChannelStatus;
+};
+
+export type RoomChannelSettingsResponse = RoomChannelSettingsResponses[keyof RoomChannelSettingsResponses];
+
+export type RoomChannelTestData = {
+    body?: never;
+    path: {
+        /**
+         * The hosted room id.
+         */
+        roomId: string;
+        channel: 'whatsapp' | 'signal' | 'slack' | 'telegram';
+    };
+    query?: never;
+    url: '/api/rooms/{roomId}/channels/{channel}/test';
+};
+
+export type RoomChannelTestErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type RoomChannelTestError = RoomChannelTestErrors[keyof RoomChannelTestErrors];
+
+export type RoomChannelTestResponses = {
+    /**
+     * Created
+     */
+    201: RoomChannelStatus;
+};
+
+export type RoomChannelTestResponse = RoomChannelTestResponses[keyof RoomChannelTestResponses];
+
+export type RoomChannelDismissData = {
+    body: ReviewRoomPhone;
+    path: {
+        /**
+         * The hosted room id.
+         */
+        roomId: string;
+        channel: 'whatsapp' | 'signal' | 'slack' | 'telegram';
+    };
+    query?: never;
+    url: '/api/rooms/{roomId}/channels/{channel}/review';
+};
+
+export type RoomChannelDismissErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+};
+
+export type RoomChannelDismissError = RoomChannelDismissErrors[keyof RoomChannelDismissErrors];
+
+export type RoomChannelDismissResponses = {
+    /**
+     * Created
+     */
+    201: RoomChannelStatus;
+};
+
+export type RoomChannelDismissResponse = RoomChannelDismissResponses[keyof RoomChannelDismissResponses];
+
+export type RoomAssistantStatusData = {
+    body?: never;
+    path: {
+        /**
+         * The hosted room id.
+         */
+        roomId: string;
+    };
+    query?: never;
+    url: '/api/rooms/{roomId}/assistant';
+};
+
+export type RoomAssistantStatusErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Rooms are off on this environment. Or: No room with this id.
+     */
+    404: Problem;
+};
+
+export type RoomAssistantStatusError = RoomAssistantStatusErrors[keyof RoomAssistantStatusErrors];
+
+export type RoomAssistantStatusResponses = {
+    /**
+     * OK
+     */
+    200: RoomAssistantStatus;
+};
+
+export type RoomAssistantStatusResponse = RoomAssistantStatusResponses[keyof RoomAssistantStatusResponses];
+
+export type RoomAssistantFileData = {
+    body?: never;
+    path: {
+        /**
+         * The hosted room id.
+         */
+        roomId: string;
+    };
+    query: {
+        path: string;
+    };
+    url: '/api/rooms/{roomId}/assistant/file';
+};
+
+export type RoomAssistantFileErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Rooms are off on this environment. Or: No room with this id.
+     */
+    404: Problem;
+};
+
+export type RoomAssistantFileError = RoomAssistantFileErrors[keyof RoomAssistantFileErrors];
+
+export type RoomAssistantFileResponses = {
+    /**
+     * OK
+     */
+    200: RoomFile;
+};
+
+export type RoomAssistantFileResponse = RoomAssistantFileResponses[keyof RoomAssistantFileResponses];
+
+export type RoomAssistantPolicyData = {
+    body: RoomAssistantPolicy;
+    path: {
+        /**
+         * The hosted room id.
+         */
+        roomId: string;
+    };
+    query?: never;
+    url: '/api/rooms/{roomId}/assistant/policy';
+};
+
+export type RoomAssistantPolicyErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Rooms are off on this environment. Or: No room with this id.
+     */
+    404: Problem;
+};
+
+export type RoomAssistantPolicyError = RoomAssistantPolicyErrors[keyof RoomAssistantPolicyErrors];
+
+export type RoomAssistantPolicyResponses = {
+    /**
+     * OK
+     */
+    200: RoomAssistantStatus;
+};
+
+export type RoomAssistantPolicyResponse = RoomAssistantPolicyResponses[keyof RoomAssistantPolicyResponses];
+
+export type RoomAssistantMemoryData = {
+    body: RoomFactInput;
+    path: {
+        /**
+         * The hosted room id.
+         */
+        roomId: string;
+    };
+    query?: never;
+    url: '/api/rooms/{roomId}/assistant/memory';
+};
+
+export type RoomAssistantMemoryErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Rooms are off on this environment. Or: No room with this id.
+     */
+    404: Problem;
+};
+
+export type RoomAssistantMemoryError = RoomAssistantMemoryErrors[keyof RoomAssistantMemoryErrors];
+
+export type RoomAssistantMemoryResponses = {
+    /**
+     * OK
+     */
+    200: RoomAssistantStatus;
+};
+
+export type RoomAssistantMemoryResponse = RoomAssistantMemoryResponses[keyof RoomAssistantMemoryResponses];
+
+export type RoomAssistantCreateData = {
+    body: RoomCommitmentInput;
+    path: {
+        /**
+         * The hosted room id.
+         */
+        roomId: string;
+    };
+    query?: never;
+    url: '/api/rooms/{roomId}/assistant/commitments';
+};
+
+export type RoomAssistantCreateErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Rooms are off on this environment. Or: No room with this id.
+     */
+    404: Problem;
+};
+
+export type RoomAssistantCreateError = RoomAssistantCreateErrors[keyof RoomAssistantCreateErrors];
+
+export type RoomAssistantCreateResponses = {
+    /**
+     * Created
+     */
+    201: RoomCommitment;
+};
+
+export type RoomAssistantCreateResponse = RoomAssistantCreateResponses[keyof RoomAssistantCreateResponses];
+
+export type RoomAssistantChangeData = {
+    body: ChangeRoomCommitment;
+    path: {
+        /**
+         * The hosted room id.
+         */
+        roomId: string;
+        /**
+         * The commitment id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/rooms/{roomId}/assistant/commitments/{id}';
+};
+
+export type RoomAssistantChangeErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Rooms are off on this environment. Or: No room with this id.
+     */
+    404: Problem;
+};
+
+export type RoomAssistantChangeError = RoomAssistantChangeErrors[keyof RoomAssistantChangeErrors];
+
+export type RoomAssistantChangeResponses = {
+    /**
+     * OK
+     */
+    200: RoomAssistantStatus;
+};
+
+export type RoomAssistantChangeResponse = RoomAssistantChangeResponses[keyof RoomAssistantChangeResponses];
+
+export type RoomAssistantFolderData = {
+    body: RoomFolderInput;
+    path: {
+        /**
+         * The hosted room id.
+         */
+        roomId: string;
+    };
+    query?: never;
+    url: '/api/rooms/{roomId}/assistant/folders';
+};
+
+export type RoomAssistantFolderErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Rooms are off on this environment. Or: No room with this id.
+     */
+    404: Problem;
+    /**
+     * The room is busy or the alias already exists.
+     */
+    409: Problem;
+};
+
+export type RoomAssistantFolderError = RoomAssistantFolderErrors[keyof RoomAssistantFolderErrors];
+
+export type RoomAssistantFolderResponses = {
+    /**
+     * Created
+     */
+    201: RoomAssistantStatus;
+};
+
+export type RoomAssistantFolderResponse = RoomAssistantFolderResponses[keyof RoomAssistantFolderResponses];
+
+export type RoomAssistantRemoveFolderData = {
+    body?: never;
+    path: {
+        /**
+         * The hosted room id.
+         */
+        roomId: string;
+        /**
+         * The attachment id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/rooms/{roomId}/assistant/folders/{id}';
+};
+
+export type RoomAssistantRemoveFolderErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Rooms are off on this environment. Or: No room with this id.
+     */
+    404: Problem;
+    /**
+     * The room is busy.
+     */
+    409: Problem;
+};
+
+export type RoomAssistantRemoveFolderError = RoomAssistantRemoveFolderErrors[keyof RoomAssistantRemoveFolderErrors];
+
+export type RoomAssistantRemoveFolderResponses = {
+    /**
+     * OK
+     */
+    200: RoomAssistantStatus;
+};
+
+export type RoomAssistantRemoveFolderResponse = RoomAssistantRemoveFolderResponses[keyof RoomAssistantRemoveFolderResponses];
+
+export type RoomAssistantWorkData = {
+    body: RoomWorkDecision;
+    path: {
+        /**
+         * The hosted room id.
+         */
+        roomId: string;
+        /**
+         * The work item id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/rooms/{roomId}/assistant/work/{id}';
+};
+
+export type RoomAssistantWorkErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Rooms are off on this environment. Or: No room with this id.
+     */
+    404: Problem;
+    /**
+     * The item cannot be retried.
+     */
+    409: Problem;
+};
+
+export type RoomAssistantWorkError = RoomAssistantWorkErrors[keyof RoomAssistantWorkErrors];
+
+export type RoomAssistantWorkResponses = {
+    /**
+     * Created
+     */
+    201: RoomAssistantStatus;
+};
+
+export type RoomAssistantWorkResponse = RoomAssistantWorkResponses[keyof RoomAssistantWorkResponses];
+
+export type A2aCardData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/a2a/.well-known/agent-card.json';
+};
+
+export type A2aCardErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Rooms are off on this environment.
+     */
+    404: Problem;
+};
+
+export type A2aCardError = A2aCardErrors[keyof A2aCardErrors];
+
+export type A2aCardResponses = {
+    /**
+     * OK
+     */
+    200: A2aJson;
+};
+
+export type A2aCardResponse = A2aCardResponses[keyof A2aCardResponses];
+
+export type A2aRpcData = {
+    body: A2aJson;
+    path?: never;
+    query?: {
+        'A2A-Version'?: string;
+        'A2A-Extensions'?: string;
+    };
+    url: '/api/a2a';
+};
+
+export type A2aRpcErrors = {
+    /**
+     * The request is not valid. `message` lists each problem as `path: reason`.
+     */
+    400: Problem;
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Rooms are off on this environment.
+     */
+    404: Problem;
+};
+
+export type A2aRpcError = A2aRpcErrors[keyof A2aRpcErrors];
+
+export type A2aRpcResponses = {
+    /**
+     * One `A2aJson` per event.
+     */
+    200: string;
+};
+
+export type A2aRpcResponse = A2aRpcResponses[keyof A2aRpcResponses];
+
+export type A2aWellKnownCardData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/.well-known/agent-card.json';
+};
+
+export type A2aWellKnownCardErrors = {
+    /**
+     * The bearer token is missing or wrong.
+     */
+    401: Problem;
+    /**
+     * Rooms are off on this environment.
+     */
+    404: Problem;
+};
+
+export type A2aWellKnownCardError = A2aWellKnownCardErrors[keyof A2aWellKnownCardErrors];
+
+export type A2aWellKnownCardResponses = {
+    /**
+     * OK
+     */
+    200: A2aJson;
+};
+
+export type A2aWellKnownCardResponse = A2aWellKnownCardResponses[keyof A2aWellKnownCardResponses];

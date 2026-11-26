@@ -2,8 +2,8 @@ import { NgTemplateOutlet } from '@angular/common';
 import { Language } from '@pi-kit/i18n';
 import { TranslocoPipe } from '@pi-kit/i18n';
 import {
-  ChangeDetectionStrategy,
   Component,
+  DestroyRef,
   ElementRef,
   Injector,
   afterNextRender,
@@ -75,11 +75,14 @@ import { VoiceShell } from './voice-shell';
  * (tree, files, changes, terminal, agents, artifacts), the status bar, and every dialog and overlay. It renders what `ShellStore`,
  * `UiStore` and `ViewPrefs` say and forwards intent; its own code is the panel resize handle and the theme, onboarding and redaction start-up.
  */
+import { OpenRoomStore, RoomsStore } from '@pi-kit/rooms/api';
+import { RoomView } from '@pi-kit/rooms/feature-room';
 @Component({
   selector: 'pk-root',
   imports: [
     CurrentVoiceThread,
     VoiceSessionControls,
+    RoomView,
     AgentsPanel,
     ArtifactsPanel,
     ChangesPanel,
@@ -135,7 +138,6 @@ import { VoiceShell } from './voice-shell';
     '(window:pointercancel)': 'cancelPanelResize()',
     '(window:keydown.escape)': 'cancelPanelResize()',
   },
-  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class App {
   protected readonly i18n = inject(Language);
@@ -157,6 +159,9 @@ export class App {
   protected readonly workViewKey = computed(() =>
     JSON.stringify([this.threads.workspace(), this.threads.selectedId()]),
   );
+  protected readonly openRoom = inject(OpenRoomStore);
+  private readonly roomDirectory = inject(RoomsStore);
+  private readonly roomLink = signal<string | null>(null);
   protected readonly session = inject(ChatStore);
   protected readonly bus = inject(UiStore);
   protected readonly review = inject(ChangesStore);
@@ -223,6 +228,28 @@ export class App {
   private readonly learningSource = computed(() => this.threads.selected()?.learning?.sourceThreadId);
 
   constructor() {
+    const readRoomLink = () => this.roomLink.set(new URLSearchParams(location.hash.slice(1)).get('room'));
+    readRoomLink();
+    window.addEventListener('hashchange', readRoomLink);
+    inject(DestroyRef).onDestroy(() => window.removeEventListener('hashchange', readRoomLink));
+    effect(() => {
+      const id = this.roomLink();
+      const entry = id ? this.roomDirectory.entry(id) : undefined;
+      if (!entry) return;
+      untracked(() => {
+        this.threads.select(undefined);
+        this.openRoom.open(entry.room);
+        const parameters = new URLSearchParams(location.hash.slice(1));
+        parameters.delete('room');
+        parameters.delete('work');
+        history.replaceState(
+          null,
+          '',
+          location.pathname + location.search + (parameters.size ? '#' + parameters.toString() : ''),
+        );
+        this.roomLink.set(null);
+      });
+    });
     this.shell.start();
     this.review.showSummary(true);
     if (this.voice) {
@@ -267,6 +294,12 @@ export class App {
       });
     });
     effect(() => {
+      if (this.threads.selectedId()) untracked(() => this.openRoom.close());
+    });
+    effect(() => {
+      if (this.openRoom.roomId()) untracked(() => this.voice?.closeVoiceView());
+    });
+    effect(() => {
       const source = this.learningSource();
       const editing = this.learn.editing();
       if (source && !editing) untracked(() => this.learn.resume(source));
@@ -291,6 +324,7 @@ export class App {
   }
 
   protected finishVoiceNavigation(drawer: HTMLInputElement): void {
+    this.openRoom.close();
     drawer.checked = false;
     afterNextRender(() => this.voiceHeading()?.nativeElement.focus({ preventScroll: true }), {
       injector: this.injector,

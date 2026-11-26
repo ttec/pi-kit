@@ -1,4 +1,3 @@
-import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import {
   provideMockApi,
@@ -6,7 +5,6 @@ import {
   secretsInstall,
   secretsMove,
   secretsProtection,
-  secretsRecoveryKey,
   secretsRetry,
   secretsStatus,
 } from '@pi-kit/api';
@@ -32,11 +30,10 @@ describe('SecretsStore', () => {
     protection: vi.fn(),
     moveKeys: vi.fn(),
     installCli: vi.fn(),
-    recoveryKey: vi.fn(),
     retry: vi.fn(),
     storage: vi.fn(),
   };
-  const settings = { load: vi.fn(async () => undefined), overview: signal(undefined) };
+  const settings = { providersChanged: vi.fn(async () => undefined) };
   const make = () => {
     const store = TestBed.inject(SecretsStore);
     TestBed.tick();
@@ -45,7 +42,7 @@ describe('SecretsStore', () => {
 
   beforeEach(() => {
     for (const call of Object.values(api)) call.mockReset();
-    settings.load.mockClear();
+    settings.providersChanged.mockClear();
     TestBed.resetTestingModule();
     TestBed.configureTestingModule({
       providers: [
@@ -55,7 +52,6 @@ describe('SecretsStore', () => {
           [secretsProtection, api.protection, () => []],
           [secretsMove, api.moveKeys, () => []],
           [secretsInstall, api.installCli, () => []],
-          [secretsRecoveryKey, api.recoveryKey, () => []],
           [secretsRetry, api.retry, () => []],
           [secretsCredentialStorage, api.storage, (o) => [o.body?.['enabled']]],
         ]),
@@ -72,8 +68,25 @@ describe('SecretsStore', () => {
     expect(api.storage).toHaveBeenCalledWith(false);
     expect(store.storageResult()?.failed[0].provider).toBe('groq');
     expect(store.status()?.credentialsEnabled).toBe(false);
-    expect(settings.load).toHaveBeenCalledOnce();
+    expect(settings.providersChanged).toHaveBeenCalledOnce();
     expect(store.storageBusy()).toBe(false);
+  });
+
+  it('reads OS disk encryption independently of credential storage', async () => {
+    const protection = { disk: { state: 'on', mechanism: 'FileVault', detail: 'Enabled' } };
+    api.protection.mockResolvedValueOnce(protection);
+    const store = make();
+    await store.loadProtection();
+    expect(store.protection()).toEqual(protection);
+    expect(api.protection).toHaveBeenCalledOnce();
+  });
+
+  it('reports a disk encryption check failure', async () => {
+    api.protection.mockRejectedValueOnce(new Error('Offline'));
+    const store = make();
+    await store.loadProtection();
+    expect(store.protection()).toBeUndefined();
+    expect(TestBed.inject(ToastStore).items()[0].text).toContain('Could not read disk encryption status');
   });
 
   it('reads where secrets can be kept and which keys could move there', async () => {
@@ -92,7 +105,7 @@ describe('SecretsStore', () => {
     api.retry.mockResolvedValueOnce(status({ access: { state: 'unknown' } }));
     api.status.mockResolvedValueOnce(status({ access: { state: 'ready' } }));
     await store.retryAccess();
-    expect(settings.load).toHaveBeenCalledOnce();
+    expect(settings.providersChanged).toHaveBeenCalledOnce();
     expect(store.status()?.access?.state).toBe('ready');
     expect(store.retrying()).toBe(false);
   });
@@ -111,7 +124,7 @@ describe('SecretsStore', () => {
       moved: ['openrouter'],
       failed: [{ provider: 'groq', reason: 'the credential store did not take the key' }],
     });
-    expect(settings.load).toHaveBeenCalledOnce();
+    expect(settings.providersChanged).toHaveBeenCalledOnce();
     expect(store.status()?.movable).toEqual([]);
     expect(store.moving()).toBe(false);
     expect(toasts.items()[0].text).toMatch(/1 key could not be moved/);
@@ -128,23 +141,6 @@ describe('SecretsStore', () => {
     await store.moveKeys();
     expect(store.moving()).toBe(false);
     expect(toasts.items()[0].text).toMatch(/no credential store/);
-  });
-
-  it('holds the recovery key only until its dialog closes, and says when it was shown before', async () => {
-    api.recoveryKey.mockResolvedValueOnce({ key: 'a'.repeat(64) });
-    api.protection.mockResolvedValueOnce({
-      database: { state: 'encrypted', path: '/d', recoveryKeyShown: true },
-      disk: { state: 'on', mechanism: 'FileVault', detail: '' },
-    });
-    const store = make();
-    await store.showRecoveryKey();
-    expect(store.recoveryKey()).toBe('a'.repeat(64));
-    store.closeRecoveryKey();
-    expect(store.recoveryKey()).toBeUndefined();
-    api.recoveryKey.mockRejectedValueOnce(new Error('The recovery key was shown once already and is not shown again.'));
-    await store.showRecoveryKey();
-    expect(store.recoveryKey()).toBeUndefined();
-    expect(TestBed.inject(ToastStore).items().at(-1)?.text).toMatch(/not shown again/);
   });
 
   it('installs pi-kit-secret on PATH on a click and reports where', async () => {
