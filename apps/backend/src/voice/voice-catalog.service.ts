@@ -1,11 +1,9 @@
 import { Injectable } from '@nestjs/common';
-import { and, asc, gt, inArray } from 'drizzle-orm';
 import { VOICE_CATALOG_PAGE_SIZE, VoiceCatalogPageSchema } from '@pi-kit/protocol';
 import { DatabaseService } from '../db/database.service';
 import { InstanceRepository } from '../db/instance.repository';
 import { MetaRepository } from '../db/meta.repository';
 import { VoiceSessionRepository } from '../db/voice-session.repository';
-import { voiceChats } from '../db/voice-chats.schema';
 import { AudioSessionService } from './audio-session.service';
 import { VoicePluginRegistry } from './plugin-registry';
 import { VoiceChatsService } from './voice-chats.service';
@@ -24,42 +22,42 @@ export class VoiceCatalogService {
     private readonly audio: AudioSessionService,
   ) {}
 
-  list(after?: string) {
+  async list(after?: string) {
     const { instanceId } = this.instance;
-    const projects = this.meta.listWorkspaces().map(({ cwd }) => cwd);
-    // The installed profile can project validated model names. Configuration and keys stay private.
-    const rows = projects.length
-      ? this.database.orm
-          .select({
-            id: voiceChats.id,
-            title: voiceChats.title,
-            cwd: voiceChats.projectCwd,
-            pluginId: voiceChats.pluginId,
-            profileId: voiceChats.profileId,
-            configSchemaVersion: voiceChats.configSchemaVersion,
-            fixedConfig: voiceChats.fixedConfig,
-          })
-          .from(voiceChats)
-          .where(and(inArray(voiceChats.projectCwd, projects), after ? gt(voiceChats.id, after) : undefined))
-          .orderBy(asc(voiceChats.id))
-          .limit(VOICE_CATALOG_PAGE_SIZE + 1)
-          .all()
-      : [];
-    const chats = rows.slice(0, VOICE_CATALOG_PAGE_SIZE).map(({ id, cwd, title, fixedConfig, ...profile }) => {
-      const voiceChatRef = { instanceId, voiceChatId: id };
-      const validator = this.installed.get(profile.pluginId, profile.profileId, profile.configSchemaVersion)?.profile;
-      const modelMetadata = validator?.modelMetadata?.(fixedConfig);
-      return {
-        ...profile,
-        voiceChatRef,
-        projectRef: { instanceId, cwd },
-        title,
-        status: this.sessions.status(voiceChatRef)?.state ?? 'inactive',
-        profileAvailable: !!this.live.get(profile),
-        ...(modelMetadata ? { modelMetadata } : {}),
-        nextSessionPolicy: this.chats.getPluginPolicy(profile.pluginId),
-      };
-    });
+    const rows = await this.database.db
+      .prepare(
+        `SELECT c.id, c.title, c.project_cwd AS cwd,
+      c.plugin_id AS pluginId, c.profile_id AS profileId, c.config_schema_version AS configSchemaVersion,
+      c.fixed_config AS fixedConfig FROM voice_chats c
+      JOIN workspaces w ON w.cwd = c.project_cwd COLLATE BINARY AND w.forgotten = 0
+      WHERE c.id > ? ORDER BY c.id LIMIT ?`,
+      )
+      .all<{
+        id: string;
+        title: string;
+        cwd: string;
+        pluginId: string;
+        profileId: string;
+        configSchemaVersion: number;
+        fixedConfig: string;
+      }>(after ?? '', VOICE_CATALOG_PAGE_SIZE + 1);
+    const chats = await Promise.all(
+      rows.slice(0, VOICE_CATALOG_PAGE_SIZE).map(async ({ id, cwd, title, fixedConfig, ...profile }) => {
+        const voiceChatRef = { instanceId, voiceChatId: id };
+        const validator = this.installed.get(profile.pluginId, profile.profileId, profile.configSchemaVersion)?.profile;
+        const modelMetadata = validator?.modelMetadata?.(JSON.parse(fixedConfig));
+        return {
+          ...profile,
+          voiceChatRef,
+          projectRef: { instanceId, cwd },
+          title,
+          status: (await this.sessions.status(voiceChatRef))?.state ?? 'inactive',
+          profileAvailable: !!this.live.get(profile),
+          ...(modelMetadata ? { modelMetadata } : {}),
+          nextSessionPolicy: await this.chats.getPluginPolicy(profile.pluginId),
+        };
+      }),
+    );
     return VoiceCatalogPageSchema.parse({
       chats,
       profiles: this.installed.listProfiles(),

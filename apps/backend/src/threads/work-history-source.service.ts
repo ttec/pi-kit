@@ -38,15 +38,15 @@ export class WorkHistorySource implements HistorySource<PiSessionEntry> {
     if (chatRef.type !== 'work') throw new HistoryError('WRONG_CHAT_TYPE');
     const { threadId } = chatRef;
     if (this.sessions.isNavigatingTree(threadId)) throw new HistoryError('HISTORY_CHANGED');
-    const generation = this.metadata.generation(threadId);
+    const generation = await this.metadata.generation(threadId);
     const { path, fileIdentity, sessionId, entries, verifyPersistedPrefix } = await this.threads
       .readSelectedBranch(threadId, (count) => budget.check(count), budget.signal)
       .catch(asHistoryError);
     budget.check();
-    const assertCurrent = () => {
+    const assertCurrent = async () => {
       if (
         this.sessions.isNavigatingTree(threadId) ||
-        generation !== this.metadata.generation(threadId) ||
+        generation !== (await this.metadata.generation(threadId)) ||
         (path && historyFileIdentity(path) !== fileIdentity)
       )
         throw new HistoryError('HISTORY_CHANGED');

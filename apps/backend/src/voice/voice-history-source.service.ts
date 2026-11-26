@@ -16,22 +16,22 @@ export class VoiceHistorySource implements HistorySource<VoiceHistoryEntry> {
   async read(chatRef: ChatRef, budget: HistoryBudget) {
     if (chatRef.type !== 'voice') throw new HistoryError('WRONG_CHAT_TYPE');
     const ref = { instanceId: chatRef.instanceId, voiceChatId: chatRef.voiceChatId };
-    const read = () => {
+    const read = async () => {
       try {
-        return this.history.read(ref, (entries, bytes) => budget.check(entries, bytes)).entries;
+        return (await this.history.read(ref, (entries, bytes) => budget.check(entries, bytes))).entries;
       } catch (error) {
         if (error instanceof VoiceWriteRejected) throw new HistoryError('NOT_FOUND');
         throw error;
       }
     };
-    const entries = read();
+    const entries = await read();
     return {
       identity: { session: `${chatRef.instanceId}:${chatRef.voiceChatId}` },
       // No global edit generation: a mutation after a frozen prefix must not invalidate that prefix.
       generation: 0,
       entries,
       verifyPrefix: async (prefix: readonly VoiceHistoryEntry[]) => {
-        const current = read();
+        const current = await read();
         if (
           current.length < prefix.length ||
           prefix.some(

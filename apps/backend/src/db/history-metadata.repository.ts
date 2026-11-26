@@ -34,7 +34,7 @@ export class HistoryMetadataRepository {
       await this.database.db
         .prepare('INSERT OR IGNORE INTO history_cursor_key (singleton, signing_key) VALUES (1, ?)')
         .run(randomBytes(32));
-      return (select.get() as { signing_key: Buffer }).signing_key;
+      return ((await select.get()) as { signing_key: Buffer }).signing_key;
     });
   }
 }

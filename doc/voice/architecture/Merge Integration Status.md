@@ -579,3 +579,23 @@ Focused type diagnostics exposed two cached cursor reads, the obsolete iterator
 and callback literal typing; those were fixed. Full backend diagnostics still
 contain unported Voice callers/tests and later-sprint merge work. The next step
 ports those callers; this checkpoint does not claim full integrated readiness.
+
+## MS3.4 — Async history and catalog consumers
+
+Voice history readers/current-work reads and the shared history access/snapshot
+boundary await authorization, source verification and assignment recording before
+publication. The existing Threads history factory awaits its saved cursor key;
+WorkHistorySource awaits navigation generation and its recheck. These narrow
+shared adaptations are needed by Voice's selected-Work-history path. Catalog
+queries now use AsyncSqlite and the existing non-forgotten workspace scope rather
+than the removed synchronous Drizzle adapter. Saved configuration/schema formats
+and history projection remain unchanged.
+
+All 23 existing pure history paging/search tests passed after the async assertion
+change. The final callback suite also verifies asynchronous authorization rejects
+a page after projection. The production-only diagnostic pass had no Voice,
+Voice-storage or changed history-reader/snapshot diagnostics; the final small
+metadata callers resolve known Promise-key/generation mismatches from that pass.
+No full backend compilation success is claimed: inherited runner/session/thread,
+peer and SDK integration diagnostics remain later-sprint work. Source syntax and
+whitespace checks passed for the changed scope.

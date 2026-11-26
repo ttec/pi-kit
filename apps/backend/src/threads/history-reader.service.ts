@@ -142,8 +142,8 @@ export class HistoryReaderService {
     );
   }
 
-  assertLocalWorkAccess(principal: HistoryPrincipal, chatRef: Extract<ChatRef, { type: 'work' }>): void {
-    this.access(principal).authorize(chatRef);
+  async assertLocalWorkAccess(principal: HistoryPrincipal, chatRef: Extract<ChatRef, { type: 'work' }>): Promise<void> {
+    await this.access(principal).authorize(chatRef);
   }
 
   private current(principal: HistoryPrincipal) {
@@ -156,19 +156,20 @@ export class HistoryReaderService {
 
   private access(principal: HistoryPrincipal, source?: AdditionalHistorySource): HistoryAccess {
     return {
-      authorize: (chatRef) => {
+      authorize: async (chatRef) => {
         const actor = this.current(principal);
         if (chatRef.instanceId !== this.instances.instanceId) throw new HistoryError('ACCESS_DENIED');
         if (chatRef.type === 'voice' && source) return source.authorize(principal, chatRef);
         if (chatRef.type !== 'work') throw new HistoryError('WRONG_CHAT_TYPE');
         let project: string;
         try {
-          project = this.threads.projectOf(chatRef.threadId);
+          project = await this.threads.projectOf(chatRef.threadId);
         } catch (error) {
           if (error instanceof NotFoundException) throw new HistoryError('NOT_FOUND');
           throw error;
         }
-        if (!this.projects.listWorkspaces().some(({ cwd }) => cwd === project)) throw new HistoryError('ACCESS_DENIED');
+        if (!(await this.projects.listWorkspaces()).some(({ cwd }) => cwd === project))
+          throw new HistoryError('ACCESS_DENIED');
         return { ...actor, ownerInstanceId: this.instances.instanceId };
       },
     };
@@ -235,7 +236,7 @@ export class HistoryReaderService {
         !evidence.historySources.includes(call.params.chatRef.type)
       )
         throw new HistoryBoundaryError('UNSUPPORTED_VERSION');
-      assertCurrent();
+      await assertCurrent();
       const response = schema.safeParse(
         await this.remote(owner, actor.deviceId, operation, call, assertCurrent, principal.signal),
       );
@@ -251,7 +252,7 @@ export class HistoryReaderService {
         (!('entryId' in envelope.result) || envelope.result.entryId !== call.params.entryId)
       )
         throw new HistoryError('ACCESS_DENIED');
-      assertCurrent();
+      await assertCurrent();
       return response.data;
     } catch (error) {
       return this.failure(schema, call.callId, error);
@@ -263,20 +264,20 @@ export class HistoryReaderService {
     deviceId: string | undefined,
     operation: 'capabilities' | 'read' | 'search' | 'tool-output',
     value: unknown,
-    assertCurrent: () => void,
+    assertCurrent: () => void | Promise<void>,
     signal?: AbortSignal,
   ) {
     let response: { status: number; value: unknown };
     try {
       response = await this.peers.history(owner, deviceId, operation, value, assertCurrent, signal);
     } catch (error) {
-      assertCurrent();
+      await assertCurrent();
       if (error instanceof HistoryError) throw error;
       if (error instanceof ForbiddenException || error instanceof UnauthorizedException)
         throw new HistoryError('ACCESS_DENIED');
       throw new HistoryBoundaryError('INSTANCE_UNAVAILABLE');
     }
-    assertCurrent();
+    await assertCurrent();
     if (response.status === 401 || response.status === 403) throw new HistoryError('ACCESS_DENIED');
     if (response.status === 404 || response.status === 405) throw new HistoryBoundaryError('UNSUPPORTED_VERSION');
     if (response.status !== 200) throw new HistoryBoundaryError('INSTANCE_UNAVAILABLE');
@@ -287,12 +288,12 @@ export class HistoryReaderService {
     schema: z.ZodType<Reply>,
     callId: string,
     action: () => unknown | Promise<unknown>,
-    assertCurrent: () => void,
+    assertCurrent: () => void | Promise<void>,
   ): Promise<Reply> {
     let result: unknown;
     try {
       result = await action();
-      assertCurrent();
+      await assertCurrent();
     } catch (error) {
       return this.failure(schema, callId, error);
     }

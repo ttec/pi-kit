@@ -31,7 +31,7 @@ export class VoiceCurrentWorkHistory {
   async prepare(
     access: CurrentWorkAccess,
     { callId, count }: { callId: string; count: number },
-  ): Promise<() => GetChatHistoryReply> {
+  ): Promise<() => GetChatHistoryReply | Promise<GetChatHistoryReply>> {
     const failure = (code: VoiceContextFreeError['code'], message: string): GetChatHistoryReply =>
       GetChatHistoryReplySchema.parse({ v: 1, callId, ok: false, error: { code, message, recovery: 'none' } });
     const source = access.authority.session.voiceChatRef;
@@ -41,10 +41,10 @@ export class VoiceCurrentWorkHistory {
       access.assertCurrent();
     };
 
-    let target: ReturnType<VoiceWorkAssignmentsRepository['current']>;
+    let target: Awaited<ReturnType<VoiceWorkAssignmentsRepository['current']>>;
     try {
       checkLease();
-      target = this.assignments.current(source);
+      target = await this.assignments.current(source);
     } catch (error) {
       if (
         error instanceof VoiceWriteRejected ||
@@ -67,10 +67,10 @@ export class VoiceCurrentWorkHistory {
       }
     }
 
-    const checkSelection = () => {
+    const checkSelection = async () => {
       checkLease();
       checkPeer?.();
-      const selected = this.assignments.current(source)?.chat.chatRef;
+      const selected = (await this.assignments.current(source))?.chat.chatRef;
       if (selected?.instanceId !== chatRef.instanceId || selected.threadId !== chatRef.threadId)
         throw new HistoryError('ACCESS_DENIED');
     };
@@ -84,7 +84,8 @@ export class VoiceCurrentWorkHistory {
     const principal = {
       signal: access.signal,
       authorize: () => {
-        checkSelection();
+        checkLease();
+        checkPeer?.();
         return {
           principalId: 'voice:' + session.sessionId,
           connectionId: JSON.stringify([surfaceId, session.sessionId, session.generation]),
@@ -107,11 +108,11 @@ export class VoiceCurrentWorkHistory {
     )
       return deny;
 
-    return () => {
+    return async () => {
       try {
-        this.assignments.record(access.authority, target.chat, 'read', () => {
-          if (checkPeer) checkSelection();
-          else this.history.assertLocalWorkAccess(principal, chatRef);
+        await this.assignments.record(access.authority, target.chat, 'read', async () => {
+          if (checkPeer) await checkSelection();
+          else await this.history.assertLocalWorkAccess(principal, chatRef);
         });
         return reply;
       } catch (error) {

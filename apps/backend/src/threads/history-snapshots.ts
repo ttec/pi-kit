@@ -15,14 +15,18 @@ type HistoryOperation = 'getChatHistory' | 'searchChatHistory' | 'getStoredToolO
 
 /** Created only at authenticated ingress. This callback checks current access at the actual owner. */
 export interface HistoryAccess {
-  authorize(chatRef: ChatRef): { principalId: string; connectionId: string; ownerInstanceId: string };
+  authorize(
+    chatRef: ChatRef,
+  ):
+    | { principalId: string; connectionId: string; ownerInstanceId: string }
+    | Promise<{ principalId: string; connectionId: string; ownerInstanceId: string }>;
 }
 
 interface HistorySourceRead<Entry> {
   identity: HistoryCursorSnapshot['identity'];
   generation: number;
   entries: readonly Entry[];
-  assertCurrent?(): void;
+  assertCurrent?(): void | Promise<void>;
   verifyPrefix?(entries: readonly Entry[]): Promise<void>;
 }
 
@@ -57,7 +61,7 @@ interface HistoryRead<Entry> {
   [continuation]: {
     snapshot: HistoryCursorSnapshot;
     previous?: HistoryCursorState;
-    assertCurrent(): void;
+    assertCurrent(): Promise<void>;
     verifyCurrent(): Promise<void>;
   };
 }
@@ -86,13 +90,13 @@ export class HistorySnapshots {
     cursor?: string,
   ): Promise<HistoryRead<Entry>> {
     const budget = new HistoryBudget();
-    const { principalId, connectionId, ownerInstanceId } = access.authorize(chatRef);
+    const { principalId, connectionId, ownerInstanceId } = await access.authorize(chatRef);
     if (ownerInstanceId !== chatRef.instanceId) throw new HistoryError('ACCESS_DENIED');
     const binding = canonicalJson([principalId, connectionId, ownerInstanceId, chatRef, operation, normalizedFilter]);
     const previous = cursor === undefined ? undefined : this.cursors.resolve(cursor, binding);
     const prior = previous?.snapshot;
-    const assertAccess = () => {
-      const current = access.authorize(chatRef);
+    const assertAccess = async () => {
+      const current = await access.authorize(chatRef);
       if (
         current.principalId !== principalId ||
         current.connectionId !== connectionId ||
@@ -104,12 +108,12 @@ export class HistorySnapshots {
     try {
       branch = await budget.wait(source.read(chatRef, budget));
     } finally {
-      assertAccess();
+      await assertAccess();
     }
     if (previous) this.cursors.assertLive(previous);
     budget.check(branch.entries.length);
     const { assertCurrent: assertSourceCurrent, verifyPrefix } = branch;
-    assertSourceCurrent?.();
+    await assertSourceCurrent?.();
     const policy = this.policy();
     const selected = prior ? branch.entries.slice(0, prior.entries) : branch.entries;
     const entries = source.capture?.(selected, budget) ?? selected;
@@ -125,32 +129,32 @@ export class HistorySnapshots {
     )
       throw new HistoryError('HISTORY_CHANGED');
 
-    const assertCurrent = () => {
-      assertAccess();
-      assertSourceCurrent?.();
+    const assertCurrent = async () => {
+      await assertAccess();
+      await assertSourceCurrent?.();
       if (this.policy().identity !== policy.identity) throw new HistoryError('HISTORY_CHANGED');
       budget.check();
       if (previous) this.cursors.assertLive(previous);
     };
     const verifyCurrent = async () => {
-      assertCurrent();
+      await assertCurrent();
       if (verifyPrefix) {
         try {
           await budget.wait(verifyPrefix(entries));
         } finally {
-          assertAccess();
+          await assertAccess();
         }
-        assertCurrent();
+        await assertCurrent();
       }
     };
     let items: HistoryItem[];
     try {
       items = await budget.wait(Promise.resolve(source.project(entries, policy.patterns, budget)));
     } finally {
-      assertAccess();
+      await assertAccess();
     }
     await verifyCurrent();
-    assertCurrent();
+    await assertCurrent();
 
     const visibleIds = new Set<string>();
     let textBytes = 0;
@@ -211,7 +215,7 @@ export class HistorySnapshots {
   async finish<Entry>(read: HistoryRead<Entry>, next?: HistoryCursorPosition): Promise<string | undefined> {
     const { snapshot, previous, assertCurrent, verifyCurrent } = read[continuation];
     await verifyCurrent();
-    assertCurrent();
+    await assertCurrent();
     return next ? this.cursors.advance(snapshot, next, previous) : undefined;
   }
 }

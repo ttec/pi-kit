@@ -32,7 +32,7 @@ export class VoiceHistoryReaderService {
   ) {
     const history = new ChatHistoryService(snapshots, source);
     this.source = {
-      authorize: (principal, chat) => this.authorize(principal, chat),
+      authorize: async (principal, chat) => await this.authorize(principal, chat),
       get: (access, call) => history.get(access, call),
       search: (access, call) => history.search(access, call),
     };
@@ -52,11 +52,11 @@ export class VoiceHistoryReaderService {
   toolOutput(principal: HistoryPrincipal, call: GetStoredToolOutputCall) {
     return this.work.toolOutput(principal, call);
   }
-  assertLocalWorkAccess(principal: HistoryPrincipal, chatRef: Extract<ChatRef, { type: 'work' }>): void {
-    this.work.assertLocalWorkAccess(principal, chatRef);
+  async assertLocalWorkAccess(principal: HistoryPrincipal, chatRef: Extract<ChatRef, { type: 'work' }>): Promise<void> {
+    await this.work.assertLocalWorkAccess(principal, chatRef);
   }
 
-  private authorize(principal: HistoryPrincipal, ref: ChatRef) {
+  private async authorize(principal: HistoryPrincipal, ref: ChatRef) {
     let actor: ReturnType<HistoryPrincipal['authorize']>;
     try {
       actor = principal.authorize();
@@ -65,9 +65,9 @@ export class VoiceHistoryReaderService {
     }
     if (ref.type !== 'voice') throw new HistoryError('WRONG_CHAT_TYPE');
     if (ref.instanceId !== this.instances.instanceId) throw new HistoryError('ACCESS_DENIED');
-    const chat = this.chats.get({ instanceId: ref.instanceId, voiceChatId: ref.voiceChatId });
+    const chat = await this.chats.get({ instanceId: ref.instanceId, voiceChatId: ref.voiceChatId });
     if (!chat) throw new HistoryError('NOT_FOUND');
-    if (!this.projects.listWorkspaces().some(({ cwd }) => cwd === chat.projectRef.cwd))
+    if (!(await this.projects.listWorkspaces()).some(({ cwd }) => cwd === chat.projectRef.cwd))
       throw new HistoryError('ACCESS_DENIED');
     return { ...actor, ownerInstanceId: this.instances.instanceId };
   }

@@ -42,8 +42,10 @@ import { HistoryReaderService } from './history-reader.service';
     {
       provide: HistorySnapshots,
       inject: [HistoryMetadataRepository, RedactionService],
-      useFactory: (metadata: HistoryMetadataRepository, redaction: RedactionService) =>
-        new HistorySnapshots(new HistoryCursorStore(metadata.cursorSigningKey()), () => redaction.historyPolicy()),
+      useFactory: async (metadata: HistoryMetadataRepository, redaction: RedactionService) =>
+        new HistorySnapshots(new HistoryCursorStore(await metadata.cursorSigningKey()), () =>
+          redaction.historyPolicy(),
+        ),
     },
     {
       provide: ChatHistoryService,
