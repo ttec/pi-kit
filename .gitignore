@@ -23,3 +23,4 @@ output/
 .pi-kit-data-desktop-second/
 apps/onboarding-site/public/i18n/
 .pi-kit-e2e/
+**/__pycache__/
