@@ -5,15 +5,21 @@
 
 # Merge Sprint — Voice Integration Simplification
 
-Status: **Prepared for user review; implementation is not approved.**
+Status: **Merged and built for Windows. Manual acceptance remains open.**
+
+The Windows build opened the existing profile after a local database conversion
+and restoration of the saved Voice chats. A live conversation worked. In the
+OpenAI Realtime interruption test, the response continued after the first spoken
+stop. A provider cancellation arrived later, and the Voice session ended with a
+transport failure. The timing and failure are still under investigation.
 Revision 1 — 26 November 2026.
 
 ## Goal
 
 Finish the existing main/Voice merge using pragmatic upstream behavior and the
 accepted delivery simplifications, without implementing the broader Thread Search
-Extension Plan. The user reviews this plan and the YouTrack tasks before authorizing
-implementation. Creating board/sprint/tasks is authorized; executing them is not.
+Extension Plan. The user has approved implementation. Commit `75997fb` records the
+intentionally non-runnable merge basis. Functional changes follow in separate commits.
 
 ## Baseline and preserved work
 
@@ -350,8 +356,10 @@ read-back verifies sprint membership and Backlog states.
 
 ## Published review links
 
+The dedicated Pi-Kit instance is the active tracker for this sprint.
+
 - [Merge Sprint on the Agile board](https://pi-kit.youtrack.cloud/agiles/218-1/233-2)
-- [Overview and approval](https://pi-kit.youtrack.cloud/issue/PK-1)
+- [Sprint overview](https://pi-kit.youtrack.cloud/issue/PK-1)
 
 | Order | YouTrack task | Depends on |
 | --- | --- | --- |
@@ -362,12 +370,8 @@ read-back verifies sprint membership and Backlog states.
 | MS4 | [Finish runner, session and thread merge conflicts using upstream lifecycle](https://pi-kit.youtrack.cloud/issue/PK-6) | PK-3, PK-5 |
 | MS5 | [Verify combined frontend and regenerate API contracts](https://pi-kit.youtrack.cloud/issue/PK-7) | PK-6 |
 | MS6 | [Reapply saved Voice fixes and validate a Windows integration build](https://pi-kit.youtrack.cloud/issue/PK-8) | PK-7 |
-| MS7 | [Review the merged outcome, finalize the merge and refresh Graphify](https://pi-kit.youtrack.cloud/issue/PK-9) | PK-8 |
+| MS7 | [Review the merged outcome and refresh Graphify](https://pi-kit.youtrack.cloud/issue/PK-9) | PK-8 |
 
-Publication verified on 26 November 2026 through API read-back: eight child tasks
-and one overview issue belong to the dedicated sprint, all are in Backlog, parent
-and dependency links match the plan, and the board has sprint selection/manual
-membership enabled with its existing columns retained. No sprint dates, work
-assignment or implementation approval were inferred. The initial API attempt to
-write sprint issues directly did not add membership; the documented board command
-was applied instead and the result re-read successfully.
+The overview and eight tasks belong to the dedicated sprint on the Pi-Kit Kanban
+board. The sprint was recreated from this local plan. Use only the dedicated
+Pi-Kit instance to track the remaining work.
